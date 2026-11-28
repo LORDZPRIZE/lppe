@@ -101,3 +101,7 @@ Worker previews use the dedicated **lppe-prizepicks-preview** KV namespace. It i
 ### FanDuel checked-lineup CSV export
 
 NBA, NFL, MLB, and CFB Classic builds now support exporting checked lineups into an existing contest's FanDuel entries template. The browser checks roster headers and exact slate-prefixed player IDs, fills one entry per checked lineup, and excludes unrelated contests and untouched rows from the download. FanDuel upload and review remain separate.
+
+### LORDZPRIZE home-screen app
+
+The dashboard header shows the LORDZPRIZE crown-and-shield icon and an install button. The web app opens at the LPPE dashboard and includes a FanDuel shortcut. It keeps live data on the network, with a simple offline message when the dashboard cannot load. Installation is confirmed on the device where the icon will appear.

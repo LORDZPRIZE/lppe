@@ -3,7 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#171528">
 <title>Lord's PrizePicks Prop Engine</title>
+<link rel="manifest" href="/lordzprize.webmanifest">
+<link rel="icon" href="/icons/lordzprize-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/icons/lordzprize-192.png">
+<meta name="apple-mobile-web-app-title" content="LORDZPRIZE">
+<script src="/lordzprize-install.js" defer></script>
 <style>
 :root {
   color-scheme:dark;
@@ -23,6 +29,12 @@ header{
  max-width:1250px;margin:auto;padding:22px 5%;display:flex;align-items:center;
  justify-content:space-between;gap:16px;flex-wrap:wrap
 }
+.masthead-title,.masthead-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.masthead-title{flex-wrap:nowrap}
+.masthead-icon{display:block;width:clamp(54px,10vw,78px);height:auto;border-radius:14px;outline:1px solid #8565a3;flex:none}
+#installLordzprize{font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+#installLordzprize[hidden],#installLordzprizeHelp[hidden]{display:none}
+#installLordzprizeHelp{flex-basis:100%;margin:0;color:var(--muted);font-size:13px}
 .brand{color:var(--green);font-size:11px;font-weight:800;letter-spacing:.16em}
 .masthead h1{
  display:flex;flex-wrap:wrap;align-items:baseline;column-gap:.45em;row-gap:3px;
@@ -251,11 +263,18 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 <body>
 <header>
  <div class="masthead">
-  <div>
-   <div class="brand">LORD'S SPORTS ANALYTICS</div>
-   <h1><span class="brand-word">Lord’s</span> <span class="brand-title">PrizePicks Prop Engine</span></h1>
+  <div class="masthead-title">
+   <img class="masthead-icon" src="/icons/lordzprize-192.png" width="78" height="78" alt="LORDZPRIZE">
+   <div>
+    <div class="brand">LORD'S SPORTS ANALYTICS</div>
+    <h1><span class="brand-word">Lord’s</span> <span class="brand-title">PrizePicks Prop Engine</span></h1>
+   </div>
   </div>
-  <a class="dfs-link" href="/fanduel.html">FanDuel DFS Optimizer <span aria-hidden="true">↗</span></a>
+  <div class="masthead-actions">
+   <button class="dfs-link" id="installLordzprize" type="button" aria-controls="installLordzprizeHelp" aria-expanded="false">Install LORDZPRIZE</button>
+   <a class="dfs-link" href="/fanduel.html">FanDuel DFS Optimizer <span aria-hidden="true">↗</span></a>
+  </div>
+  <p id="installLordzprizeHelp" role="status" hidden>On Windows, use your browser menu to install the page as an app. On iPhone, use Safari’s Share menu and choose Add to Home Screen. On Android, choose Add to Home screen from Chrome’s menu.</p>
  </div>
 </header>
 
