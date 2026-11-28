@@ -64,7 +64,13 @@ for (const file of (await readdir(historyDir)).sort()) {
 const history = new Map();
 const scores = new Map();
 const reportGroups = new Map();
-const labels=["original","dashboard","minutesAdjusted"];
+const labels=["original","dashboard","minutesAdjusted","temperedDashboard"];
+// Compare a fixed confidence adjustment without changing the model's push mass.
+function temper(prediction) {
+  if (!prediction) return null;
+  const midpoint=(1-prediction.push)/2;
+  return {more:.85*prediction.more+.15*midpoint,less:.85*prediction.less+.15*midpoint,push:prediction.push};
+}
 function categorize(values,line,result) {
   if (!result) return null;
   const push=Number.isInteger(line) ? (result.ties+.5)/(values.length+1) : 0;
@@ -116,8 +122,9 @@ for (const {day,start,player} of [...scheduled.values()].sort((a,b)=>a.start-b.s
       for (const fraction of [0,.5]) {
         const line=Math.floor(median)+offset+fraction;
         if (line<=0) continue;
-        const predictions=[categorize(values,line,estimate(values,line,"MORE")),
-          categorize(values,line,estimate(values,line,"MORE",market)),discreteMarketProbabilities(model,line)];
+        const dashboard=categorize(values,line,estimate(values,line,"MORE",market));
+        const predictions=[categorize(values,line,estimate(values,line,"MORE")),dashboard,
+          discreteMarketProbabilities(model,line),temper(dashboard)];
         if (predictions.some(prediction=>!prediction)) continue;
         const outcome=actual>line ? "more" : actual<line ? "less" : "push";
         for (const [i,label] of labels.entries()) {

@@ -115,3 +115,9 @@ Each contest requires:
 - `portfolios` with `engine` (`lppe`, `sabersim`, `stokastic`, `lineuphq`, `fantasycruncher`, or `etr-solver`), `version`, shared `inputCutoffAt`, pre-lock `capturedAt`, and `lineups` as arrays of FanDuel player IDs in official roster order. Optionally include pre-lock `projections` as `[{id,points}]`. Collect every engine's export from inputs available at the declared cutoff and archive it before lock. A date in a feed is an assertion from the authorized collector.
 
 Use `node scripts/benchmark-dfs-optimizers.mjs feed.json` on the same normalized authorized data for a larger historical aggregate. Supply one sport per file. Record which contests were sampled before examining outcomes. Keep the originals and metadata for reproducibility. Real entries, paper replays, and simulated outcomes are distinct measures.
+
+## Compare archived prop forecasts across sports
+
+Run `node scripts/benchmark-prop-forecasts.mjs archive.json BASELINE CHALLENGER` for an out-of-sample cohort of observed offers. Supply one JSON object with `forecasts` and `outcomes` arrays. Both use `sport`, `eventId`, `playerId`, `market`, and `period` as canonical strings. Each forecast also includes `model`, `line`, `offerObservedAt`, `capturedAt`, and `probabilities: {more,less,push}` summing to one. Each outcome has `startAt`, `settledAt`, `status: "final"` and numeric `value`, or `status: "void"`. Use zone-qualified timestamps. Keep both forecasts for the same observed offer before game start.
+
+The report covers paired Brier score and log loss by sport and market. Exact ties are scored separately from wins. Void, late, unmatched and missing outcomes do not enter the paired scores. Check sample and event counts before interpreting the results. Multiple offers may share a player-game outcome.

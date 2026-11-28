@@ -395,6 +395,10 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <div class="field"><label>PrizePicks Line</label><input id="line" type="number" step="any" placeholder="Example: 4.5"></div>
    <div class="field"><label>Independent Projection</label><input id="projection" type="number" step="any" placeholder="Example: 6.2"></div>
    <div class="field"><label>Standard Deviation</label><input id="sd" type="number" min=".01" step="any" placeholder="Example: 2.1"></div>
+   <div class="field"><label for="propOutcomeType">Stat outcomes</label>
+    <select id="propOutcomeType"><option value="count">Whole numbers (points, yards, goals)</option>
+     <option value="continuous">Decimals (times, rates, fantasy scores)</option></select>
+   </div>
    <div class="field"><label>Direction</label>
     <select id="side"><option>MORE</option><option>LESS</option></select>
    </div>
@@ -668,6 +672,16 @@ function grade(p){
  return "RED";
 }
 
+function manualPropProbabilities(line,projection,spread,counting) {
+ if (!counting) {
+  const less=calculate(line,projection,spread,"LESS");
+  return {more:1-less,less,push:0};
+ }
+ const less=normalCDF((Math.ceil(line)-.5-projection)/spread);
+ const more=1-normalCDF((Math.floor(line)+.5-projection)/spread);
+ return {more,less,push:Math.max(0,1-less-more)};
+}
+
 function analyze(){
  const lineInput=document.getElementById("line").value.trim();
  const projectionInput=document.getElementById("projection").value.trim();
@@ -684,12 +698,14 @@ function analyze(){
  alert("Enter a player, market, valid line, projection, and positive standard deviation.");
  return;
  }
- const probability=calculate(line,projection,sd,side);
+ const outcomeType=document.getElementById("propOutcomeType").value;
+ const probs=manualPropProbabilities(line,projection,sd,outcomeType==="count");
+ const probability=side==="MORE" ? probs.more : probs.less;
  lastResult={
  player:document.getElementById("player").value.trim(),
  sport:document.getElementById("sport").value,
  market:document.getElementById("market").value.trim(),
- line,projection,sd,side,probability,
+ line,projection,sd,side,probability,pushProbability:probs.push,outcomeType,
  type:document.getElementById("lineType").value,
  source:document.getElementById("source").value.trim()
  };
@@ -698,7 +714,7 @@ function analyze(){
  r.innerHTML=`<small>Estimated ${side} probability</small><br>
  <strong>${(probability*100).toFixed(1)}%</strong>
  <span class="badge ${grade(probability)}">${grade(probability)}</span>
- <p class="sub">Model estimate only. Validate distribution, source quality, line type, and market rules before using.</p>`;
+ <p class="sub">MORE ${(probs.more*100).toFixed(1)}% · LESS ${(probs.less*100).toFixed(1)}% · Exact tie ${(probs.push*100).toFixed(1)}%</p>`;
 }
 
 function addProp(){
@@ -816,17 +832,19 @@ function renderBuilderEstimate() {
  const knownGames = chosen.map(prop => builderGame(prop.offer)).filter(Boolean);
  const marketGames = chosen.map(prop => prop.offer?.gameId).filter(Boolean);
  const sharedGame = new Set(knownGames).size < knownGames.length || new Set(marketGames).size < marketGames.length;
+ const unknownGame = chosen.length >= 2 && chosen.some(prop => !builderGame(prop.offer) && !prop.offer?.gameId);
  document.getElementById("builderList").textContent = chosen.length ?
   chosen.map(prop => prop.player + " · " + prop.side + " " + prop.line + " " + prop.market + " (" +
    formatPickEstimate(prop.probability) + ")").join(" | ") : "No selections yet.";
  const estimate = document.getElementById("builderProbability");
- estimate.textContent = invalid.length || sharedGame ? "—" : chosen.length >= 2 ?
+ estimate.textContent = invalid.length || sharedGame || unknownGame ? "—" : chosen.length >= 2 ?
   (chosen.reduce((value,prop) => value*prop.probability,1)*100).toFixed(2) + "%" : "Select 2 to 6 GREEN props";
  const status = document.getElementById("builderEstimateStatus");
- status.hidden = !invalid.length && !sharedGame;
+ status.hidden = !invalid.length && !sharedGame && !unknownGame;
  status.textContent = invalid.length ?
   "Expired or injury-flagged picks: " + invalid.map(prop => prop.player).join(", ") + ". Remove them and check today’s lines." :
-  sharedGame ? "Two picks share an NBA game. An all-hit estimate requires a model for those related outcomes." : "";
+  sharedGame ? "Two picks share a game. An all-hit estimate requires a model for those related outcomes." :
+  unknownGame ? "Verify a distinct game for each pick before combining the individual estimates." : "";
  const nextExpiry = Math.min(...chosen.map(builderOfferExpiry).filter(time => time > now));
  if (Number.isFinite(nextExpiry)) {
   builderExpiryTimer = setTimeout(renderBuilderEstimate,Math.max(1,nextExpiry-now));
@@ -842,8 +860,8 @@ function escapeHTML(s){
  return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 function exportCSV(){
- const header=["Player","Sport","Market","Line","Side","Projection","SD","Probability","Grade","Line Type","Source"];
- const rows=props.map(p=>[p.player,p.sport,p.market,p.line,p.side,p.projection,p.sd,p.probability,grade(p.probability),p.type,p.source]);
+ const header=["Player","Sport","Market","Line","Side","Projection","SD","Win Probability","Exact Tie Probability","Stat Outcomes","Grade","Line Type","Source"];
+ const rows=props.map(p=>[p.player,p.sport,p.market,p.line,p.side,p.projection,p.sd,p.probability,p.pushProbability,p.outcomeType,grade(p.probability),p.type,p.source]);
  const csv=[header,...rows].map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\n");
  const a=document.createElement("a");
  a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
@@ -938,6 +956,7 @@ async function loadPrizePicksLines(scan = false) {
   status.textContent = (data.scheduled ? "Waiting for the first scheduled PrizePicks snapshot." :
    data.lines.length ? data.lines.length + " PrizePicks lines shown." : "No PrizePicks lines returned.") +
    (data.partial ? " This board has partial coverage." : "") +
+   (Number.isSafeInteger(data.quotaRemaining) ? " At last refresh: "+data.quotaRemaining+" provider "+data.quotaUnit+" remaining." : "") +
    (Number.isFinite(observed) ? " Observed " + new Date(observed).toLocaleString() + "." : "");
   if (data.savedBoard) status.textContent = showPrizePicksLimit(data) + " Showing the last saved board. " + status.textContent;
   return data;
@@ -1541,6 +1560,21 @@ function lineHitEstimate(values,line,side,market) {
  return {hits,ties,chance:0.7*empirical + 0.3*(0.8*distribution + 0.1),method:"Hit rate + spread"};
 }
 
+function modelGameForOffer(schedule,prop,now) {
+ const team = modelTeamKey(prop.team.trim().toUpperCase());
+ const opponent = modelTeamKey(prop.opponent?.trim().toUpperCase());
+ const start = Date.parse(prop.eventStart);
+ if (!Number.isFinite(start) || start <= now) return null;
+ const candidates = (schedule || []).filter(game => {
+  const time = Date.parse(game.start);
+  return time > now && Math.abs(time-start) <= maxTipoffDifference &&
+   game.teams.some(code => modelTeamKey(code) === team);
+ });
+ if (candidates.length !== 1) return null;
+ const matchup = candidates[0];
+ return !opponent || matchup.teams.some(code => modelTeamKey(code) === opponent && opponent !== team) ? matchup : null;
+}
+
 function estimateNBAProps(data,prizePicks,now,filters) {
  const byPlayer = new Map();
  const projections = [];
@@ -1567,7 +1601,7 @@ function estimateNBAProps(data,prizePicks,now,filters) {
  const today = pacificDay.format(now);
  const sides = [];
  for (const prop of prizePicks?.savedBoard ? [] : prizePicks?.lines || []) {
-  if (comparisonIssue(prop,now,today) || !prop.team) continue;
+  if (comparisonIssue(prop,now,today) || !prop.team || !modelGameForOffer(data.schedule,prop,now)) continue;
   const markets = byPlayer.get(modelPlayerKey(prop.player) + ":" + modelTeamKey(prop.team.trim().toUpperCase()));
   const model = markets?.find(item => item.market === supportedMarkets.get(prop.market.trim().toLowerCase()));
   if (!model) continue;

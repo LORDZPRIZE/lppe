@@ -303,3 +303,71 @@ test("entered predictions keep the first model estimate across imports from diff
   assert.equal(entry.chance,.62);
   assert.equal(entry.saved,now);
 });
+
+test("pregame refresh skips a monthly limit and reclocks a still-upcoming game after reset", async t => {
+  const env = {PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV(),PRIZEPICKS_PREGAME_REFRESH:"1"};
+  const reset = Date.parse("2026-12-01T00:00:00Z");
+  t.mock.method(Date,"now",()=>reset);
+  const events = [
+    {id:"at-reset",date:"2026-12-01T00:00:00Z",season:{type:2}},
+    {id:"after-reset",date:"2026-12-01T00:05:00Z",season:{type:2}}
+  ];
+  await env.PRIZEPICKS_BOARD.put("cooldown",JSON.stringify({
+    providerCode:"MONTHLY_QUOTA_EXCEEDED",retryAt:new Date(reset).toISOString()
+  }));
+  let scheduleReads = 0, providerReads = 0;
+  t.mock.method(globalThis,"fetch",async url => {
+    if (url.includes("espn.com")) {
+      scheduleReads++;
+      return Response.json({events});
+    }
+    providerReads++;
+    return Response.json({data:[compactOffer],meta:{mode:"live",observed_at:observedAt}},
+      {headers:{"X-Credits-Remaining":"42"}});
+  });
+  await worker.scheduled({scheduledTime:reset-900000},env);
+  assert.equal(scheduleReads,0);
+  await worker.scheduled({scheduledTime:reset},env);
+  await worker.scheduled({scheduledTime:reset},env);
+  await worker.scheduled({scheduledTime:reset+900000},env);
+  assert.equal(providerReads,1);
+  const board = await (await worker.fetch(new Request("https://worker.example/api/prizepicks"),env)).json();
+  assert.equal(board.quotaRemaining,42);
+  assert.equal(board.quotaUnit,"credits");
+});
+
+test("NBA stats estimates require the correct game, verified team and compatible opponent", async () => {
+  const html = await readFile(new URL("../index.html",import.meta.url),"utf8");
+  const source = (from,to) => html.slice(html.indexOf(from),html.indexOf(to));
+  const matchup = vm.runInNewContext([
+    source("const modelTeamKey","let nbaAvailability"),
+    source("const maxTipoffDifference","function comparisonIssue"),
+    source("function modelGameForOffer","function estimateNBAProps"),
+    "modelGameForOffer"
+  ].join("\n"));
+  const game = {start:eventStart,teams:["BOS","NY"]};
+  const offer = {team:"bos",opponent:"NYK",eventStart};
+  assert.equal(matchup([game],offer,now),game);
+  assert.equal(matchup([game],{...offer,opponent:""},now),game);
+  assert.equal(matchup([game],{...offer,opponent:"CLE"},now),null);
+  assert.equal(matchup([game],{...offer,team:"LAL"},now),null);
+  assert.equal(matchup([game],{...offer,eventStart:"2026-11-22T22:16:00Z"},now),null);
+  assert.equal(matchup([game],offer,Date.parse(eventStart)),null);
+  assert.equal(matchup([game,{...game,teams:["BOS","CLE"]}],offer,now),null);
+});
+
+test("manual analysis separates whole-number ties from wins across sports", async () => {
+  const html = await readFile(new URL("../index.html",import.meta.url),"utf8");
+  const source = (from,to) => html.slice(html.indexOf(from),html.indexOf(to));
+  const probabilities = vm.runInNewContext(source("function normalCDF","function grade(")+
+    source("function manualPropProbabilities","function analyze()")+"\nmanualPropProbabilities");
+  const whole = probabilities(5,5,2,true);
+  assert(whole.push > .19 && whole.push < .21);
+  assert(Math.abs(whole.more - whole.less) < 1e-12);
+  assert(Math.abs(whole.more + whole.less + whole.push - 1) < 1e-12);
+  const half = probabilities(5.5,5,2,true);
+  assert.equal(half.push,0);
+  assert.equal(half.more,whole.more);
+  assert.equal(probabilities(-1,-1,2,true).push,whole.push);
+  assert.equal(probabilities(5,5,2,false).push,0);
+});
