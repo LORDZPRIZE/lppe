@@ -69,6 +69,6 @@ export function fillFanDuelEntries(template,contestId,lineups) {
     const safeName=/^[=+@\-\t\r]/.test(entry[2]) ? "'"+entry[2] : entry[2];
     rows.push([entry[0],entry[1],safeName,entry[3],...ids]);
   }
-  return {csv:[template.header,...rows].map(row=>row.map(escapeCell).join(",")).join("\r\n")+"\r\n",
+  return {filename:"UPLOAD-TO-FANDUEL-"+contest.id+".csv",csv:[template.header,...rows].map(row=>row.map(escapeCell).join(",")).join("\r\n")+"\r\n",
     count:rows.length,replaced:targets.slice(0,rows.length).filter(e=>e.occupied).length};
 }
