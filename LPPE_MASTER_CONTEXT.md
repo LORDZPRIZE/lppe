@@ -133,3 +133,7 @@ The scorecard now evaluates the role-adjusted challenger on the two most recent 
 ### Prop pass diagnostics
 
 The NBA board shows why an exact line and side passed or failed automatic evidence checks. Missing exact prices, ambiguous sportsbook events, incomplete two-sided prices, and model disagreement have distinct reasons. The scorecard aggregates the first archived decision per offer, line, tier and side and shows the leading reason in each sport, market and side group. Earlier archive codes still display. Use the counts to prioritize data fixes. They measure coverage and eligibility, while the holdout compares accuracy.
+
+### Dashboard and FanDuel navigation
+
+The more compact LPPE dashboard gives FanDuel a named header action and puts direct Research a line and View results shortcuts on Picks. PrizePicks opens with both sides visible. Deep links activate the right view and open nested panels. Changing views moves keyboard focus to the destination. FanDuel keeps sport and slate selection, Build and Refresh visible, groups tournament controls under Build settings, and numbers the CSV handoff steps.
