@@ -28,8 +28,10 @@ async function sportsbookLines(env) {
   if (!Array.isArray(events)) throw new Error("Invalid events payload");
   // Limit event requests to protect API quota; each event prop request costs credits.
   const lines = [];
-  for (const event of events.slice(0, 4)) {
-    if (!event || typeof event.id !== "string") continue;
+  const now = Date.now();
+  const upcoming = events.filter(event => typeof event?.id === "string" && Date.parse(event.commence_time) > now)
+    .sort((a,b)=>Date.parse(a.commence_time)-Date.parse(b.commence_time));
+  for (const event of upcoming.slice(0, 4)) {
     const u = base + "/events/" + encodeURIComponent(event.id) +
       "/odds?regions=us&markets=" + MARKETS + "&oddsFormat=american&apiKey=" + key;
     const odds = await getJson(u);
@@ -160,6 +162,11 @@ async function refreshPrizePicksBoard(env, saved) {
     if (offers.length && !lines.length) {
       return json({error:"PrizePicks provider returned no usable live rows"},502);
     }
+    const remaining = response.headers.get("X-Credits-Remaining") ?? response.headers.get("X-RateLimit-Remaining");
+    if (remaining !== null && /^\d+$/.test(remaining) && Number.isSafeInteger(Number(remaining))) {
+      board.quotaRemaining = Number(remaining);
+      board.quotaUnit = response.headers.has("X-Credits-Remaining") ? "credits" : "requests";
+    }
     const result = json(board);
     const etag = response.headers.get("ETag");
     if (etag) result.headers.set("ETag",etag);
@@ -180,13 +187,16 @@ function easternDateKey(time) {
   return date.year + date.month + date.day;
 }
 
-function pregameWindows(events,time) {
+function pregameWindows(events,time,availableAt) {
   const dayStart = Math.floor(time/86400000)*86400000;
   const starts = [...new Map(events.filter(event => event?.id && [2,3].includes(event.season?.type) &&
     !["STATUS_CANCELED","STATUS_POSTPONED"].includes(event.status?.type?.name))
     .map(event => [event.id,Date.parse(event.date)])).values()].filter(Number.isFinite);
-  const windows = [...new Set(starts.map(start => Math.floor((start-10*60000)/pregameInterval)*pregameInterval))]
-    .filter(slot => slot >= dayStart && slot < dayStart+86400000);
+  const firstAvailableSlot = availableAt ? Math.ceil(availableAt/pregameInterval)*pregameInterval : 0;
+  const windows = [...new Set(starts.map(start => {
+    const slot = Math.max(firstAvailableSlot,Math.floor((start-10*60000)/pregameInterval)*pregameInterval);
+    return slot < start ? slot : null;
+  }))].filter(slot => slot !== null && slot >= dayStart && slot < dayStart+86400000);
   const remaining = [...starts];
   const selected = [];
   while (selected.length < pregameDailyLimit && windows.length) {
@@ -207,7 +217,7 @@ function fixedSnapshotTime(time) {
   return date.getUTCMinutes() === 0 && [2,18,23].includes(date.getUTCHours());
 }
 
-async function shouldRefreshPregame(time) {
+async function shouldRefreshPregame(time,availableAt) {
   const scheduleUrl = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=";
   const dayStart = Math.floor(time/86400000)*86400000;
   const dates = [...new Set([easternDateKey(dayStart),easternDateKey(dayStart+86399999)])];
@@ -219,15 +229,15 @@ async function shouldRefreshPregame(time) {
       if (!Array.isArray(board.events)) throw new Error("Unexpected ESPN schedule");
       return board.events;
     }));
-    return pregameWindows(scoreboards.flat(),time).includes(time);
+    return pregameWindows(scoreboards.flat(),time,availableAt).includes(time);
   } catch {
     // Retain the original snapshots when the schedule cannot be checked.
     return fixedSnapshotTime(time);
   }
 }
 
-async function claimPregameRefresh(env,scheduledTime,scheduledAt) {
-  if (!await shouldRefreshPregame(scheduledTime)) return false;
+async function claimPregameRefresh(env,scheduledTime,scheduledAt,availableAt) {
+  if (!await shouldRefreshPregame(scheduledTime,availableAt)) return false;
   const budgetKey = "refresh-budget/" + scheduledAt.slice(0,10);
   const slots = await env.PRIZEPICKS_BOARD.get(budgetKey,"json") ?? [];
   if (slots.includes(scheduledAt) || slots.length >= pregameDailyLimit) return false;
@@ -275,13 +285,16 @@ export default {
       await env.PRIZEPICKS_BOARD.put("lastRefresh",JSON.stringify({scheduledAt,outcome,...details}));
     };
     try {
+      const cooldown = await env.PRIZEPICKS_BOARD.get("cooldown","json");
+      const availableAt = Date.parse(cooldown?.retryAt);
+      if (availableAt > controller.scheduledTime) return;
       const previous = await env.PRIZEPICKS_BOARD.getWithMetadata("board","json");
       if (previous.metadata?.scheduledAt >= scheduledAt) {
         log("already_refreshed");
         return;
       }
       const due = env.PRIZEPICKS_PREGAME_REFRESH === "1" ?
-        await claimPregameRefresh(env,controller.scheduledTime,scheduledAt) :
+        await claimPregameRefresh(env,controller.scheduledTime,scheduledAt,availableAt) :
         fixedSnapshotTime(controller.scheduledTime);
       if (!due) return;
       // The validator belongs to the last successfully saved board.
