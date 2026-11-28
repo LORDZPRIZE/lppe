@@ -1,4 +1,4 @@
-import {refreshDFS,SPORTS} from "./dfs-intelligence.js";
+import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
 // LPPE Cloudflare Worker — deploy this separately to lppe-api after configuring secrets.
 // THE_ODDS_API_KEY: Cloudflare Worker secret (never store a key in GitHub).
 // The Odds API: https://the-odds-api.com/sports/nba-odds.html
@@ -254,6 +254,10 @@ async function prizePicksLines(env) {
 
 export default {
   async scheduled(controller,env) {
+    if(env.DFS_ARCHIVE && env.DFS_BENCHMARK_URL) {
+      const sport = BENCHMARK_SPORTS[Math.floor(controller.scheduledTime/900000)%BENCHMARK_SPORTS.length];
+      try { await refreshBenchmark(env,sport); } catch { console.log("DFS benchmark archive refresh failed"); }
+    }
     if(env.DFS_ARCHIVE) {
       const sport=SPORTS[Math.floor(controller.scheduledTime/900000)%SPORTS.length];
       try { await refreshDFS(env,[sport]); } catch { console.log("DFS archive refresh failed"); }
@@ -318,6 +322,14 @@ export default {
     const path = new URL(request.url).pathname;
     if (path === "/" || path === "/health") return json({
       app:"LPPE",status:"online",version:"0.7",revision:env.LPPE_VERSION?.id ?? null,tag:env.LPPE_VERSION?.tag ?? null,message:"LPPE API is running"});
+    if (path === "/api/dfs/benchmark") {
+      if (!env.DFS_ARCHIVE || !env.DFS_BENCHMARK_URL) return json({
+        configured:false,reason:env.DFS_ARCHIVE ? "missing_feed" : "missing_storage",sports:BENCHMARK_SPORTS
+      });
+      const statuses = await Promise.all(BENCHMARK_SPORTS.map(async sport =>
+        await env.DFS_ARCHIVE.get("dfs/benchmark/status/"+sport,"json") ?? {sport,status:"not_checked"}));
+      return json({configured:true,statuses});
+    }
     if (path === "/api/dfs/status") {
       if(!env.DFS_ARCHIVE) return json({configured:false,reason:"missing_storage",sports:SPORTS});
       const statuses=await Promise.all(SPORTS.flatMap(sport=>["injuries","results"].map(async kind=>await env.DFS_ARCHIVE.get("dfs/status/"+kind+"/"+sport,"json") || {sport,kind,status:"not_checked"})));
