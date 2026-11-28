@@ -1,0 +1,237 @@
+import {discreteMarketProbabilities,minutesAdjustedMarket,pregameObservations} from "../nba-projection-research.js";
+
+const prefix = "prop-evidence/";
+const ageLimit = 30 * 60000;
+const day = 86400000;
+const version = "nba-history-v1";
+const markets = new Map([
+  ["points",[[0],4]],["rebounds",[[1],1.5]],["assists",[[2],1.5]],["three-pointers",[[3],1]],
+  ["points + rebounds + assists",[[0,1,2],5]],["points + rebounds",[[0,1],4]],
+  ["points + assists",[[0,2],4]],["rebounds + assists",[[1,2],2.5]]
+]);
+const aliases = {"3-pointers made":"three-pointers","3-pt made":"three-pointers",
+  "pts+rebs+asts":"points + rebounds + assists","pts+rebs":"points + rebounds",
+  "pts+asts":"points + assists","rebs+asts":"rebounds + assists"};
+const names = {hawks:"ATL",celtics:"BOS",nets:"BKN",hornets:"CHA",bulls:"CHI",cavaliers:"CLE",mavericks:"DAL",
+  nuggets:"DEN",pistons:"DET",warriors:"GSW",rockets:"HOU",pacers:"IND",clippers:"LAC",lakers:"LAL",grizzlies:"MEM",
+  heat:"MIA",bucks:"MIL",timberwolves:"MIN",pelicans:"NOP",knicks:"NYK",thunder:"OKC",magic:"ORL","76ers":"PHI",
+  suns:"PHX",blazers:"POR",kings:"SAC",spurs:"SAS",raptors:"TOR",jazz:"UTA",wizards:"WAS"};
+const team = value => {
+  const code = String(value ?? "").trim().replace(/^(?:@|vs\.?)[ ]*/i,"").toUpperCase();
+  return ({NY:"NYK",NO:"NOP",SA:"SAS",GS:"GSW",UTAH:"UTA",WSH:"WAS",BRK:"BKN",PHO:"PHX"})[code] ??
+    names[code.toLowerCase().split(" ").at(-1)] ?? code;
+};
+const name = value => String(value ?? "").normalize("NFD").replace(/\p{Mark}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+function market(value) {
+  const key=String(value ?? "").trim().toLowerCase();
+  return Object.hasOwn(aliases,key) ? aliases[key] : key;
+}
+const average = values => values.reduce((sum,n)=>sum+n,0)/values.length;
+const fresh = (value,now) => {
+  const age = now-Date.parse(value);
+  return age >= 0 && age < ageLimit;
+};
+const east = new Intl.DateTimeFormat("en-US",{year:"numeric",month:"2-digit",day:"2-digit",timeZone:"America/New_York"});
+function dateKey(time) {
+  const fields = Object.fromEntries(east.formatToParts(time).map(x=>[x.type,x.value]));
+  return fields.year+fields.month+fields.day;
+}
+
+function boxProbability(line,values,floor) {
+  const above = values.filter(value=>value>line).length;
+  const below = values.filter(value=>value<line).length;
+  if (above+below < 4) return null;
+  const push = Number.isInteger(line) ? (values.length-above-below+.5)/(values.length+1) : 0;
+  let conditional = (above+2)/(above+below+4);
+  if (line%1 === .5) {
+    const projection = average(values);
+    const spread = Math.max(floor,Math.sqrt(values.reduce((sum,n)=>sum+(n-projection)**2,0)/(values.length-1)));
+    conditional = .7*conditional+.3*(.8*discreteMarketProbabilities({projection,spread},line).more+.1);
+  }
+  return {more:conditional*(1-push),less:(1-conditional)*(1-push),push};
+}
+
+function consensus(quotes,offer,game,now) {
+  if (offer.line%1 !== .5) return null;
+  const expected = game.teams.map(team).sort().join("/");
+  const matching = quotes.filter(row=>name(row.player)===name(offer.player) && market(row.market)===market(offer.market) &&
+    row.line===offer.line && fresh(row.updatedAt,now) && Date.parse(row.eventStart)>now &&
+    Math.abs(Date.parse(row.eventStart)-Date.parse(game.start))<=15*60000 &&
+    [row.homeTeam,row.awayTeam].map(team).sort().join("/")===expected);
+  if (new Set(matching.map(row=>row.eventId)).size !== 1) return null;
+  const books = new Map();
+  for (const quote of matching) {
+    const key = quote.bookmaker?.trim().toLowerCase();
+    if (!key || !["MORE","LESS"].includes(quote.side) || !Number.isFinite(quote.americanOdds) ||
+        Math.abs(quote.americanOdds)<100) continue;
+    const time = Date.parse(quote.updatedAt);
+    if (!books.has(key) || time>books.get(key).time) books.set(key,{time,MORE:new Set(),LESS:new Set()});
+    const book = books.get(key);
+    if (time===book.time) book[quote.side].add(quote.americanOdds);
+  }
+  const implied = odds=>odds>0 ? 100/(odds+100) : -odds/(100-odds);
+  const estimates = [...books.entries()].filter(([,book])=>book.MORE.size===1 && book.LESS.size===1).map(([bookmaker,book])=>{
+    const [moreOdds]=book.MORE, [lessOdds]=book.LESS;
+    const more=implied(moreOdds), less=implied(lessOdds);
+    return {bookmaker,moreOdds,lessOdds,more:more/(more+less),time:book.time};
+  });
+  if (estimates.length<2) return null;
+  const ordered=estimates.map(item=>item.more).sort((a,b)=>a-b);
+  const more=(ordered[(ordered.length-1)>>1]+ordered[ordered.length>>1])/2;
+  return {more,less:1-more,push:0,books:estimates.length,estimates,
+    expiresAt:Math.min(...estimates.map(item=>item.time+ageLimit))};
+}
+
+export function assessOffers(lines,context,now) {
+  const {schedule=[],players=[],availability,starters=[],quotes=[]} = context;
+  return lines.map(offer=>{
+    const stat = market(offer.market);
+    const start = Date.parse(offer.eventStart);
+    const row = {...offer,sport:"NBA",stat,start:Number.isFinite(start)?start:null};
+    const pass = reason=>({...row,decisions:offer.sides.map(side=>({...side,status:"pass",reason}))});
+    if (!markets.has(stat) || offer.period.toLowerCase()!=="full game") return pass("unsupported_market");
+    if (!(start>now) || !fresh(offer.observedAt,now)) return pass("stale_or_started");
+    const club = team(offer.team), opponent = team(offer.opponent);
+    const games = schedule.filter(game=>game.id && Math.abs(Date.parse(game.start)-start)<=15*60000 &&
+      Date.parse(game.start)>now && game.teams.map(team).includes(club));
+    if (games.length!==1 || (opponent && !games[0].teams.map(team).some(code=>code===opponent && code!==club))) return pass("ambiguous_matchup");
+    const game = games[0];
+    row.eventId=String(game.id);
+    row.start=Date.parse(game.start);
+    const known = players.filter(player=>player.id && team(player.team)===club && name(player.player)===name(offer.player));
+    if (known.length!==1) return pass("ambiguous_player");
+    const player=known[0];
+    row.playerId=String(player.id);
+    const [columns,floor]=markets.get(stat);
+    const value=values=>columns.reduce((sum,column)=>sum+values[column],0);
+    const gamesBefore=pregameObservations(player.games,now,{windowDays:11,limit:6})
+      .filter(item=>Number.isFinite(value(item.values ?? [])));
+    const values=gamesBefore.map(item=>value(item.values));
+    const model=values.length>=4 ? boxProbability(offer.line,values,floor) : null;
+    const matchingStarters=starters.filter(item=>team(item.team)===club && Math.abs(Date.parse(item.start)-row.start)<=15*60000);
+    const starter=matchingStarters.length===1 && Array.isArray(matchingStarters[0].starters) ?
+      matchingStarters[0].starters.some(player=>name(player)===name(offer.player)) : undefined;
+    const baseline=consensus(quotes,offer,game,now);
+    const roleModel=minutesAdjustedMarket(gamesBefore,value,{starter,marketFloor:floor});
+    row.forecasts={stats:model,market:baseline,roleChallenger:discreteMarketProbabilities(roleModel,offer.line)};
+    row.history=gamesBefore;
+    row.starter=starter ?? null;
+    const injuries=(availability?.reports ?? []).filter(report=>team(report.team)===club && name(report.player)===name(offer.player));
+    const risky = status=>/^(out|doubtful|questionable|day.to.day)$/i.test(status ?? "");
+    const injury=injuries.filter(item=>Date.parse(item.updatedAt)<=now).sort((a,b)=>
+      Date.parse(b.updatedAt)-Date.parse(a.updatedAt) || Number(risky(b.status))-Number(risky(a.status)))[0];
+    row.availability=injury ?? null;
+    const injuryAge=now-Date.parse(injury?.updatedAt);
+    const injuryStatus=injury?.status ?? "";
+    const held=risky(injuryStatus) &&
+      (injuryAge<=36*3600000 || (/^out$/i.test(injuryStatus) && Date.parse(injury.returnDate)>row.start && injuryAge<30*day));
+    const current=gamesBefore.slice(0,2), prior=gamesBefore.slice(2);
+    const roleUncertain=prior.length<2 || average(current.map(item=>item.minutes))<18 ||
+      Math.abs(average(current.map(item=>item.minutes))-average(prior.map(item=>item.minutes)))>=7 ||
+      (starter!==undefined && current.some(item=>item.starter!==starter)) ||
+      (starter===undefined && new Set(gamesBefore.map(item=>item.starter)).size>1);
+    const hasAvailability=Array.isArray(availability?.reports) && fresh(availability.checkedAt,now);
+    const reasons= !hasAvailability ? "availability_unverified" : held ? "availability_hold" :
+      !model ? "insufficient_games" : roleUncertain ? "role_uncertain" : !baseline ? "market_unverified" : null;
+    return {...row,decisions:offer.sides.map(side=>{
+      const reason=reasons || (side.tier!=="standard" ? "alternate_tier" :
+        (baseline[side.side]<.60 || model[side.side]<=.50 || Math.abs(baseline[side.side]-model[side.side])>.15) ?
+          "insufficient_agreement" : null);
+      return {...side,status:reason ? "pass" : "eligible",reason,expiresAt:reason ? null :
+        Math.min(row.start,start,Date.parse(offer.observedAt)+ageLimit,baseline.expiresAt)};
+    })};
+  });
+}
+
+export async function captureOffers(kv,board,scheduledAt,loadContext,now=Date.now()) {
+  if (!board.lines.length) return [];
+  const key=prefix+"capture/"+scheduledAt;
+  const saved=await kv.get(key,"json");
+  if (saved) return saved.rows;
+  let context = {};
+  try {context=await loadContext();} catch {}
+  const assessedAt=Math.max(now,Date.now());
+  const rows=assessOffers(board.lines,context,assessedAt);
+  await kv.put(key,JSON.stringify({version,capturedAt:now,assessedAt,partial:board.partial,rows}),{expirationTtl:90*86400});
+  return rows;
+}
+
+function outcome(row,games,now) {
+  if (!row.start || now-row.start<4*3600000 || !row.eventId || !row.playerId) return null;
+  const matching=games.filter(game=>String(game.id)===row.eventId &&
+    Math.abs(Date.parse(game.start)-row.start)<=15*60000);
+  if (matching.length!==1) return null;
+  const players=matching[0].players.filter(player=>String(player.id)===row.playerId && team(player.team)===team(row.team));
+  if (players.length!==1) return null;
+  const value=markets.get(row.stat)?.[0].reduce((sum,column)=>sum+players[0].values[column],0);
+  return Number.isFinite(value) ? {value,result:value>row.line?"more":value<row.line?"less":"push"} : null;
+}
+
+export async function updateScorecard(kv,loadResults,now=Date.now()) {
+  const groups=new Map(), seen=new Set(), days=new Map();
+  let cursor, archived=0, ungraded=0;
+  const window=now-14*day;
+  do {
+    const listing=await kv.list({prefix:prefix+"capture/",cursor,limit:100});
+    for (const {name:key} of listing.keys) {
+      if (Date.parse(key.slice((prefix+"capture/").length))<window) continue;
+      const capture=await kv.get(key,"json");
+      if (!capture?.rows) continue;
+      let dirty=false;
+      for (const row of capture.rows) {
+        archived++;
+        if (!row.outcome && row.eventId && row.playerId && now-row.start>=4*3600000 && now-row.start<=14*day) {
+          const date=dateKey(row.start);
+          if (!days.has(date)) days.set(date,await loadResults(date).catch(()=>null));
+          const results=days.get(date);
+          if (results?.partial===false && Array.isArray(results.results)) {
+            const result=outcome(row,results.results,now);
+            if (result) {row.outcome=result; dirty=true;}
+          }
+        }
+        if (!row.outcome) ungraded++;
+        for (const decision of row.decisions) {
+          const key=[row.sport,row.id,row.line,decision.tier,decision.side];
+          const id=JSON.stringify(key);
+          if (seen.has(id)) continue;
+          seen.add(id);
+          const lane=[row.sport,row.stat,decision.side.toUpperCase()];
+          const groupKey=JSON.stringify(lane);
+          const group=groups.get(groupKey) ?? {sport:lane[0],market:lane[1],side:lane[2],seen:0,eligible:0,
+            wins:0,losses:0,pushes:0,passed:0,paired:0,marketBrier:0,statsBrier:0,challengerBrier:0,challengerPaired:0,challengerBaselineBrier:0,
+            bins:Array.from({length:10},()=>({count:0,estimate:0,wins:0}))};
+          group.seen++;
+          if (decision.status==="eligible") group.eligible++;
+          else group.passed++;
+          if (row.outcome) {
+            const hit=Number(row.outcome.result===decision.side);
+            if (decision.status==="eligible") {
+              if (row.outcome.result==="push") group.pushes++;
+              else group[hit ? "wins" : "losses"]++;
+              const p=row.forecasts.market[decision.side];
+              const bin=group.bins[Math.min(9,Math.floor(p*10))];
+              bin.count++;bin.estimate+=p;bin.wins+=hit;
+            }
+            const {market,stats,roleChallenger}=row.forecasts ?? {};
+            if (market && stats) {
+              group.paired++;
+              group.marketBrier+=(market[decision.side]-hit)**2;
+              group.statsBrier+=(stats[decision.side]-hit)**2;
+            }
+            if (stats && roleChallenger) {
+              group.challengerPaired++;
+              group.challengerBaselineBrier+=(stats[decision.side]-hit)**2;
+              group.challengerBrier+=(roleChallenger[decision.side]-hit)**2;
+            }
+          }
+          groups.set(groupKey,group);
+        }
+      }
+      if (dirty) await kv.put(key,JSON.stringify(capture),{expirationTtl:Math.max(86400,Math.ceil((capture.capturedAt+90*day-now)/1000))});
+    }
+    cursor=listing.list_complete ? undefined : listing.cursor;
+  } while (cursor);
+  const result={checkedAt:new Date(now).toISOString(),windowDays:14,archived,ungraded,groups:[...groups.values()]};
+  if (archived || (await kv.get(prefix+"scorecard","json"))?.archived) await kv.put(prefix+"scorecard",JSON.stringify(result));
+  return result;
+}
