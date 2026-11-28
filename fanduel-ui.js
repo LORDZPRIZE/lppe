@@ -1,4 +1,4 @@
-import {readFanDuelEntries,fillFanDuelEntries} from "./fanduel-entry-export.js";
+import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries} from "./fanduel-entry-export.js";
 import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-cfb-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
@@ -51,8 +51,11 @@ const bulkFile = byId("fdEntriesTemplate");
 const bulkContest = byId("fdExportContest");
 const bulkButton = byId("fdBulkDownload");
 const bulkStatus = byId("fdBulkExportStatus");
+const bulkSelectEmpty = byId("fdSelectEmpty");
+const bulkClear = byId("fdClearChecked");
 const bulkUpcoming = byId("fdFanDuelUpcoming");
 const checkedLineups = new Set();
+const lineupCheckboxes = new Map();
 let bulkTemplate;
 let bulkBusy = false;
 let players = [];
@@ -246,6 +249,7 @@ function clearLineups() {
   build.disabled = false;
   lineups = [];
   checkedLineups.clear();
+  lineupCheckboxes.clear();
   bulkPanel.hidden=true;
   updateBulkExport();
   exportButton.disabled = true;
@@ -745,6 +749,9 @@ function renderLineups(result,requested,highCeiling) {
     output.append(panel);
   }
   bulkPanel.hidden=!lineups.length;
+  lineupCheckboxes.clear();
+  const currentLineups=new Set(lineups);
+  for (const checked of checkedLineups) if (!currentLineups.has(checked)) checkedLineups.delete(checked);
   updateBulkExport();
   if (lineups.length > 1) output.append(compareLineups(highCeiling,result.simulation));
   for (const [index,lineup] of lineups.entries()) {
@@ -825,6 +832,8 @@ function renderLineups(result,requested,highCeiling) {
     picker.className="lineup-export-check";
     const checkbox=document.createElement("input");
     checkbox.type="checkbox";
+    checkbox.checked=checkedLineups.has(lineup);
+    lineupCheckboxes.set(lineup,checkbox);
     checkbox.setAttribute("aria-label","Select lineup "+(index+1)+" for FanDuel export");
     checkbox.addEventListener("change",()=>{
       if (checkbox.checked) checkedLineups.add(lineup);
@@ -1360,9 +1369,24 @@ function downloadCSV(csv,filename) {
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
+function quickSelection() {
+  return bulkTemplate ? selectForEmptyFanDuelEntries(bulkTemplate,bulkContest.value,lineups) : [];
+}
+
+function replaceCheckedLineups(selection) {
+  checkedLineups.clear();
+  for (const lineup of selection) checkedLineups.add(lineup);
+  for (const [lineup,checkbox] of lineupCheckboxes) checkbox.checked=checkedLineups.has(lineup);
+  updateBulkExport();
+}
+
 function updateBulkExport() {
   const contest=bulkTemplate?.contests.get(bulkContest.value);
   const selected=checkedLineups.size;
+  const quick=quickSelection().length;
+  bulkSelectEmpty.disabled=bulkBusy || !quick;
+  bulkSelectEmpty.textContent=quick ? "Select first "+quick+" for empty entries" : "Select for empty entries";
+  bulkClear.disabled=bulkBusy || !selected;
   bulkUpcoming.hidden=true;
   bulkButton.disabled=true;
   if (bulkBusy) {
@@ -1370,14 +1394,17 @@ function updateBulkExport() {
     return;
   }
   const summary=selected+" lineup"+(selected===1 ? "" : "s")+" checked.";
+  const empty=contest?.entries.filter(entry=>!entry.occupied).length;
+  const capacity=contest ? " "+empty+" empty of "+contest.entries.length+" contest entries." : "";
   if (!contest || !selected) {
-    bulkStatus.textContent=summary;
+    bulkStatus.textContent=summary+capacity+
+      (empty && !quick ? " No built lineup matches the selected contest." : "");
     return;
   }
   try {
     const {replaced}=fillFanDuelEntries(bulkTemplate,contest.id,lineups.filter(lineup=>checkedLineups.has(lineup)));
     bulkButton.disabled=false;
-    bulkStatus.textContent=summary+" "+contest.entries.length+" entries in the selected contest."+
+    bulkStatus.textContent=summary+capacity+
       (replaced ? " This export replaces "+replaced+" existing lineup"+(replaced===1 ? "." : "s.") : "");
   } catch (error) {
     bulkStatus.textContent=error.message;
@@ -1411,6 +1438,8 @@ bulkFile.addEventListener("change",async()=>{
   }
 });
 bulkContest.addEventListener("change",updateBulkExport);
+bulkSelectEmpty.addEventListener("click",()=>replaceCheckedLineups(quickSelection()));
+bulkClear.addEventListener("click",()=>replaceCheckedLineups([]));
 bulkButton.addEventListener("click",async()=>{
   const selected=lineups.filter(lineup=>checkedLineups.has(lineup));
   const built=lineups;

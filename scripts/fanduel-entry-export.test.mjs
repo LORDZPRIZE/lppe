@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {readFanDuelEntries,fillFanDuelEntries} from "../fanduel-entry-export.js";
+import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries} from "../fanduel-entry-export.js";
 import {csvRecords,profiles} from "../fanduel-optimizer.js";
 
 const metadata="entry_id,contest_id,contest_name,entry_fee";
@@ -53,4 +53,21 @@ test("prefers empty entries and reports when another checked lineup replaces an 
     [makeLineup("NFL",10),makeLineup("NFL",50)]);
   assert.equal(result.replaced,1);
   assert.deepEqual(csvRecords(result.csv).slice(1).map(row=>row[0]),["102","101"]);
+});
+
+test("quick selection follows build order and fills only empty rows on the exact slate",()=>{
+  for (const sport of Object.keys(slots)) {
+    const data=readFanDuelEntries(template(sport),sport);
+    const wrongSlate=makeLineup(sport,0,"999");
+    const first=makeLineup(sport,100);
+    const invalid={picks:first.picks.slice(1)};
+    const later=makeLineup(sport,200);
+    const selected=selectForEmptyFanDuelEntries(data,"137134-11",[wrongSlate,invalid,first,later]);
+    assert.deepEqual(selected,[first]);
+    assert.equal(fillFanDuelEntries(data,"137134-11",selected).replaced,0);
+    assert.equal(selectForEmptyFanDuelEntries(data,"", [first]).length,0);
+    assert.equal(selectForEmptyFanDuelEntries(data,"137134-12",[wrongSlate]).length,0);
+    data.contests.get("137134-12").entries[0].occupied=true;
+    assert.deepEqual(selectForEmptyFanDuelEntries(data,"137134-12",[first]),[]);
+  }
 });

@@ -320,14 +320,16 @@ textarea {
   <details id="fdBulkExport" hidden>
    <summary>Export checked lineups to FanDuel</summary>
    <ol class="export-steps muted">
-    <li>Check the lineups you want to use.</li>
-    <li>In FanDuel, download the same slate’s entries template from <strong>Upcoming → CSV Edit</strong>, then choose it below.</li>
+    <li>In FanDuel, download the same slate’s template from <strong>Upcoming → CSV Edit</strong>, then choose it below.</li>
+    <li>Select lineups for empty entries or check individual lineups.</li>
     <li>Download the completed CSV and confirm the updates in FanDuel.</li>
    </ol>
    <div class="controls">
     <label>FanDuel entries template <input id="fdEntriesTemplate" type="file" accept=".csv,text/csv"></label>
     <label>Contest <select id="fdExportContest" disabled><option value="">Choose a contest</option></select></label>
-    <button type="button" id="fdBulkDownload" disabled>Download CSV &amp; open FanDuel</button>
+    <button type="button" id="fdSelectEmpty" disabled>Select for empty entries</button>
+    <button type="button" id="fdClearChecked" disabled>Clear checks</button>
+    <button type="button" id="fdBulkDownload" class="primary" disabled>Download CSV &amp; open FanDuel</button>
    </div>
    <p id="fdBulkExportStatus" role="status"></p>
    <a id="fdFanDuelUpcoming" href="https://www.fanduel.com/upcoming" target="_blank" rel="noopener noreferrer" hidden>Open FanDuel Upcoming</a>

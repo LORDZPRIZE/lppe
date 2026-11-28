@@ -137,3 +137,7 @@ The NBA board shows why an exact line and side passed or failed automatic eviden
 ### Dashboard and FanDuel navigation
 
 The more compact LPPE dashboard gives FanDuel a named header action and puts direct Research a line and View results shortcuts on Picks. PrizePicks opens with both sides visible. Deep links activate the right view and open nested panels. Changing views moves keyboard focus to the destination. FanDuel keeps sport and slate selection, Build and Refresh visible, groups tournament controls under Build settings, and numbers the CSV handoff steps.
+
+### Quick selection for FanDuel exports
+
+After choosing a contest from the same-slate entries template, select the first valid lineups for its empty entries with one click. Selection follows the displayed build order and uses the same slot and exact slate ID checks as CSV export. The button caps the selection at the number of empty entries. Manual checkboxes allow intentional replacement and the preview reports any replacements. Clear checks resets the selection without changing the template.
