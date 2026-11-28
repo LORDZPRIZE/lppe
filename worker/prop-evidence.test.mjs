@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import test from "node:test";
+import vm from "node:vm";
+import {assessOffers,captureOffers,updateScorecard} from "./prop-evidence.js";
+import worker from "./lppe-api.js";
+
+const now=Date.parse("2026-11-27T23:45:00Z");
+const start="2026-11-28T00:00:00Z";
+const stamp=new Date(now-60000).toISOString();
+const offer={id:"pp_21",player:"José Example",team:"BOS",opponent:"NY",market:"Points",period:"Full Game",
+  eventStart:start,observedAt:stamp,line:20.5,sides:[{side:"more",tier:"standard"},{side:"less",tier:"standard"}]};
+function context() {
+  const players=[{player:"Jose Example",id:"101",team:"BOS",games:[27,26,24,30,18,22].map((points,i)=>({
+    date:new Date(now-(i+1)*86400000).toISOString(),minutes:30,starter:true,values:[points,2,3,1]
+  }))}];
+  const quotes=["Book A","Book B"].flatMap(bookmaker=>["MORE","LESS"].map(side=>({
+    player:"Jose Example",market:"Points",line:20.5,eventStart:start,eventId:"odds-2",bookmaker,side,
+    americanOdds:side==="MORE" ? -175 : 175,updatedAt:stamp,homeTeam:"Boston Celtics",awayTeam:"New York Knicks"
+  })));
+  return {schedule:[{id:"59",start,teams:["BOS","NYK"]}],players,quotes,
+    availability:{checkedAt:stamp,reports:[]},starters:[{team:"BOS",start,starters:["Jose Example"]}]};
+}
+
+test("eligibility requires exact matchup, fresh prices, stable role and agreement",()=>{
+  const c=context();
+  const [row]=assessOffers([offer],c,now);
+  assert.equal(row.playerId,"101");
+  assert.equal(row.eventId,"59");
+  assert.equal(row.forecasts.market.books,2);
+  assert.equal(row.forecasts.market.estimates[0].moreOdds,-175);
+  assert.equal(row.decisions[0].status,"eligible");
+  assert.equal(row.decisions[1].reason,"insufficient_agreement");
+  for (const [change,reason] of [
+    [x=>x.schedule[0].teams[1]="LAL","ambiguous_matchup"],
+    [x=>x.players.push({...x.players[0],id:"102"}),"ambiguous_player"],
+    [x=>x.players[0].games[0].minutes=4,"role_uncertain"],
+    [x=>{x.availability=null;},"availability_unverified"],
+    [x=>x.availability.reports.push({player:"José Example",team:"BOS",status:"Questionable",updatedAt:stamp}),"availability_hold"],
+    [x=>x.quotes[0].awayTeam="Los Angeles Lakers","market_unverified"]
+  ]) {
+    const changed=context();
+    change(changed);
+    assert.equal(assessOffers([offer],changed,now)[0].decisions[0].reason,reason);
+  }
+  assert.equal(assessOffers([{...offer,market:"Dunks"}],c,now)[0].decisions[0].reason,"unsupported_market");
+  assert.equal(assessOffers([offer],c,Date.parse(start))[0].decisions[0].reason,"stale_or_started");
+});
+
+test("archive settles only verified final stat rows and handles ties, deduplication and passes",async t=>{
+  t.mock.method(Date,"now",()=>now);
+  const state=new Map();
+  const kv={get:async key=>JSON.parse(state.get(key) ?? "null"),put:async(key,value)=>state.set(key,value),
+    list:async({prefix})=>({keys:[...state.keys()].filter(key=>key.startsWith(prefix)).sort().map(name=>({name})),list_complete:true})};
+  const whole={...offer,id:"pp_tie",line:21};
+  const board={lines:[offer,whole],partial:true};
+  const slot=new Date(now).toISOString();
+  await captureOffers(kv,board,slot,async()=>context(),now);
+  await captureOffers(kv,board,slot,async()=>assert.fail("repeated capture for the same slot"),now);
+  await captureOffers(kv,board,new Date(now+60000).toISOString(),async()=>context(),now+60000);
+  const asOf=Date.parse(start)+5*3600000;
+  const game={id:"59",start,players:[{id:"101",team:"BOS",values:[21,2,3,1]}]};
+  const partial=await updateScorecard(kv,async()=>({partial:true,results:[game]}),asOf);
+  assert.equal(partial.ungraded,4);
+  const result=await updateScorecard(kv,async()=>({partial:false,results:[game]}),asOf);
+  assert.equal(result.archived,4);
+  assert.equal(result.ungraded,0);
+  const more=result.groups.find(group=>group.side==="MORE");
+  assert.equal(more.seen,2);
+  assert.equal(more.eligible,1);
+  assert.equal(more.wins,1);
+  assert.equal(more.paired,1);
+  assert.equal(more.challengerPaired,2);
+  assert.equal((await kv.get("prop-evidence/capture/"+slot)).rows[1].outcome.result,"push");
+  const response=await worker.fetch(new Request("https://example.test/api/prizepicks/evidence"),{PRIZEPICKS_BOARD:kv});
+  assert.equal((await response.json()).groups.length,2);
+});
+
+test("the dashboard drops approvals after line moves, recalls or evidence expiry",async()=>{
+  const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+  const code=html.slice(html.indexOf("function automaticEvidence("),html.indexOf("function renderTodayPicks("));
+  const match=vm.runInNewContext(code+"\nautomaticEvidence");
+  const {id,line,observedAt}=offer;
+  const assessment=assessOffers([offer],context(),now)[0];
+  const board={evidence:[{id,line,observedAt,decisions:assessment.decisions}]};
+  const prop={...offer,side:"MORE",tier:"standard"};
+  assert(match(prop,board,now));
+  assert.equal(match({...prop,line:21},board,now),null);
+  assert.equal(match({...prop,side:"LESS"},board,now),null);
+  assert.equal(match(prop,{...board,savedBoard:true},now),null);
+  assert.equal(match(prop,board,Date.parse(start)),null);
+});

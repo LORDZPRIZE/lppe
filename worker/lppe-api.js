@@ -1,3 +1,4 @@
+import {captureOffers,updateScorecard} from "./prop-evidence.js";
 import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
 // LPPE Cloudflare Worker — deploy this separately to lppe-api after configuring secrets.
 // THE_ODDS_API_KEY: Cloudflare Worker secret (never store a key in GitHub).
@@ -45,7 +46,7 @@ async function sportsbookLines(env) {
           lines.push({player:outcome.description,market:marketNames[market.key],
             line:outcome.point,side:outcome.name === "Over" ? "MORE" : "LESS",
             americanOdds:outcome.price,bookmaker:book.title || book.key,
-            source:"sportsbook",eventId:event.id,
+            source:"sportsbook",eventId:event.id,homeTeam:event.home_team,awayTeam:event.away_team,
             eventStart:event.commence_time || null,
             updatedAt:market.last_update || book.last_update || null});
         }
@@ -54,6 +55,54 @@ async function sportsbookLines(env) {
   }
   return {connected:true,source:"the_odds_api",count:lines.length,lines,
     message:"Sportsbook odds only. No independent projections or model probabilities."};
+}
+
+const oddsArchiveKey = "prop-evidence/odds";
+async function reusableSportsbookLines(env) {
+  const now = Date.now();
+  const cached = await env.PRIZEPICKS_BOARD?.get(oddsArchiveKey,"json");
+  if (cached?.observedAt <= now && now-cached.observedAt < 15*60000) return cached;
+  const result = await sportsbookLines(env);
+  if (result.connected && env.PRIZEPICKS_BOARD) {
+    result.observedAt=now;
+    try {await env.PRIZEPICKS_BOARD.put(oddsArchiveKey,JSON.stringify(result),{expirationTtl:3600});} catch {}
+  }
+  return result;
+}
+
+async function archiveBoardEvidence(env,board,scheduledAt) {
+  try {
+    const rows=await captureOffers(env.PRIZEPICKS_BOARD,board,scheduledAt,()=>loadPropContext(env,board));
+    return {...board,evidence:rows.map(({id,line,observedAt,decisions})=>({id,line,observedAt,decisions}))};
+  } catch {
+    console.log("PrizePicks evidence archive unavailable");
+    return board;
+  }
+}
+
+async function nbaEvidence(path,origin) {
+  const response = await fetch(origin+"/api/nba/model?"+path,{signal:AbortSignal.timeout(24000)});
+  if (!response.ok) throw new Error("NBA evidence unavailable");
+  return response.json();
+}
+
+async function loadPropContext(env,board) {
+  const now=Date.now();
+  const upcoming=board.lines.filter(row=>Date.parse(row.eventStart)>now &&
+    now-Date.parse(row.observedAt)>=0 && now-Date.parse(row.observedAt)<30*60000);
+  if (!upcoming.length) return {};
+  const origin=env.LPPE_EVIDENCE_ORIGIN ?? ORIGIN;
+  const requests=["part=0","part=1","availability=1","starters=1"].map(path=>nbaEvidence(path,origin));
+  const needsQuotes=upcoming.some(row=>row.line%1===.5 && /^(points|assists|rebounds|three-pointers|3-pointers made|3-pt made)$/i.test(row.market) &&
+    row.period.toLowerCase()==="full game");
+  requests.push(needsQuotes ? reusableSportsbookLines(env) : Promise.resolve({lines:[]}));
+  const [first,second,availability,starters,sportsbook]=(await Promise.allSettled(requests)).map(result=>result.value);
+  const parts=[first,second].filter(data=>Array.isArray(data?.schedule) && Array.isArray(data?.players));
+  const schedule=[...new Map(parts.flatMap(data=>data.schedule).filter(row=>row.id)
+    .map(row=>[row.id,row])).values()];
+  const players=[...new Map(parts.flatMap(data=>data.players).filter(row=>row.id)
+    .map(row=>[JSON.stringify([row.id,row.team]),row])).values()];
+  return {schedule,players,availability,starters:starters?.teams,quotes:sportsbook?.lines};
 }
 
 function providerRetryAt(response,code,now) {
@@ -272,6 +321,10 @@ export default {
       const sport=SPORTS[Math.floor(controller.scheduledTime/900000)%SPORTS.length];
       try { await refreshDFS(env,[sport]); } catch { console.log("DFS archive refresh failed"); }
     }
+    if (env.PRIZEPICKS_BOARD && new Date(controller.scheduledTime).getUTCMinutes() === 30) {
+      try {await updateScorecard(env.PRIZEPICKS_BOARD,date=>nbaEvidence("results="+date,env.LPPE_EVIDENCE_ORIGIN ?? ORIGIN));}
+      catch {console.log("PrizePicks evidence settlement unavailable");}
+    }
     const scheduledAt = new Date(controller.scheduledTime).toISOString();
     const log = (outcome,details = {}) => console.log(JSON.stringify({
       event:"prizepicks_refresh",scheduledAt,outcome,...details
@@ -301,7 +354,8 @@ export default {
       const saved = {board:previous.value,etag:previous.value ? previous.metadata?.etag : null};
       const response = await refreshPrizePicksBoard(env,saved);
       if (response.status === 304) {
-        await env.PRIZEPICKS_BOARD.put("board",JSON.stringify(saved.board),{
+        const archived=await archiveBoardEvidence(env,saved.board,scheduledAt);
+        await env.PRIZEPICKS_BOARD.put("board",JSON.stringify(archived),{
           metadata:{etag:saved.etag,scheduledAt}
         });
         await record("unchanged",{lineCount:saved.board.lines.length});
@@ -317,7 +371,8 @@ export default {
         await record("retained_previous_board",{providerCode:board.providerCode,retryAt:board.retryAt});
         return;
       }
-      await env.PRIZEPICKS_BOARD.put("board",JSON.stringify(board),{
+      const archived=await archiveBoardEvidence(env,board,scheduledAt);
+      await env.PRIZEPICKS_BOARD.put("board",JSON.stringify(archived),{
         metadata:{etag:response.headers.get("ETag"),scheduledAt}
       });
       await record("saved",{lineCount:board.lines.length,observedAt:board.observedAt});
@@ -351,6 +406,10 @@ export default {
     if (path === "/api/props") return json({sport:"NBA",live:false,
       source:"not_connected",count:0,props:[],
       message:"No independent projections are connected. Do not infer probabilities from odds."});
+    if (path === "/api/prizepicks/evidence") {
+      const scorecard=await env.PRIZEPICKS_BOARD?.get("prop-evidence/scorecard","json");
+      return json(scorecard ?? {checkedAt:null,windowDays:14,archived:0,ungraded:0,groups:[]});
+    }
     if (path === "/api/prizepicks/scan") return prizePicksLines(env);
     if (path === "/api/prizepicks") return prizePicksLines(env);
     if (path === "/api/lines") {
@@ -360,7 +419,7 @@ export default {
       const cached = await cache.match(cacheKey);
       if (cached) return cached;
       try {
-        const result = await sportsbookLines(env);
+        const result = await reusableSportsbookLines(env);
         const response = json(result);
         if (result.connected) {
           const cacheResponse = new Response(JSON.stringify(result), {headers:{

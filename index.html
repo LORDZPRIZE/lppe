@@ -462,6 +462,16 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <div id="oddsStatus" class="sub" role="status" aria-live="polite">Sportsbook lines load when the scan finds fresh PrizePicks lines it can compare. Manual refreshes may consume provider credits.</div>
   <div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>PLAYER</th><th>MARKET</th><th>BOOKMAKER</th><th>LINE</th><th>SIDE</th><th>AMERICAN ODDS</th><th>UPDATED</th></tr></thead><tbody id="oddsBoard"><tr><td colspan="7" class="empty">No sportsbook data requested yet.</td></tr></tbody></table></div>
  </section>
+ <section class="section" aria-labelledby="autoPropScorecardTitle">
+  <h2 id="autoPropScorecardTitle">Automatic Prop Scorecard</h2>
+  <details id="autoPropScorecard">
+   <summary>Results by sport, market, and side</summary>
+   <p id="autoPropScorecardStatus" class="sub" role="status"></p>
+   <div class="tablewrap" id="autoPropScorecardTable" hidden>
+    <table><thead><tr><th>SPORT</th><th>MARKET</th><th>SIDE</th><th>SIDES SEEN</th><th>ELIGIBLE</th><th>W–L–T</th><th>HIT RATE</th><th>MEAN ESTIMATE</th><th>MARKET / STATS ERROR</th><th>STATS / ROLE ERROR</th></tr></thead><tbody id="autoPropScorecardRows"></tbody></table>
+   </div>
+  </details>
+ </section>
  <section class="section" aria-labelledby="nbaResultsHeading">
   <h2 id="nbaResultsHeading">NBA Results Scorecard</h2>
   <p class="sub">This browser saves the first pregame estimate for each exact line and source during a scan. LPPE checks final NBA box scores while the dashboard is open. These are stat results. PrizePicks can apply its own void and payout rules.</p>
@@ -742,7 +752,8 @@ function builderOfferExpiry(prop) {
 }
 
 function builderOfferIsCurrent(prop,now) {
- return builderOfferExpiry(prop) > now && (!prop.offer || !availabilityHold(prop.offer));
+ return builderOfferExpiry(prop) > now && (!prop.offer ||
+  (automaticEvidence(prop.offer,latestBoard?.prizePicks,now) && !availabilityHold(prop.offer)));
 }
 
 function resetBuilderRecheck() {
@@ -842,7 +853,7 @@ function renderBuilderEstimate() {
  const status = document.getElementById("builderEstimateStatus");
  status.hidden = !invalid.length && !sharedGame && !unknownGame;
  status.textContent = invalid.length ?
-  "Expired or injury-flagged picks: " + invalid.map(prop => prop.player).join(", ") + ". Remove them and check today’s lines." :
+  "Picks requiring a fresh evidence check: " + invalid.map(prop => prop.player).join(", ") + "." :
   sharedGame ? "Two picks share a game. An all-hit estimate requires a model for those related outcomes." :
   unknownGame ? "Verify a distinct game for each pick before combining the individual estimates." : "";
  const nextExpiry = Math.min(...chosen.map(builderOfferExpiry).filter(time => time > now));
@@ -1134,7 +1145,7 @@ function renderPayoutFields() {
 }
 
 function refreshEntryCandidates(matches) {
- entryCandidates = matches.filter(p=>grade(p.chance) === "GREEN" && !Number.isInteger(p.line) && !availabilityHold(p));
+ entryCandidates = matches.filter(p=>grade(p.chance) === "GREEN" && automaticEvidence(p,latestBoard?.prizePicks,Date.now()) && !availabilityHold(p));
  entrySelections.replaceChildren();
  compareForm.hidden = true;
  if (!entryCandidates.length) {
@@ -2469,6 +2480,15 @@ function matchesPickEvidence(evidence,market,model) {
  return true;
 }
 
+function automaticEvidence(prop,board,now) {
+ if (!board || board.savedBoard || board.scheduled || !Array.isArray(board.evidence)) return null;
+ const record = board.evidence.find(row=>row.id===prop.id && row.line===prop.line && row.observedAt===prop.observedAt);
+ const side = prop.side.toLowerCase();
+ const tier = prop.tier?.trim().toLowerCase();
+ return record?.decisions.find(row=>row.side===side && row.tier===tier &&
+  row.status==="eligible" && row.expiresAt>now) ?? null;
+}
+
 function renderTodayPicks() {
  clearTimeout(todayPicksExpiry);
  const status = document.getElementById("todayPicksStatus");
@@ -2523,7 +2543,7 @@ function renderTodayPicks() {
  const pickGrade = document.getElementById("picksGrade").value;
  const matching = candidates.filter(({pick}) => {
   if (pickGrade && grade(pick.chance) !== pickGrade) return false;
-  if (pick.chance <= .5 || availabilityHold(pick) || !modelPlayerKey(pick.player).includes(player) ||
+  if (pick.chance <= .5 || !automaticEvidence(pick,board,now) || availabilityHold(pick) || !modelPlayerKey(pick.player).includes(player) ||
       (marketFilter && supportedMarkets.get(pick.market.trim().toLowerCase()) !== marketFilter)) return false;
   const key = pickKey(pick);
   const model = models.get(key);
@@ -2536,7 +2556,7 @@ function renderTodayPicks() {
   "Showing " + picks.length + " of " + matching.length + " matching sides above 50%. " +
   (useMarket ? "Market estimates appear first, followed by stats-only sides. " : "") +
   "Estimates are before payouts." :
-  "No comparable sides above 50% for these filters yet.";
+  "Pass. No sides passed the matchup, role, availability, and market checks for these filters.";
  const latestLine = Math.max(...fresh.map(prop => Date.parse(prop.observedAt)));
  timing.textContent = "Newest line in this scan: " + new Date(latestLine).toLocaleTimeString([],{
   hour:"numeric",minute:"2-digit",timeZoneName:"short"
@@ -2544,7 +2564,7 @@ function renderTodayPicks() {
  timing.hidden = false;
 
  const expiries = fresh.map(prop => Math.min(Date.parse(prop.observedAt)+maxQuoteAge,Date.parse(prop.eventStart)));
- expiries.push(...priced.map(prop => prop.expiresAt));
+ expiries.push(...priced.map(prop => prop.expiresAt),...matching.map(({pick})=>automaticEvidence(pick,board,now).expiresAt));
  for (const {pick,source:primaryName} of picks) {
   const market = markets.get(pickKey(pick));
   const model = models.get(pickKey(pick));
@@ -2668,7 +2688,7 @@ function renderTodayPicks() {
     const expiresAt = Math.min(Date.parse(pick.observedAt) + maxQuoteAge,Date.parse(pick.eventStart),
      pick.expiresAt ?? Infinity);
     let prop = props.find(item => item.offer && item.pickKey === key);
-    if (!selected.includes(prop?.id) && (Date.now() >= expiresAt || availabilityHold(pick))) {
+    if (!selected.includes(prop?.id) && (Date.now() >= expiresAt || !automaticEvidence(pick,latestBoard?.prizePicks,Date.now()) || availabilityHold(pick))) {
      renderTodayPicks();
      return;
     }
@@ -2680,7 +2700,8 @@ function renderTodayPicks() {
      const updated = {
       id:prop?.id ?? ++nextPropId,player:pick.player,sport:"NBA",market:pick.market,
       line:pick.line,side:pick.side,type:pick.tier,projection:model?.projection ?? "—",
-      probability:pick.chance,source:primaryName,offer:pick,pickKey:key
+      probability:pick.chance,source:primaryName,offer:{...pick,
+       expiresAt:Math.min(expiresAt,automaticEvidence(pick,latestBoard?.prizePicks,Date.now())?.expiresAt ?? 0)},pickKey:key
      };
      if (prop) props[props.indexOf(prop)] = updated;
      else props.push(updated);
@@ -2856,7 +2877,7 @@ function renderOutsideOptimizer() {
   const exact = ranked.filter(prop => sameProp(prop) && prop.line === pick.line && prop.side === pick.side);
   const pickGames = new Set(offerings.map(prop => Date.parse(prop.eventStart)));
   const candidate = exact.find(prop => prop.chance !== null && prop.books >= minBooks && grade(prop.chance) === "GREEN" &&
-   prop.tier?.trim().toLowerCase() === "standard" && !Number.isInteger(prop.line) && !availabilityHold(prop));
+   automaticEvidence(prop,board,now) && !availabilityHold(prop));
   let decision = "No exact line and side on the fresh board";
   if (pick.date !== today) decision = "Archived slate · " + pick.date;
   else if (!fresh.length) decision = "Waiting for fresh LPPE lines";
@@ -3193,6 +3214,9 @@ function renderMarketBoard(prizePicks,sportsbook,needsOdds,{searchOnly = false} 
     reason.textContent = prop.unavailable;
     details.append(reason);
    }
+   const decision = document.createElement("p");
+   decision.textContent = automaticEvidence(prop,prizePicks,now) && !availabilityHold(prop) ? "Automatic evidence checks passed." : "Pass for automatic entries. Available for research.";
+   details.append(decision);
    const formatOdds = odds => odds > 0 ? "+" + odds : String(odds);
    for (const quote of prop.estimates) {
     const item = document.createElement("p");
@@ -3258,6 +3282,40 @@ render();
 document.getElementById("nbaResultsMarket").addEventListener("change",() => renderResultsLedger(readResultsLedger()));
 renderResultsLedger(readResultsLedger());
 renderWatchlist();
+const autoPropScorecard = document.getElementById("autoPropScorecard");
+autoPropScorecard.addEventListener("toggle",async () => {
+ if (!autoPropScorecard.open) return;
+ const status = document.getElementById("autoPropScorecardStatus");
+ const table = document.getElementById("autoPropScorecardTable");
+ const body = document.getElementById("autoPropScorecardRows");
+ status.textContent = "Loading automatic results…";
+ try {
+  const response = await fetch(API_URL+"/api/prizepicks/evidence",{signal:AbortSignal.timeout(8000)});
+  if (!response.ok) throw new Error("Scorecard unavailable");
+  const data = await response.json();
+  if (!Array.isArray(data.groups)) throw new Error("Invalid scorecard");
+  body.replaceChildren();
+  table.hidden = !data.groups.length;
+  const formatter = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
+  status.textContent = data.archived ?
+   data.archived+" observations in "+data.windowDays+" days · "+data.ungraded+" ungraded. Box-score results are tracked separately from PrizePicks settlement." :
+   "Waiting for the first captured PrizePicks offers. Automatic grading currently covers NBA.";
+  for (const row of data.groups) {
+   const tr = body.insertRow();
+   const sample = row.bins.reduce((sum,bin)=>sum+bin.count,0);
+   const average = sample ? formatter.format(row.bins.reduce((sum,bin)=>sum+bin.estimate,0)/sample) : "—";
+   const role = row.challengerPaired ? (row.challengerBaselineBrier/row.challengerPaired).toFixed(3)+" / "+
+    (row.challengerBrier/row.challengerPaired).toFixed(3)+" ("+row.challengerPaired+")" : "—";
+   for (const value of [row.sport,row.market,row.side,row.seen,row.eligible,
+    [row.wins,row.losses,row.pushes].join("–"),row.wins+row.losses ? formatter.format(row.wins/(row.wins+row.losses)) : "—",
+    average,row.paired ? (row.marketBrier/row.paired).toFixed(3)+" / "+(row.statsBrier/row.paired).toFixed(3)+" ("+row.paired+")" : "—",role]) {
+    tr.insertCell().textContent = value;
+   }
+  }
+ } catch {
+  status.textContent = "The automatic scorecard is temporarily unavailable.";
+ }
+});
 updatePrizePicksHealth();
 checkNBAResults();
 scanAndRankProps();
