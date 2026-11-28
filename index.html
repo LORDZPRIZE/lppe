@@ -467,8 +467,12 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <details id="autoPropScorecard">
    <summary>Results by sport, market, and side</summary>
    <p id="autoPropScorecardStatus" class="sub" role="status"></p>
+   <details id="propPassReasons" hidden>
+    <summary>Why LPPE passed</summary>
+    <ul id="propPassReasonRows"></ul>
+   </details>
    <div class="tablewrap" id="autoPropScorecardTable" hidden>
-    <table><thead><tr><th>SPORT</th><th>MARKET</th><th>SIDE</th><th>SIDES SEEN</th><th>ELIGIBLE</th><th>W–L–T</th><th>HIT RATE</th><th>MEAN ESTIMATE</th><th>MARKET / STATS ERROR</th><th>STATS / ROLE ERROR</th></tr></thead><tbody id="autoPropScorecardRows"></tbody></table>
+    <table><thead><tr><th>SPORT</th><th>MARKET</th><th>SIDE</th><th>SIDES SEEN</th><th>ELIGIBLE</th><th>LEADING PASS REASON</th><th>W–L–T</th><th>HIT RATE</th><th>MEAN ESTIMATE</th><th>MARKET / STATS ERROR</th><th>STATS / ROLE ERROR</th></tr></thead><tbody id="autoPropScorecardRows"></tbody></table>
    </div>
    <h3>Model review</h3>
    <p id="propModelReviewStatus" class="sub"></p>
@@ -2484,12 +2488,51 @@ function matchesPickEvidence(evidence,market,model) {
 }
 
 function automaticEvidence(prop,board,now) {
- if (!board || board.savedBoard || board.scheduled || !Array.isArray(board.evidence)) return null;
- const record = board.evidence.find(row=>row.id===prop.id && row.line===prop.line && row.observedAt===prop.observedAt);
- const side = prop.side.toLowerCase();
+ const decision = offerEvidenceDecision(prop,board,now);
+ return decision.status === "eligible" ? decision : null;
+}
+
+function offerEvidenceDecision(prop,board,now) {
+ if (!board || board.savedBoard || board.scheduled) return {reason:"board_unavailable"};
+ const records = Array.isArray(board.evidence) ? board.evidence : [];
+ const record = records.find(row=>row.id===prop.id && row.line===prop.line && row.observedAt===prop.observedAt);
+ const side = prop.side?.toLowerCase();
  const tier = prop.tier?.trim().toLowerCase();
- return record?.decisions.find(row=>row.side===side && row.tier===tier &&
-  row.status==="eligible" && row.expiresAt>now) ?? null;
+ const decision = record?.decisions?.find(row=>row.side===side && row.tier===tier);
+ if (!decision) return {reason:"assessment_unavailable"};
+ if (decision.status==="eligible" && !(decision.expiresAt>now)) return {reason:"assessment_expired"};
+ return decision;
+}
+
+function passReasonLabel(code) {
+ const labels = {
+  unsupported_market:"Market or period is outside automatic coverage",
+  stale_or_started:"Offer is stale or the game has started",
+  ambiguous_matchup:"Matchup could not be verified",
+  ambiguous_player:"Player could not be matched uniquely",
+  availability_unverified:"Current availability report is unavailable",
+  availability_hold:"Player is flagged on the availability report",
+  insufficient_games:"Too few recent games to estimate this line",
+  role_uncertain:"Recent role or playing time is uncertain",
+  market_unverified:"Exact sportsbook market could not be verified",
+  line_not_half_point:"Automatic picks require a half-point line",
+  no_fresh_exact_quote:"No fresh sportsbook quote at the exact line",
+  ambiguous_sportsbook_event:"Multiple sportsbook events matched",
+  too_few_two_sided_books:"Fewer than two books supplied both sides",
+  alternate_tier:"Automatic picks require a standard-tier line",
+  insufficient_agreement:"Market and stats did not meet the confidence checks",
+  market_below_threshold:"Sportsbook estimate is below 60%",
+  stats_opposes:"Stats model gives this side 50% or less",
+  models_disagree:"Sportsbook and stats estimates differ by more than 15 percentage points",
+  board_unavailable:"Current PrizePicks board is unavailable",
+  assessment_unavailable:"No evidence check for this exact offer yet",
+  assessment_expired:"The earlier evidence check has expired"
+ };
+ return Object.hasOwn(labels,code) ? labels[code] : "Reason unavailable";
+}
+
+function rankedPassReasons(counts) {
+ return Object.entries(counts ?? {}).sort(([left,a],[right,b])=>b-a || left.localeCompare(right));
 }
 
 function renderTodayPicks() {
@@ -3218,7 +3261,10 @@ function renderMarketBoard(prizePicks,sportsbook,needsOdds,{searchOnly = false} 
     details.append(reason);
    }
    const decision = document.createElement("p");
-   decision.textContent = automaticEvidence(prop,prizePicks,now) && !availabilityHold(prop) ? "Automatic evidence checks passed." : "Pass for automatic entries. Available for research.";
+   const assessment=offerEvidenceDecision(prop,prizePicks,now);
+   const reason=availabilityHold(prop) ? "availability_hold" : assessment.reason;
+   decision.textContent=assessment.status==="eligible" && !reason ? "Automatic evidence checks passed." :
+    "Pass · "+passReasonLabel(reason)+".";
    details.append(decision);
    const formatOdds = odds => odds > 0 ? "+" + odds : String(odds);
    for (const quote of prop.estimates) {
@@ -3303,6 +3349,16 @@ autoPropScorecard.addEventListener("toggle",async () => {
   status.textContent = data.archived ?
    data.archived+" observations in "+data.windowDays+" days · "+data.ungraded+" ungraded. Box-score results are tracked separately from PrizePicks settlement." :
    "Waiting for the first captured PrizePicks offers. Automatic grading currently covers NBA.";
+  const passDetails=document.getElementById("propPassReasons");
+  const passRows=document.getElementById("propPassReasonRows");
+  const reasons=rankedPassReasons(data.passReasons);
+  passRows.replaceChildren();
+  passDetails.hidden=!reasons.length;
+  for (const [reason,count] of reasons) {
+   const item=document.createElement("li");
+   item.textContent=passReasonLabel(reason)+" · "+count;
+   passRows.append(item);
+  }
   const reviewStatus=document.getElementById("propModelReviewStatus");
   const reviewRows=document.getElementById("propModelReviewRows");
   reviewRows.replaceChildren();
@@ -3323,7 +3379,9 @@ autoPropScorecard.addEventListener("toggle",async () => {
    const average = sample ? formatter.format(row.bins.reduce((sum,bin)=>sum+bin.estimate,0)/sample) : "—";
    const role = row.challengerPaired ? (row.challengerBaselineBrier/row.challengerPaired).toFixed(3)+" / "+
     (row.challengerBrier/row.challengerPaired).toFixed(3)+" ("+row.challengerPaired+")" : "—";
+   const topReason=rankedPassReasons(row.passReasons)[0];
    for (const value of [row.sport,row.market,row.side,row.seen,row.eligible,
+    topReason ? passReasonLabel(topReason[0])+" ("+topReason[1]+")" : "—",
     [row.wins,row.losses,row.pushes].join("–"),row.wins+row.losses ? formatter.format(row.wins/(row.wins+row.losses)) : "—",
     average,row.paired ? (row.marketBrier/row.paired).toFixed(3)+" / "+(row.statsBrier/row.paired).toFixed(3)+" ("+row.paired+")" : "—",role]) {
     tr.insertCell().textContent = value;

@@ -129,3 +129,7 @@ Automatic entry eligibility requires the verified matchup, a fresh availability 
 ### Prop model promotion gate
 
 The scorecard now evaluates the role-adjusted challenger on the two most recent completed UTC weeks, starting with the November 30 cohort. Use first paired pre-lock standard half-point offers. Group by sport, market and side. Weight games equally so a crowded slate or duplicate offer does not control the result. A cohort needs at least 10 games and 30 paired sides per group. The challenger must improve mean Brier score by at least 0.005 against both current stats and sportsbook estimates and beat both in at least two-thirds of its games, in both cohorts. These thresholds are screening rules for manual review. Live weights and entry eligibility remain governed by the current model.
+
+### Prop pass diagnostics
+
+The NBA board shows why an exact line and side passed or failed automatic evidence checks. Missing exact prices, ambiguous sportsbook events, incomplete two-sided prices, and model disagreement have distinct reasons. The scorecard aggregates the first archived decision per offer, line, tier and side and shows the leading reason in each sport, market and side group. Earlier archive codes still display. Use the counts to prioritize data fixes. They measure coverage and eligibility, while the holdout compares accuracy.

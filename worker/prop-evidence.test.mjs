@@ -30,14 +30,16 @@ test("eligibility requires exact matchup, fresh prices, stable role and agreemen
   assert.equal(row.forecasts.market.books,2);
   assert.equal(row.forecasts.market.estimates[0].moreOdds,-175);
   assert.equal(row.decisions[0].status,"eligible");
-  assert.equal(row.decisions[1].reason,"insufficient_agreement");
+  assert.equal(row.decisions[1].reason,"market_below_threshold");
   for (const [change,reason] of [
     [x=>x.schedule[0].teams[1]="LAL","ambiguous_matchup"],
     [x=>x.players.push({...x.players[0],id:"102"}),"ambiguous_player"],
     [x=>x.players[0].games[0].minutes=4,"role_uncertain"],
     [x=>{x.availability=null;},"availability_unverified"],
     [x=>x.availability.reports.push({player:"José Example",team:"BOS",status:"Questionable",updatedAt:stamp}),"availability_hold"],
-    [x=>x.quotes[0].awayTeam="Los Angeles Lakers","market_unverified"]
+    [x=>x.quotes[0].awayTeam="Los Angeles Lakers","too_few_two_sided_books"],
+    [x=>x.quotes=[],"no_fresh_exact_quote"],
+    [x=>x.quotes[0].eventId="different-event","ambiguous_sportsbook_event"]
   ]) {
     const changed=context();
     change(changed);
@@ -68,6 +70,8 @@ test("archive settles only verified final stat rows and handles ties, deduplicat
   const more=result.groups.find(group=>group.side==="MORE");
   assert.equal(more.seen,2);
   assert.equal(more.eligible,1);
+  assert.deepEqual(more.passReasons,{line_not_half_point:1});
+  assert.deepEqual(result.passReasons,{line_not_half_point:2,market_below_threshold:1});
   assert.equal(more.wins,1);
   assert.equal(more.paired,1);
   assert.equal(more.challengerPaired,2);
@@ -79,7 +83,7 @@ test("archive settles only verified final stat rows and handles ties, deduplicat
 test("the dashboard drops approvals after line moves, recalls or evidence expiry",async()=>{
   const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
   const code=html.slice(html.indexOf("function automaticEvidence("),html.indexOf("function renderTodayPicks("));
-  const match=vm.runInNewContext(code+"\nautomaticEvidence");
+  const {match,diagnose,label}=vm.runInNewContext(code+"\n({match:automaticEvidence,diagnose:offerEvidenceDecision,label:passReasonLabel})");
   const {id,line,observedAt}=offer;
   const assessment=assessOffers([offer],context(),now)[0];
   const board={evidence:[{id,line,observedAt,decisions:assessment.decisions}]};
@@ -89,4 +93,7 @@ test("the dashboard drops approvals after line moves, recalls or evidence expiry
   assert.equal(match({...prop,side:"LESS"},board,now),null);
   assert.equal(match(prop,{...board,savedBoard:true},now),null);
   assert.equal(match(prop,board,Date.parse(start)),null);
+  assert.equal(diagnose(prop,board,Date.parse(start)).reason,"assessment_expired");
+  assert.equal(diagnose({...prop,line:21},board,now).reason,"assessment_unavailable");
+  assert.equal(label(diagnose({...prop,side:"LESS"},board,now).reason),"Sportsbook estimate is below 60%");
 });

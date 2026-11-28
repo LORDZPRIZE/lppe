@@ -53,13 +53,14 @@ function boxProbability(line,values,floor) {
 }
 
 function consensus(quotes,offer,game,now) {
-  if (offer.line%1 !== .5) return null;
+  if (offer.line%1 !== .5) return {reason:"line_not_half_point"};
   const expected = game.teams.map(team).sort().join("/");
   const matching = quotes.filter(row=>name(row.player)===name(offer.player) && market(row.market)===market(offer.market) &&
     row.line===offer.line && fresh(row.updatedAt,now) && Date.parse(row.eventStart)>now &&
     Math.abs(Date.parse(row.eventStart)-Date.parse(game.start))<=15*60000 &&
     [row.homeTeam,row.awayTeam].map(team).sort().join("/")===expected);
-  if (new Set(matching.map(row=>row.eventId)).size !== 1) return null;
+  if (!matching.length) return {reason:"no_fresh_exact_quote"};
+  if (new Set(matching.map(row=>row.eventId)).size !== 1) return {reason:"ambiguous_sportsbook_event"};
   const books = new Map();
   for (const quote of matching) {
     const key = quote.bookmaker?.trim().toLowerCase();
@@ -76,11 +77,11 @@ function consensus(quotes,offer,game,now) {
     const more=implied(moreOdds), less=implied(lessOdds);
     return {bookmaker,moreOdds,lessOdds,more:more/(more+less),time:book.time};
   });
-  if (estimates.length<2) return null;
+  if (estimates.length<2) return {reason:"too_few_two_sided_books"};
   const ordered=estimates.map(item=>item.more).sort((a,b)=>a-b);
   const more=(ordered[(ordered.length-1)>>1]+ordered[ordered.length>>1])/2;
-  return {more,less:1-more,push:0,books:estimates.length,estimates,
-    expiresAt:Math.min(...estimates.map(item=>item.time+ageLimit))};
+  return {forecast:{more,less:1-more,push:0,books:estimates.length,estimates,
+    expiresAt:Math.min(...estimates.map(item=>item.time+ageLimit))}};
 }
 
 export function assessOffers(lines,context,now) {
@@ -112,7 +113,7 @@ export function assessOffers(lines,context,now) {
     const matchingStarters=starters.filter(item=>team(item.team)===club && Math.abs(Date.parse(item.start)-row.start)<=15*60000);
     const starter=matchingStarters.length===1 && Array.isArray(matchingStarters[0].starters) ?
       matchingStarters[0].starters.some(player=>name(player)===name(offer.player)) : undefined;
-    const baseline=consensus(quotes,offer,game,now);
+    const {forecast:baseline=null,reason:marketIssue}=consensus(quotes,offer,game,now);
     const roleModel=minutesAdjustedMarket(gamesBefore,value,{starter,marketFloor:floor});
     row.forecasts={stats:model,market:baseline,roleChallenger:discreteMarketProbabilities(roleModel,offer.line)};
     row.history=gamesBefore;
@@ -133,11 +134,11 @@ export function assessOffers(lines,context,now) {
       (starter===undefined && new Set(gamesBefore.map(item=>item.starter)).size>1);
     const hasAvailability=Array.isArray(availability?.reports) && fresh(availability.checkedAt,now);
     const reasons= !hasAvailability ? "availability_unverified" : held ? "availability_hold" :
-      !model ? "insufficient_games" : roleUncertain ? "role_uncertain" : !baseline ? "market_unverified" : null;
+      !model ? "insufficient_games" : roleUncertain ? "role_uncertain" : marketIssue;
     return {...row,decisions:offer.sides.map(side=>{
       const reason=reasons || (side.tier!=="standard" ? "alternate_tier" :
-        (baseline[side.side]<.60 || model[side.side]<=.50 || Math.abs(baseline[side.side]-model[side.side])>.15) ?
-          "insufficient_agreement" : null);
+        baseline[side.side]<.60 ? "market_below_threshold" : model[side.side]<=.50 ? "stats_opposes" :
+        Math.abs(baseline[side.side]-model[side.side])>.15 ? "models_disagree" : null);
       return {...side,status:reason ? "pass" : "eligible",reason,expiresAt:reason ? null :
         Math.min(row.start,start,Date.parse(offer.observedAt)+ageLimit,baseline.expiresAt)};
     })};
@@ -169,7 +170,7 @@ function outcome(row,games,now) {
 }
 
 export async function updateScorecard(kv,loadResults,now=Date.now()) {
-  const groups=new Map(), seen=new Set(), days=new Map();
+  const groups=new Map(), seen=new Set(), days=new Map(), passReasons={};
   let cursor, archived=0, ungraded=0;
   const window=now-14*day;
   const holdout=propHoldout(now);
@@ -204,11 +205,17 @@ export async function updateScorecard(kv,loadResults,now=Date.now()) {
           const lane=[row.sport,row.stat,decision.side.toUpperCase()];
           const groupKey=JSON.stringify(lane);
           const group=groups.get(groupKey) ?? {sport:lane[0],market:lane[1],side:lane[2],seen:0,eligible:0,
-            wins:0,losses:0,pushes:0,passed:0,paired:0,marketBrier:0,statsBrier:0,challengerBrier:0,challengerPaired:0,challengerBaselineBrier:0,
+            wins:0,losses:0,pushes:0,passed:0,passReasons:{},paired:0,marketBrier:0,statsBrier:0,challengerBrier:0,challengerPaired:0,challengerBaselineBrier:0,
             bins:Array.from({length:10},()=>({count:0,estimate:0,wins:0}))};
           group.seen++;
           if (decision.status==="eligible") group.eligible++;
-          else group.passed++;
+          else {
+            const reason=typeof decision.reason==="string" && /^[a-z_]+$/.test(decision.reason) &&
+              !Object.hasOwn(Object.prototype,decision.reason) ? decision.reason : "unknown";
+            group.passed++;
+            group.passReasons[reason]=(group.passReasons[reason] ?? 0)+1;
+            passReasons[reason]=(passReasons[reason] ?? 0)+1;
+          }
           if (row.outcome) {
             const hit=Number(row.outcome.result===decision.side);
             if (decision.status==="eligible") {
@@ -237,7 +244,7 @@ export async function updateScorecard(kv,loadResults,now=Date.now()) {
     }
     cursor=listing.list_complete ? undefined : listing.cursor;
   } while (cursor);
-  const result={checkedAt:new Date(now).toISOString(),windowDays:14,archived,ungraded,groups:[...groups.values()],holdout:holdout.summary()};
+  const result={checkedAt:new Date(now).toISOString(),windowDays:14,archived,ungraded,passReasons,groups:[...groups.values()],holdout:holdout.summary()};
   const previous=await kv.get(prefix+"scorecard","json");
   if (archived || result.holdout.groups.length || previous?.archived || previous?.holdout?.groups.length) {
     await kv.put(prefix+"scorecard",JSON.stringify(result));
