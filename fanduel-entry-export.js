@@ -44,6 +44,38 @@ export function readFanDuelEntries(source,sport) {
   return {sport,header:header.slice(0,end),contests};
 }
 
+function exportPlayerIds(lineup,roster,fixture) {
+  const picks=[...lineup.picks].sort((a,b)=>a.slot-b.slot);
+  if (picks.length!==roster.length || new Set(picks.map(({player})=>player.id)).size!==roster.length ||
+      picks.some(({slot,player},i)=>slot!==i || !player.positions.some(position=>roster[i][1].includes(position)))) {
+    throw new Error("A selected lineup has invalid roster slots. Rebuild in LPPE.");
+  }
+  const ids=picks.map(({player})=>player.id);
+  if (ids.some(id=>!fullId.test(id) || id.split("-")[0]!==fixture)) {
+    throw new Error("Selected lineups need exact FanDuel player IDs from this contest's slate. Load that live slate or its FanDuel player-list CSV.");
+  }
+  return ids;
+}
+
+export function selectForEmptyFanDuelEntries(template,contestId,lineups) {
+  const contest=template.contests.get(contestId);
+  if (!contest) return [];
+  const empty=contest.entries.filter(entry=>!entry.occupied).length;
+  const {roster}=profiles[template.sport];
+  const fixture=contest.id.split("-")[0];
+  const selected=[];
+  for (const lineup of lineups) {
+    if (selected.length>=empty) break;
+    try {
+      exportPlayerIds(lineup,roster,fixture);
+      selected.push(lineup);
+    } catch {
+      // Other builds can remain visible while the selected template changes.
+    }
+  }
+  return selected;
+}
+
 export function fillFanDuelEntries(template,contestId,lineups) {
   const contest=template.contests.get(contestId);
   if (!contest) throw new Error("Choose which FanDuel contest to fill.");
@@ -56,15 +88,7 @@ export function fillFanDuelEntries(template,contestId,lineups) {
   const rows=[];
   const targets=[...contest.entries.filter(e=>!e.occupied),...contest.entries.filter(e=>e.occupied)];
   for (const [index,lineup] of lineups.entries()) {
-    const picks=[...lineup.picks].sort((a,b)=>a.slot-b.slot);
-    if (picks.length!==roster.length || new Set(picks.map(({player})=>player.id)).size!==roster.length ||
-        picks.some(({slot,player},i)=>slot!==i || !player.positions.some(position=>roster[i][1].includes(position)))) {
-      throw new Error("A selected lineup has invalid roster slots. Rebuild in LPPE.");
-    }
-    const ids=picks.map(({player})=>player.id);
-    if (ids.some(id=>!fullId.test(id) || id.split("-")[0]!==fixture)) {
-      throw new Error("Selected lineups need exact FanDuel player IDs from this contest's slate. Load that live slate or its FanDuel player-list CSV.");
-    }
+    const ids=exportPlayerIds(lineup,roster,fixture);
     const entry=targets[index].meta;
     const safeName=/^[=+@\-\t\r]/.test(entry[2]) ? "'"+entry[2] : entry[2];
     rows.push([entry[0],entry[1],safeName,entry[3],...ids]);
