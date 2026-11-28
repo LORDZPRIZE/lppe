@@ -105,3 +105,9 @@ NBA, NFL, MLB, and CFB Classic builds now support exporting checked lineups into
 ### LORDZPRIZE home-screen app
 
 The dashboard header shows the LORDZPRIZE crown-and-shield icon and an install button. The web app opens at the LPPE dashboard and includes a FanDuel shortcut. It keeps live data on the network, with a simple offline message when the dashboard cannot load. Installation is confirmed on the device where the icon will appear.
+
+## Automated optimizer comparisons
+
+The scheduled Worker can grade FanDuel Classic matchup portfolios for NBA, NFL, MLB, and CFB from a configured authorized feed. It validates full final standings, exact slate player IDs, Classic roster rules, and pre-lock timestamps. In each comparison, LPPE and the peer submit the same number of hypothetical entries using a shared input cutoff. Each portfolio is inserted into the actual field independently. The output tracks best-score wins and losses, first-place ties, top-1% finishes, all-top-10 finishes, and matched projection MAE when both forecasts are available. FanDuel Review shows the latest batch per sport. A local command uses the same scoring logic for archived batches.
+
+The five peers are SaberSim, Stokastic, RotoGrinders LineupHQ, Fantasy Cruncher, and Establish The Run with The Solver. Missing or unpaired samples stay visible and are excluded from performance rates. Only aggregate data are served from the public status endpoint. Archive access, a production leaderboard feed, and authorized pre-lock capture of peer outputs are required. Feature and fixture tests establish scoring behavior. Performance claims require real matched holdouts and a separate cohort for each sport and contest format.

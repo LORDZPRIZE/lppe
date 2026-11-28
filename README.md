@@ -99,3 +99,19 @@ To grade a saved build against finalized standings, use the same benchmark manif
 ## Export checked FanDuel entries
 
 On the FanDuel optimizer, build NBA, NFL, MLB, or college football Classic lineups and check the lineups to use. Open FanDuel **Upcoming → CSV Edit** and download the entries template for the same slate. Load it in LPPE, choose the contest, and click **Download CSV & open FanDuel**. Each checked lineup fills one entry. Empty entries are filled first, and LPPE shows how many existing lineups the export will replace. The export includes only the chosen contest rows that were filled. On FanDuel, use **CSV Edit** to upload the downloaded **UPLOAD-TO-FANDUEL** file and review the changes. The template is processed in the browser.
+
+## Automated FanDuel optimizer benchmark
+
+In FanDuel, open **Review → Optimizer benchmark status**. The Worker checks one sport every 15 minutes, so each of NBA, NFL, MLB and CFB is checked hourly when the benchmark is configured. The public `/api/dfs/benchmark` endpoint returns the latest batch summaries. Per-contest graded reports remain in the archive. The summaries record best-score wins, losses and ties, first-place ties, top-1%, all-top-10, their joint first-and-top-10 outcome, and optional paired projection MAE. Confidence intervals are suppressed for batches with repeated slates.
+
+Bind a private Cloudflare KV namespace as `DFS_ARCHIVE` and set `DFS_BENCHMARK_URL` to an authorized HTTPS feed. If required, set the bearer token as a Worker secret `DFS_PROVIDER_TOKEN`. Preview storage must be separate from production. The Worker requests `?sport=NBA`, `NFL`, `MLB`, or `NCAAF`. A response is `{sport, contests}`, with at most 20 distinct contests in a batch. The feed should deliver newly finalized contests and updated evidence. Unchanged inputs skip the per-contest write. Scoring never uses an incomplete field.
+
+Each contest requires:
+
+- `id` and `slateId` as numeric strings, `site: "fanduel"`, `format: "classic"`, `final: true`, and `complete: true`.
+- `inputCutoffAt`, `lockAt`, and `settledAt` as ISO timestamps with time zones, `seatsFilled`, and the per-user `entryLimit`.
+- `entries` with a unique string `id`, official competition `rank`, and settled numeric `score` for each scored entry. The observed field is retained and each tested portfolio is inserted separately.
+- The shared pre-lock `salaryPool` with FanDuel slate-prefixed `id`, `salary`, canonical `team`, and normalized eligible `positions`, and settled `playerScores` with exact `id` and numeric `score`, including zeros.
+- `portfolios` with `engine` (`lppe`, `sabersim`, `stokastic`, `lineuphq`, `fantasycruncher`, or `etr-solver`), `version`, shared `inputCutoffAt`, pre-lock `capturedAt`, and `lineups` as arrays of FanDuel player IDs in official roster order. Optionally include pre-lock `projections` as `[{id,points}]`. Collect every engine's export from inputs available at the declared cutoff and archive it before lock. A date in a feed is an assertion from the authorized collector.
+
+Use `node scripts/benchmark-dfs-optimizers.mjs feed.json` on the same normalized authorized data for a larger historical aggregate. Supply one sport per file. Record which contests were sampled before examining outcomes. Keep the originals and metadata for reproducibility. Real entries, paper replays, and simulated outcomes are distinct measures.

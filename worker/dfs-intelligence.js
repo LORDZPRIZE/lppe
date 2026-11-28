@@ -1,6 +1,8 @@
+import {benchmarkSummary,gradeContest} from "./dfs-benchmark.js";
 // Provider-neutral ingestion. Only configure authorized HTTPS feeds.
 // Feed contract: {sport, complete, reports:[{playerId,status,updatedAt,source}]}
 // Results contract: {sport, contests:[{id,final,entries:[{username,rank,score}]}]}
+export const BENCHMARK_SPORTS = ["NBA","NFL","MLB","NCAAF"];
 export const SPORTS = ["NBA","NFL","MLB","NHL","WNBA","NCAAB","NCAAF","SOCCER","PGA"];
 const statuses = new Set(["out","inactive","withdrawn","suspended","questionable","doubtful","probable","available"]);
 export function normalizeInjuries(data,sport,now=Date.now()) {
@@ -55,4 +57,33 @@ export async function refreshDFS(env,sports=SPORTS) {
     }
   }
   return {outcomes};
+}
+
+export async function refreshBenchmark(env,sport,now=Date.now()) {
+  const {DFS_ARCHIVE:archive,DFS_BENCHMARK_URL:url} = env;
+  if (!archive || !url) return;
+  const checkedAt = new Date(now).toISOString();
+  const statusKey = "dfs/benchmark/status/"+sport;
+  let status;
+  try {
+    const data = await feed(url,env.DFS_PROVIDER_TOKEN,sport);
+    if (data?.sport !== sport || !Array.isArray(data.contests) || data.contests.length > 20 ||
+        new Set(data.contests.map(c=>c?.id)).size !== data.contests.length) throw Error("Invalid benchmark batch");
+    const reports = [];
+    for (const contest of data.contests) {
+      const report = contest && await gradeContest(contest,sport,now);
+      if (!report) continue;
+      const key = "dfs/benchmark/contests/"+sport+"/"+report.id;
+      const previous = await archive.get(key,"json");
+      if (previous?.inputSha256 !== report.inputSha256) await archive.put(key,JSON.stringify(report));
+      reports.push(report);
+    }
+    const rejected = data.contests.length - reports.length;
+    const summary = benchmarkSummary(reports);
+    status = {sport,checkedAt,accepted:reports.length,rejected,summary,
+      status: reports.length ? (rejected ? "partial" : "graded") : (rejected ? "rejected" : "no_contests")};
+  } catch {
+    status = {sport,checkedAt,status:"failed"};
+  }
+  await archive.put(statusKey,JSON.stringify(status));
 }

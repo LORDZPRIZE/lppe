@@ -1953,3 +1953,47 @@ setInterval(async () => {
     if (lineups.some(l=>l.picks.some(({player})=>!eligible.has(player.id)))) injuryBlocked(new Error("Injury status changed. Rebuild lineups."));
   } catch(error) { injuryBlocked(error); }
 },300000);
+
+const benchmarkPanel = byId("fdBenchmark");
+benchmarkPanel?.addEventListener("toggle",async () => {
+  if (!benchmarkPanel.open) return;
+  const status = byId("fdBenchmarkStatus");
+  const results = byId("fdBenchmarkResults");
+  const names = {sabersim:"SaberSim",stokastic:"Stokastic",lineuphq:"LineupHQ",fantasycruncher:"Fantasy Cruncher","etr-solver":"ETR + The Solver"};
+  results.replaceChildren();
+  status.textContent = "Checking the latest benchmark batch…";
+  try {
+    const response = await fetch("https://lppe-api.lord-joseph.workers.dev/api/dfs/benchmark",{
+      cache:"no-store",signal:AbortSignal.timeout(7500)
+    });
+    if (!response.ok) throw new Error("Benchmark service unavailable");
+    const data = await response.json();
+    if (!data.configured) {
+      status.textContent = data.reason === "missing_storage" ?
+        "Automatic benchmarks need a contest archive connection." :
+        "Automatic benchmarks are waiting for a contest results and optimizer feed.";
+      return;
+    }
+    status.textContent = "Latest batch by sport. A comparison requires equal entry counts and matching pre-lock inputs.";
+    for (const batch of data.statuses) {
+      const item = document.createElement("li");
+      const sportName = batch.sport === "NCAAF" ? "CFB" : batch.sport;
+      item.textContent = sportName + ": " + batch.status.replaceAll("_"," ") +
+        (Number.isInteger(batch.accepted) ? " · "+batch.accepted+" graded · "+batch.rejected+" rejected" : "");
+      if (batch.summary) {
+        const comparisons = document.createElement("ul");
+        for (const [engine,summary] of Object.entries(batch.summary)) {
+          const comparison = document.createElement("li");
+          comparison.textContent = (names[engine] ?? engine) + " · " + (summary.paired ?
+            summary.paired+" paired · "+summary.wins+" wins · "+summary.losses+" losses · "+summary.ties+" ties" :
+            "waiting for a matched portfolio");
+          comparisons.append(comparison);
+        }
+        item.append(comparisons);
+      }
+      results.append(item);
+    }
+  } catch {
+    status.textContent = "Benchmark status is temporarily unavailable.";
+  }
+});
