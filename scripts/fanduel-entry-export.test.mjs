@@ -30,6 +30,7 @@ for (const sport of Object.keys(slots)) test("exports checked "+sport+" Classic 
   const output=fillFanDuelEntries(data,"137134-11",[lineup]);
   assert.equal(output.replaced,0);
   assert.equal(output.count,1);
+  assert.equal(output.filename,"UPLOAD-TO-FANDUEL-137134-11.csv");
   const [header,row,...others]=csvRecords(output.csv);
   assert.deepEqual(header.join(","),metadata+","+slots[sport]);
   assert.deepEqual(row.slice(0,4),["102","137134-11","Contest, Saturday","0.25"]);

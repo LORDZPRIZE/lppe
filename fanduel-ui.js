@@ -51,6 +51,7 @@ const bulkFile = byId("fdEntriesTemplate");
 const bulkContest = byId("fdExportContest");
 const bulkButton = byId("fdBulkDownload");
 const bulkStatus = byId("fdBulkExportStatus");
+const bulkUpcoming = byId("fdFanDuelUpcoming");
 const checkedLineups = new Set();
 let bulkTemplate;
 let bulkBusy = false;
@@ -1362,13 +1363,25 @@ function downloadCSV(csv,filename) {
 function updateBulkExport() {
   const contest=bulkTemplate?.contests.get(bulkContest.value);
   const selected=checkedLineups.size;
-  bulkButton.disabled=bulkBusy || !contest || !selected || selected>contest.entries.length;
-  const empty=contest?.entries.filter(entry=>!entry.occupied).length ?? 0;
-  const replaced=Math.max(0,selected-empty);
-  bulkStatus.textContent=selected+" lineup"+(selected===1 ? "" : "s")+" checked."+
-    (contest ? " "+contest.entries.length+" entries in the selected contest." : "")+
-    (contest && selected>contest.entries.length ? " Check fewer lineups." :
-      contest && replaced ? " This export replaces "+replaced+" existing lineup"+(replaced===1 ? "." : "s.") : "");
+  bulkUpcoming.hidden=true;
+  bulkButton.disabled=true;
+  if (bulkBusy) {
+    bulkStatus.textContent="Preparing the FanDuel CSV…";
+    return;
+  }
+  const summary=selected+" lineup"+(selected===1 ? "" : "s")+" checked.";
+  if (!contest || !selected) {
+    bulkStatus.textContent=summary;
+    return;
+  }
+  try {
+    const {replaced}=fillFanDuelEntries(bulkTemplate,contest.id,lineups.filter(lineup=>checkedLineups.has(lineup)));
+    bulkButton.disabled=false;
+    bulkStatus.textContent=summary+" "+contest.entries.length+" entries in the selected contest."+
+      (replaced ? " This export replaces "+replaced+" existing lineup"+(replaced===1 ? "." : "s.") : "");
+  } catch (error) {
+    bulkStatus.textContent=error.message;
+  }
 }
 
 function clearBulkTemplate() {
@@ -1405,10 +1418,15 @@ bulkButton.addEventListener("click",async()=>{
   const contestId=bulkContest.value;
   bulkBusy=true;
   updateBulkExport();
-  let message;
+  let message,fanDuelTab,downloaded=false;
   try {
     if (Number.isFinite(slateLockAt) && slateLockAt<=Date.now()) throw new Error("This slate has locked.");
     const result=fillFanDuelEntries(template,contestId,selected);
+    // Reserve the tab during the click, before the asynchronous NFL availability check.
+    try {
+      fanDuelTab=window.open("about:blank","_blank");
+      if (fanDuelTab) fanDuelTab.opener=null;
+    } catch {}
     if (template.sport==="NFL") await verifyNFLInjuries();
     if (built!==lineups || template!==bulkTemplate || contestId!==bulkContest.value ||
         selected.length!==checkedLineups.size || selected.some(lineup=>!checkedLineups.has(lineup))) return;
@@ -1417,13 +1435,22 @@ bulkButton.addEventListener("click",async()=>{
     if (selected.some(lineup=>lineup.picks.some(({player})=>!eligible.has(player.id)))) {
       throw new Error("A checked lineup contains a player now held out. Rebuild before exporting.");
     }
-    downloadCSV(result.csv,"fanduel-"+contestId+"-lppe-entries.csv");
-    message="Downloaded "+result.count+" "+(result.count===1 ? "entry" : "entries")+". Upload the file in FanDuel → Upcoming → CSV Edit.";
+    downloadCSV(result.csv,result.filename);
+    downloaded=true;
+    message="Downloaded "+result.filename+" ("+result.count+" "+(result.count===1 ? "entry" : "entries")+
+      "). In FanDuel, choose CSV edit and select this file.";
+    try {
+      fanDuelTab?.location.replace(bulkUpcoming.href);
+    } catch {
+      fanDuelTab?.close();
+    }
   } catch (error) {
     if (built===lineups && template===bulkTemplate && contestId===bulkContest.value) message=error.message;
   } finally {
+    if (!downloaded) fanDuelTab?.close();
     bulkBusy=false;
     updateBulkExport();
+    bulkUpcoming.hidden=!downloaded;
     if (message) bulkStatus.textContent=message;
   }
 });
