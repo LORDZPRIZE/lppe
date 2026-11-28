@@ -1,3 +1,4 @@
+import {propHoldout} from "./prop-holdout.js";
 import {discreteMarketProbabilities,minutesAdjustedMarket,pregameObservations} from "../nba-projection-research.js";
 
 const prefix = "prop-evidence/";
@@ -171,15 +172,17 @@ export async function updateScorecard(kv,loadResults,now=Date.now()) {
   const groups=new Map(), seen=new Set(), days=new Map();
   let cursor, archived=0, ungraded=0;
   const window=now-14*day;
+  const holdout=propHoldout(now);
+  const earliest=Math.min(window,holdout.earliestCapture);
   do {
     const listing=await kv.list({prefix:prefix+"capture/",cursor,limit:100});
     for (const {name:key} of listing.keys) {
-      if (Date.parse(key.slice((prefix+"capture/").length))<window) continue;
+      const capturedAt=Date.parse(key.slice((prefix+"capture/").length));
+      if (capturedAt<earliest) continue;
       const capture=await kv.get(key,"json");
       if (!capture?.rows) continue;
       let dirty=false;
       for (const row of capture.rows) {
-        archived++;
         if (!row.outcome && row.eventId && row.playerId && now-row.start>=4*3600000 && now-row.start<=14*day) {
           const date=dateKey(row.start);
           if (!days.has(date)) days.set(date,await loadResults(date).catch(()=>null));
@@ -189,6 +192,9 @@ export async function updateScorecard(kv,loadResults,now=Date.now()) {
             if (result) {row.outcome=result; dirty=true;}
           }
         }
+        holdout.record(capture,row);
+        if (capturedAt<window) continue;
+        archived++;
         if (!row.outcome) ungraded++;
         for (const decision of row.decisions) {
           const key=[row.sport,row.id,row.line,decision.tier,decision.side];
@@ -231,7 +237,10 @@ export async function updateScorecard(kv,loadResults,now=Date.now()) {
     }
     cursor=listing.list_complete ? undefined : listing.cursor;
   } while (cursor);
-  const result={checkedAt:new Date(now).toISOString(),windowDays:14,archived,ungraded,groups:[...groups.values()]};
-  if (archived || (await kv.get(prefix+"scorecard","json"))?.archived) await kv.put(prefix+"scorecard",JSON.stringify(result));
+  const result={checkedAt:new Date(now).toISOString(),windowDays:14,archived,ungraded,groups:[...groups.values()],holdout:holdout.summary()};
+  const previous=await kv.get(prefix+"scorecard","json");
+  if (archived || result.holdout.groups.length || previous?.archived || previous?.holdout?.groups.length) {
+    await kv.put(prefix+"scorecard",JSON.stringify(result));
+  }
   return result;
 }

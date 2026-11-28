@@ -470,6 +470,9 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <div class="tablewrap" id="autoPropScorecardTable" hidden>
     <table><thead><tr><th>SPORT</th><th>MARKET</th><th>SIDE</th><th>SIDES SEEN</th><th>ELIGIBLE</th><th>W–L–T</th><th>HIT RATE</th><th>MEAN ESTIMATE</th><th>MARKET / STATS ERROR</th><th>STATS / ROLE ERROR</th></tr></thead><tbody id="autoPropScorecardRows"></tbody></table>
    </div>
+   <h3>Model review</h3>
+   <p id="propModelReviewStatus" class="sub"></p>
+   <ul id="propModelReviewRows"></ul>
   </details>
  </section>
  <section class="section" aria-labelledby="nbaResultsHeading">
@@ -3300,6 +3303,20 @@ autoPropScorecard.addEventListener("toggle",async () => {
   status.textContent = data.archived ?
    data.archived+" observations in "+data.windowDays+" days · "+data.ungraded+" ungraded. Box-score results are tracked separately from PrizePicks settlement." :
    "Waiting for the first captured PrizePicks offers. Automatic grading currently covers NBA.";
+  const reviewStatus=document.getElementById("propModelReviewStatus");
+  const reviewRows=document.getElementById("propModelReviewRows");
+  reviewRows.replaceChildren();
+  const holdouts=data.holdout?.groups ?? [];
+  reviewStatus.textContent=holdouts.length ?
+   "Role-adjusted model vs. the current stats model and sportsbook prices on two completed weekly cohorts." :
+   "Waiting for settled, matched offers in a completed weekly cohort.";
+  const names={collecting:"Collecting evidence",keep_baseline:"Keep current model",ready_for_review:"Ready for review"};
+  for (const lane of holdouts) {
+   const item=document.createElement("li");
+   item.textContent=lane.sport+" · "+lane.market+" · "+lane.side+" · "+names[lane.status]+". "+
+    lane.cohorts.map(cohort=>cohort.games+" games / "+cohort.samples+" sides").join(" and ")+".";
+   reviewRows.append(item);
+  }
   for (const row of data.groups) {
    const tr = body.insertRow();
    const sample = row.bins.reduce((sum,bin)=>sum+bin.count,0);
