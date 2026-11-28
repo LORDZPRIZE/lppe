@@ -37,12 +37,12 @@ header{
  background:radial-gradient(ellipse at 92% 0%,#443476,transparent 62%),#171528
 }
 .masthead{
- max-width:1250px;margin:auto;padding:22px 5%;display:flex;align-items:center;
- justify-content:space-between;gap:16px;flex-wrap:wrap
+ max-width:1250px;margin:auto;padding:14px 5%;display:flex;align-items:center;
+ justify-content:space-between;gap:12px;flex-wrap:wrap
 }
 .masthead-title,.masthead-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 .masthead-title{flex-wrap:nowrap}
-.masthead-icon{display:block;width:clamp(54px,10vw,78px);height:auto;border-radius:14px;outline:1px solid #8565a3;flex:none}
+.masthead-icon{display:block;width:clamp(46px,8vw,64px);height:auto;border-radius:14px;outline:1px solid #8565a3;flex:none}
 #installLordzprize{font:inherit;font-size:13px;font-weight:700;cursor:pointer}
 #installLordzprize[hidden],#installLordzprizeHelp[hidden]{display:none}
 #installLordzprizeHelp{flex-basis:100%;margin:0;color:var(--muted);font-size:13px}
@@ -52,7 +52,7 @@ header{
  margin:3px 0 0;font-size:clamp(18px,3.2vw,28px);line-height:1.15;letter-spacing:-.035em
 }
 .brand-word{
- font-family:Georgia,"Times New Roman",serif;font-size:clamp(39px,6vw,62px);
+ font-family:Georgia,"Times New Roman",serif;font-size:clamp(31px,5vw,49px);
  font-style:italic;font-weight:700;line-height:1;letter-spacing:-.055em;color:#e7d6ff
 }
 .brand-title{font-weight:650}
@@ -62,9 +62,9 @@ header{
 }
 .dfs-link:hover{border-color:var(--accent);background:#352a50}
 .sub{color:var(--muted);font-size:13px}
-main{max-width:1250px;margin:auto;padding:24px 5%}
+main{max-width:1250px;margin:auto;padding:16px 5% 24px}
 .notice{
- display:flex;align-items:center;gap:8px;margin-bottom:18px;color:var(--yellow);
+ display:flex;align-items:center;gap:8px;margin-bottom:12px;color:var(--yellow);
  font-size:12px;font-weight:650
 }
 .notice::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:currentColor}
@@ -123,7 +123,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 .pick-grid summary{cursor:pointer;color:var(--blue)}
 
 .app-nav{position:sticky;top:0;z-index:5;display:flex;justify-content:center;gap:8px;
- padding:8px 5%;background:#151323;border-bottom:1px solid var(--line)}
+ padding:4px 5%;background:#151323;border-bottom:1px solid var(--line)}
 .app-nav a{display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;
  padding:0 18px;border-radius:10px;color:var(--muted);text-decoration:none;font-weight:bold}
 .app-nav a:hover{color:var(--text);background:var(--panel)}
@@ -188,12 +188,12 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 .pick-grid .add-to-entry{display:block;margin-top:12px}
 :focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 @media(max-width:700px){
- .masthead{padding:13px 4%;gap:8px}
+ .masthead{padding:9px 4%;gap:7px}
  .dfs-link{min-height:44px;padding:0 10px}
- main{padding:16px 4% calc(76px + env(safe-area-inset-bottom))}
+ main{padding:12px 4% calc(66px + env(safe-area-inset-bottom))}
  .app-nav{position:fixed;inset:auto 0 0;gap:4px;border:0;border-top:1px solid var(--line);
-  padding:6px 4% calc(6px + env(safe-area-inset-bottom))}
- .app-nav a{flex:1;padding:0 3px;font-size:13px}
+  padding:3px 4% calc(3px + env(safe-area-inset-bottom))}
+ .app-nav a{flex:1;padding:0 2px;font-size:clamp(11px,3.5vw,13px)}
  [data-view] [id]{scroll-margin-top:16px}
  .section-heading button{flex-shrink:0}
  .today-controls .section-heading{align-items:flex-start;flex-wrap:wrap}
@@ -217,7 +217,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 }
 
 .today-controls{padding:0;overflow:hidden;background:var(--panel)}
-.slate-hero{position:relative;isolation:isolate;overflow:hidden;padding:clamp(18px,4vw,34px);
+.slate-hero{position:relative;isolation:isolate;overflow:hidden;padding:clamp(14px,3vw,25px);
  background:linear-gradient(112deg,#252045 8%,#382663 60%,#542a82);border-bottom:1px solid #66518c}
 .slate-hero::before{
  content:"";position:absolute;z-index:-1;inset:0;opacity:.4;pointer-events:none;
@@ -229,10 +229,10 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
  background:linear-gradient(45deg,transparent 49%,#d7bcff55 49% 51%,transparent 51%),
  radial-gradient(ellipse at 50% 120%,transparent 56%,#d7bcff55 57% 58%,transparent 59%)
 }
-.slate-hero .section-heading h2{font-size:clamp(32px,6vw,57px);letter-spacing:-.064em;line-height:.98;max-width:12ch}
+.slate-hero .section-heading h2{font-size:clamp(30px,5vw,51px);letter-spacing:-.055em;line-height:1.05}
 .slate-hero .section-heading button{background:var(--green);color:#0c2a21;box-shadow:0 4px 0 #317c5e}
 .slate-hero .section-heading button:active:not(:disabled){transform:translateY(2px);box-shadow:0 2px 0 #317c5e}
-.slate-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:clamp(15px,3vw,24px) 0 0}
+.slate-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:clamp(12px,2vw,19px) 0 0}
 .slate-stats>div{display:flex;flex-direction:column-reverse;gap:5px;padding:10px 12px;border:1px solid #8a71b4;
  border-radius:12px;background:#211836}
 .slate-stats dt{font-size:clamp(10px,2.6vw,12px);color:#ded2f2}
@@ -240,7 +240,19 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
  letter-spacing:-.06em;font-variant-numeric:tabular-nums}
 .slate-stats>div:nth-child(2) dd{color:var(--green)}
 .slate-hero .feed-state{background:#181329;border-color:var(--accent)}
-.slate-filters{padding:2px clamp(14px,3vw,24px) 14px}
+ .slate-filters{padding:2px clamp(14px,3vw,24px) 10px}
+.market-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px}
+.market-tools a,.fan-duel-action{color:#ffdf9f;border-color:#806846}
+.market-tools a{background:#211a2e;box-shadow:inset 0 1px #b8995824}
+.market-tools a:hover,.fan-duel-action:hover{color:#fff1cd;border-color:#ffdf9f}
+.skip-link{position:fixed;left:12px;top:10px;z-index:10;transform:translateY(-150%);background:#ffdf9f;color:#201528}
+.skip-link:focus{transform:translateY(0)}
+@media (max-width:420px){
+ .market-tools a{flex:1;min-width:0;justify-content:center;text-align:center;font-size:12px}
+ .masthead-title{gap:8px}
+ .masthead-actions{gap:6px}
+ .masthead-actions .dfs-link{font-size:12px}
+}
 .pick-grid .card{padding:19px;border-radius:18px}
 .pick-grid .pick-quote{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .pick-grid .pick-quote strong{display:block;font-size:clamp(24px,5vw,33px);letter-spacing:-.05em}
@@ -272,6 +284,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 </style>
 </head>
 <body>
+<a class="dfs-link skip-link" href="#main-content">Skip to content</a>
 <header>
  <div class="masthead">
   <div class="masthead-title">
@@ -283,24 +296,28 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   </div>
   <div class="masthead-actions">
    <button class="dfs-link" id="installLordzprize" type="button" aria-controls="installLordzprizeHelp" aria-expanded="false">Install LORDZPRIZE</button>
-   <a class="dfs-link" href="/fanduel.html">FanDuel DFS Optimizer <span aria-hidden="true">↗</span></a>
+   <a class="dfs-link fan-duel-action" href="/fanduel.html">Build FanDuel lineups <span aria-hidden="true">›</span></a>
   </div>
   <p id="installLordzprizeHelp" role="status" hidden>On Windows, use your browser menu to install the page as an app. On iPhone, use Safari’s Share menu and choose Add to Home Screen. On Android, choose Add to Home screen from Chrome’s menu.</p>
  </div>
 </header>
 
 <nav class="app-nav" aria-label="Dashboard">
- <a href="#today" aria-current="page">Today</a>
+ <a href="#today" aria-current="page">Picks</a>
  <a href="#nbaPropRankings">Board</a>
- <a href="#outsideOptimizer">Outside picks</a>
+ <a href="#outsideOptimizer">Research</a>
  <a href="#builder">Builder <span id="navBuilderCount" aria-label="selected picks">0</span></a>
  <a href="#watchlist">Watchlist</a>
 </nav>
-<main>
+<main id="main-content" tabindex="-1">
  <div id="apiStatus" class="notice" role="status" aria-live="polite">Checking LPPE API connection…</div>
 
 <div data-view="today">
  <section class="section" id="today" aria-labelledby="todayPicksHeading">
+  <nav class="market-tools" aria-label="Pick shortcuts">
+   <a class="dfs-link" href="#outsideFormPanel">Research a line <span aria-hidden="true">›</span></a>
+   <a class="dfs-link" href="#autoPropScorecard">View results <span aria-hidden="true">›</span></a>
+  </nav>
   <div class="today-controls">
    <div class="slate-hero">
    <div class="section-heading">
@@ -309,7 +326,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    </div>
    <dl class="slate-stats">
     <div><dt>Fresh lines</dt><dd id="slateFreshLines">—</dd></div>
-    <div><dt>GREEN on screen</dt><dd id="slateGreenPicks">—</dd></div>
+    <div><dt>Green picks</dt><dd id="slateGreenPicks">—</dd></div>
     <div><dt>In Builder</dt><dd id="slateBuilderCount">0/6</dd></div>
    </dl>
    <div class="feed-state">
@@ -321,7 +338,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <div class="slate-filters">
    <div class="toolbar quick-filters">
     <label>Player <input id="picksPlayer" type="search" placeholder="Search player"></label>
-    <label>Side <select id="picksSide"><option value="all">MORE and LESS</option><option value="more" selected>MORE only</option><option value="less">LESS only</option></select></label>
+    <label>Side <select id="picksSide"><option value="all">MORE and LESS</option><option value="more">MORE only</option><option value="less">LESS only</option></select></label>
     <label>Market <select id="picksMarket"><option value="">All markets</option><option value="points">Points</option><option value="rebounds">Rebounds</option><option value="assists">Assists</option><option value="three-pointers">Three-pointers</option><option value="points + rebounds + assists">Points + rebounds + assists</option><option value="points + rebounds">Points + rebounds</option><option value="points + assists">Points + assists</option><option value="rebounds + assists">Rebounds + assists</option></select></label>
    </div>
    <details class="disclosure">
@@ -337,7 +354,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <p class="sub"><a href="#nbaPropRankings" style="color:var(--blue)">Filters and full prop board</a> · <a href="https://prizepicksapi.com/?ref=attribution" style="color:var(--blue)">Data by PrizePicks API</a></p>
  </section>
 </div>
-<div data-view="nbaPropRankings">
+<div data-view="nbaPropRankings" hidden>
  <section class="section" id="nbaPropRankings">
   <h2>Today’s NBA Prop Rankings</h2>
   <p class="sub">Compares matching PrizePicks lines with prices from at least two sportsbooks. The market estimate is the median of the matched sportsbooks’ probabilities after removing their margins. PrizePicks payouts are evaluated separately.</p>
@@ -347,7 +364,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <div class="toolbar quick-filters">
   <label>Estimate source <select id="estimateSource"><option value="auto">Market first, stats where needed</option><option value="stats" selected>Stats only (no sportsbook credits)</option></select></label>
   <label>Tier <select id="rankTier"><option value="all">All tiers</option><option value="standard">Standard only</option><option value="no-goblins">Exclude Goblins</option><option value="demon">Demon only</option><option value="goblin">Goblin only</option></select></label>
-  <label>Side <select id="rankSide"><option value="all">MORE and LESS</option><option value="more" selected>MORE only</option><option value="less">LESS only</option></select></label>
+  <label>Side <select id="rankSide"><option value="all">MORE and LESS</option><option value="more">MORE only</option><option value="less">LESS only</option></select></label>
   <label>Books required for entry suggestions <select id="minBooks"><option value="2">2 or more</option><option value="3">3 or more</option><option value="4">4 or more</option></select></label>
    </div>
   <p class="sub">LPPE scans on opening and every five minutes while this tab is visible. PrizePicks uses up to 100 offers per scheduled snapshot. Opening or refreshing the dashboard reads the latest snapshot.</p>
@@ -517,7 +534,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
  </section>
 </details>
 </div>
-<div data-view="builder">
+<div data-view="builder" hidden>
  <section class="section" id="builder">
   <h2>Smart GREEN-Only Builder</h2>
   <p class="sub">Build with 2–6 GREEN picks and one pick per player. The all-hit estimate assumes independent outcomes.</p>
@@ -568,7 +585,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   </div>
  </section>
 </div>
-<div data-view="outsideOptimizer">
+<div data-view="outsideOptimizer" hidden>
  <section class="section" id="outsideOptimizer" aria-labelledby="outsideHeading">
   <div class="outside-top">
    <h2 id="outsideHeading">Outside Picks</h2>
@@ -617,7 +634,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
  </section>
 </div>
 
-<div data-view="watchlist">
+<div data-view="watchlist" hidden>
  <section class="section" id="watchlist" aria-labelledby="watchlistHeading">
   <h2 id="watchlistHeading">Prop Watchlist</h2>
   <p class="sub">Use Watch in a prop’s details to save it on this device. For MORE, your target is the highest line you’ll consider. For LESS, it’s the lowest.</p>
@@ -636,23 +653,37 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 <script>
 const dashboardViews = [...document.querySelectorAll("[data-view]")];
 const dashboardLinks = [...document.querySelectorAll(".app-nav a")];
-function showDashboardView() {
+function showDashboardView(moveFocus = false) {
  const target = document.getElementById(location.hash.slice(1));
+ const main = document.getElementById("main-content");
+ if (target === main) {
+  main.focus();
+  return;
+ }
  const view = target?.closest("[data-view]") || dashboardViews[0];
  for (const panel of dashboardViews) panel.hidden = panel !== view;
  for (const link of dashboardLinks) {
   if (link.hash === "#" + view.dataset.view) link.setAttribute("aria-current","page");
   else link.removeAttribute("aria-current");
  }
- if (target) {
+ if (target && view.contains(target)) {
   for (let parent = target.parentElement; parent && parent !== view; parent = parent.parentElement) {
    if (parent instanceof HTMLDetailsElement) parent.open = true;
   }
   if (target instanceof HTMLDetailsElement) target.open = true;
-  target.scrollIntoView();
+ }
+ if (target || moveFocus) {
+  const destination = target && view.contains(target) ? target : view.firstElementChild;
+  destination.scrollIntoView();
+  if (moveFocus) {
+   const focus = destination instanceof HTMLDetailsElement ? destination.querySelector("summary") :
+    destination.querySelector("h2") ?? destination;
+   if (!focus.matches("summary")) focus.setAttribute("tabindex","-1");
+   focus.focus({preventScroll:true});
+  }
  }
 }
-window.addEventListener("hashchange",showDashboardView);
+window.addEventListener("hashchange",()=>showDashboardView(true));
 showDashboardView();
 
 const API_URL = "https://lppe-api.lord-joseph.workers.dev";
@@ -2549,10 +2580,6 @@ function renderTodayPicks() {
   status.textContent = board?.scheduled ? "Waiting for the first saved PrizePicks snapshot." :
    document.getElementById("prizePicksStatus").textContent || "Waiting for PrizePicks lines.";
   showNextPrizePicksSnapshot(timing,now);
-  const link = document.createElement("a");
-  link.href = "#outsideFormPanel";
-  link.textContent = "Research a line you enter";
-  timing.append(" ",link);
   return;
  }
 
@@ -2568,10 +2595,6 @@ function renderTodayPicks() {
    "The last PrizePicks snapshot for upcoming games is more than 30 minutes old." :
    "No fresh, supported PrizePicks lines for upcoming games today.";
   showNextPrizePicksSnapshot(timing,now);
-  const link = document.createElement("a");
-  link.href = "#outsideFormPanel";
-  link.textContent = "Research a line you enter";
-  timing.append(" ",link);
   return;
  }
  const modeled = latestModel ? estimateNBAProps(latestModel,{lines:fresh},now,filters).sides : [];

@@ -170,7 +170,7 @@ header {
   border-bottom: 1px solid var(--border);
 }
 .header-inner, main, .workspace-nav > div { max-width: 1360px; }
-.header-inner { padding-block: 12px 25px; }
+.header-inner { padding-block: 8px 15px; }
 h1 { font-size: clamp(1.85rem, 5vw, 3.55rem); max-width: none; margin: .15em 0; }
 h1 span { display: inline; }
 .back-link { font-size: .85rem; }
@@ -206,7 +206,15 @@ main > section { min-width: 0; margin: 0; border-radius: 16px; scroll-margin-top
 .lineup-card { scroll-margin-top: 96px; }
 .slate-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .slate-controls > :first-child, .slate-controls > .live-slate-label,
-.slate-controls > .primary, .slate-controls > .checkbox-label { grid-column: 1 / -1; }
+.slate-controls > .primary, #fdBuildSettings { grid-column: 1 / -1; }
+#fdBuildSettings { margin: 0; }
+#fdBuildSettings .controls { margin-top: 10px; }
+.controls > label { min-width: 0; max-width: 100%; }
+.controls select, .controls input[type=file] { min-width: 0; max-width: 100%; }
+#fdTarget, #fdSwapFile { width: 100%; min-width: 0; }
+#fdBuildSettings summary { padding-block: 10px; min-height: 44px; }
+.export-steps { padding-inline-start: 22px; margin-block: 8px 14px; }
+.export-steps li + li { margin-top: 5px; }
 .slate-controls input[type=number] { width: 100%; }
 .slate-controls .checkbox-label { font-weight: 500; padding: 0; }
 #fdAutoLoad { min-height: 50px; }
@@ -246,7 +254,7 @@ textarea {
 <body>
 <header>
  <div class="header-inner">
-  <a class="back-link" href="/">← LPPE PrizePicks</a>
+  <a class="back-link" href="/#today">← PrizePicks</a>
  <h1>FanDuel <span>Lineup Optimizer</span></h1>
  <p class="muted" id="fdRules">$60,000 cap · PG, SG, SF, PF, C, G/F, F/C and two UTIL slots</p>
  </div>
@@ -262,16 +270,20 @@ textarea {
 </nav>
 <main>
  <section id="fdSlatePanel" aria-labelledby="fdImportHeading">
-  <h2 id="fdImportHeading">FanDuel slate</h2>
+  <h2 id="fdImportHeading">Build lineups</h2>
   <div class="controls slate-controls">
    <label>Sport <select id="fdSport"><option value="NBA">NBA</option><option value="NFL">NFL</option><option value="MLB">MLB</option><option value="CFB">College football</option></select></label>
-   <label class="live-slate-label">Live contest slate <select id="fdLiveSlate" disabled><option value="">Looking for slates…</option></select></label>
+   <label class="live-slate-label">Contest slate <select id="fdLiveSlate" disabled><option value="">Looking for slates…</option></select></label>
    <button type="button" id="fdAutoLoad" class="primary" disabled>Load slate and build</button>
+   <button type="button" id="fdRefreshSlates">Refresh slates</button>
+   <details id="fdBuildSettings"><summary>Build settings</summary>
+   <div class="controls">
    <label>Optimize for <select id="fdObjective"><option value="projection">Projected points</option><option value="ceiling">High Ceiling</option><option value="tournament" selected>Tournament simulation</option></select></label>
    <label id="fdTargetLabel">Tournament portfolio target <select id="fdTarget"><option value="top20">At least one top-20 lineup</option><option value="first">First-place share</option><option value="firstAndTop10" hidden disabled>First place + every lineup in the top 10 (experimental)</option><option value="allTop10" hidden disabled>Every lineup in the top 10 (experimental)</option><option value="top1" hidden disabled>At least one top-1% lineup (experimental)</option><option value="top3">At least one top-3% lineup (experimental)</option></select></label>
    <label id="fdFieldLabel">NBA contest entries <input id="fdFieldSize" type="number" value="19841" min="2" max="50000" required></label>
    <label class="checkbox-label"><input type="checkbox" id="fdAutomatic" checked> Auto-build and refresh NBA news before lock</label>
-   <button type="button" id="fdRefreshSlates">Refresh slates</button>
+   </div>
+   </details>
   </div>
   <p id="fdNewsStatus" role="status"></p>
   <p id="fdStatus" role="status" aria-live="polite"></p>
@@ -307,7 +319,11 @@ textarea {
   <div id="fdExportCheck"></div>
   <details id="fdBulkExport" hidden>
    <summary>Export checked lineups to FanDuel</summary>
-   <p class="muted">Check the lineups below and choose the same slate's entries template from FanDuel → Upcoming → CSV Edit.</p>
+   <ol class="export-steps muted">
+    <li>Check the lineups you want to use.</li>
+    <li>In FanDuel, download the same slate’s entries template from <strong>Upcoming → CSV Edit</strong>, then choose it below.</li>
+    <li>Download the completed CSV and confirm the updates in FanDuel.</li>
+   </ol>
    <div class="controls">
     <label>FanDuel entries template <input id="fdEntriesTemplate" type="file" accept=".csv,text/csv"></label>
     <label>Contest <select id="fdExportContest" disabled><option value="">Choose a contest</option></select></label>
