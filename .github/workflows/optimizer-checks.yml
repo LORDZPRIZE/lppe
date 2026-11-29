@@ -27,6 +27,8 @@ jobs:
         run: node --test scripts/*.test.mjs scripts/test-*.mjs worker/*.test.mjs
       - name: Check Python historical audit syntax
         run: python3 -c "import ast,pathlib; ast.parse(pathlib.Path('scripts/fanduel_contest_review.py').read_text())"
+      - name: Test Historical Vault importer and migration
+        run: python3 -m unittest discover -s historical-vault/tests -v
       - name: Verify preview uses isolated KV
         run: |
           python3 - <<'PYTHON'

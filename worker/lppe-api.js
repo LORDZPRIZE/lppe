@@ -1,13 +1,14 @@
 import {captureOffers,updateScorecard} from "./prop-evidence.js";
 import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
+import {handleHistoricalRequest} from "./historical-vault.js";
 // LPPE Cloudflare Worker — deploy this separately to lppe-api after configuring secrets.
 // THE_ODDS_API_KEY: Cloudflare Worker secret (never store a key in GitHub).
 // The Odds API: https://the-odds-api.com/sports/nba-odds.html
 const ORIGIN = "https://lppe.pages.dev";
 const MARKETS = "player_points,player_rebounds,player_assists,player_threes";
-const json = (body, status = 200) => new Response(JSON.stringify(body), {
+const json = (body, status = 200, allowOrigin = ORIGIN) => new Response(JSON.stringify(body), {
   status, headers: { "Content-Type":"application/json; charset=utf-8",
-    "Access-Control-Allow-Origin":ORIGIN,
+    "Access-Control-Allow-Origin":allowOrigin,
     "Cache-Control":"no-store" }
 });
 const cacheHeaders = {"Accept":"application/json"};
@@ -382,12 +383,19 @@ export default {
     }
   },
   async fetch(request, env) {
+    const requestOrigin = request.headers.get("Origin");
+    const vaultOrigin = env.HISTORICAL_VAULT_ORIGIN;
+    const responseOrigin = requestOrigin === vaultOrigin && vaultOrigin ? vaultOrigin : ORIGIN;
     if (request.method === "OPTIONS") return new Response(null, {status:204,
-      headers:{"Access-Control-Allow-Origin":ORIGIN,
-        "Access-Control-Allow-Methods":"GET, OPTIONS",
-        "Access-Control-Allow-Headers":"Content-Type"}});
-    if (request.method !== "GET") return json({error:"Method not allowed"},405);
+      headers:{"Access-Control-Allow-Origin":responseOrigin,
+        "Access-Control-Allow-Methods":"GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers":"Content-Type, Authorization",
+        "Access-Control-Max-Age":"86400"}});
     const path = new URL(request.url).pathname;
+    const historicalJson = (body,status) => json(body,status,responseOrigin);
+    const historical = await handleHistoricalRequest(request,env,historicalJson);
+    if (historical) return historical;
+    if (request.method !== "GET") return json({error:"Method not allowed"},405);
     if (path === "/" || path === "/health") return json({
       app:"LPPE",status:"online",version:"0.7",revision:env.LPPE_VERSION?.id ?? null,tag:env.LPPE_VERSION?.tag ?? null,message:"LPPE API is running"});
     if (path === "/api/dfs/benchmark") {

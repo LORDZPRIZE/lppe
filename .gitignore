@@ -1,0 +1,5 @@
+LPPE_Historical_Vault.sqlite
+LPPE_Historical_Vault.sqlite-*
+historical-vault/private-imports/
+__pycache__/
+*.py[cod]
