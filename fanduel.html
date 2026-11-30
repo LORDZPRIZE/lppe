@@ -406,11 +406,19 @@ textarea {
   <p id="fdHistoryStatus" role="status"></p>
   <form id="fdContestReview" class="controls">
    <label>FanDuel leaderboard CSV <input id="fdLeaderboard" type="file" accept=".csv,text/csv" required></label>
-   <label>FanDuel username (optional) <input id="fdReviewUser"></label>
+   <label>FanDuel username (optional) <input id="fdReviewUser" placeholder="Your exact FanDuel username"></label>
+   <label>LPPE lineup review CSV (optional, for projection source and timestamp audit) <input id="fdProjectionReview" type="file" accept=".csv,text/csv"></label>
    <label>Saved NBA builds from another device (optional JSON) <input id="fdReplayArchive" type="file" accept=".json,application/json"></label>
    <button type="submit">Compare with first and top 20</button>
   </form>
   <p id="fdContestResult" role="status"></p>
+  <details id="fdContestHistoryPanel" open>
+   <summary>Saved contest learning history</summary>
+   <p>Each reviewed contest is saved in this browser and deduplicated by its entries. Attach the LPPE review CSV to retain projection source and timestamp coverage.</p>
+   <button type="button" id="fdContestHistoryExport" disabled>Export history JSON</button>
+   <p id="fdContestHistoryStatus" role="status"></p>
+   <div id="fdContestHistory" class="tablewrap"></div>
+  </details>
  </section>
 </main>
 <script type="module" src="/fanduel-ui.js"></script>
