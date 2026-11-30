@@ -65,7 +65,7 @@ function makeRecord(rows, reviewRows, username, leaderboardFile, reviewFile) {
   const entryResults=own.map(row=>({
     entryId:String(row.entryid).trim(),
     entryName:String(row.entryname ?? "").trim(),
-    rank:Number.isFinite(Number(row.rank)) ? Number(row.rank) : null,
+    rank:/^\\d+$/.test(String(row.rank ?? "").trim()) ? Number(row.rank) : null,
     points:money(row.points),
     payout:money(row.won)
   }));
@@ -195,8 +195,38 @@ export function initializeContestResultsHistory() {
       (failures.length ? "; skipped "+failures.length+": "+failures.join(" · ") : "")+
       " · records remain in this browser until exported.";
   });
+  const restoreForm=document.getElementById("fdContestHistoryRestore");
+  const archiveInput=document.getElementById("fdContestHistoryArchive");
+  restoreForm?.addEventListener("submit",async event=>{
+    event.preventDefault();
+    try {
+      const archive=JSON.parse(await archiveInput.files[0].text());
+      if (archive?.format!=="lppe-fanduel-contest-history" || archive.version!==1 || !Array.isArray(archive.records)) {
+        throw new Error("Choose an LPPE contest history JSON export.");
+      }
+      const valid=archive.records.filter(row=>row && typeof row.key==="string" &&
+        typeof row.contestName==="string" && typeof row.username==="string" &&
+        Number.isInteger(row.userEntries) && Array.isArray(row.entryIds) && Array.isArray(row.entries));
+      if (!valid.length) throw new Error("The history file contains no valid contest records.");
+      const merged=new Map(readHistory().map(row=>[row.key,row]));
+      for (const row of valid) {
+        const existing=merged.get(row.key);
+        if (!row.projectionReview && existing?.projectionReview) {
+          row.projectionReview=existing.projectionReview;
+          row.reviewFile=existing.reviewFile;
+        }
+        merged.set(row.key,row);
+      }
+      const history=[...merged.values()].sort((a,b)=>String(b.importedAt).localeCompare(String(a.importedAt))).slice(0,MAX_HISTORY);
+      localStorage.setItem(STORAGE_KEY,JSON.stringify(history));
+      renderHistory(container,exportButton,status);
+      status.textContent="Restored "+valid.length+" contest record"+(valid.length===1?"":"s")+" into this browser.";
+    } catch (error) {
+      status.textContent="History was not restored: "+(error?.message || "check the JSON file.");
+    }
+  });
   exportButton.addEventListener("click",() => {
-    const blob=new Blob([JSON.stringify(readHistory(),null,2)],{type:"application/json"});
+    const blob=new Blob([JSON.stringify({format:"lppe-fanduel-contest-history",version:1,records:readHistory()},null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob);
     const link=document.createElement("a");
     link.href=url;link.download="lppe-fanduel-contest-history.json";link.click();
