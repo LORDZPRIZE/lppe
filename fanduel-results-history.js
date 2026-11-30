@@ -89,6 +89,24 @@ function makeRecord(rows, reviewRows, username, leaderboardFile, reviewFile) {
   };
 }
 
+function saveRecord(record) {
+  const history=readHistory();
+  const existing=history.find(item=>item.key===record.key);
+  if (!record.projectionReview && existing?.projectionReview) {
+    record.projectionReview=existing.projectionReview;
+    record.reviewFile=existing.reviewFile;
+  }
+  localStorage.setItem(STORAGE_KEY,JSON.stringify([record,...history.filter(item=>item.key!==record.key)].slice(0,MAX_HISTORY)));
+}
+
+async function saveLeaderboard(file, reviewFile, username) {
+  const rows=parseCSV(await file.text());
+  const reviewRows=reviewFile ? parseCSV(await reviewFile.text()) : [];
+  const record=makeRecord(rows,reviewRows,username,file,reviewFile);
+  saveRecord(record);
+  return record;
+}
+
 function renderHistory(container, exportButton, status) {
   const history=readHistory();
   container.replaceChildren();
@@ -150,17 +168,32 @@ export function initializeContestResultsHistory() {
     const username=normalizeHandle(usernameInput.value);
     if (!file || !username) return;
     try {
-      const rows=parseCSV(await file.text());
+      if (!username) throw new Error("Enter your exact FanDuel username to save this result.");
       const reviewFile=reviewFileInput?.files[0] || null;
-      const reviewRows=reviewFile ? parseCSV(await reviewFile.text()) : [];
-      const record=makeRecord(rows,reviewRows,username,file,reviewFile);
-      const history=readHistory().filter(item=>item.key!==record.key);
-      history.unshift(record);
-      localStorage.setItem(STORAGE_KEY,JSON.stringify(history.slice(0,MAX_HISTORY)));
+      await saveLeaderboard(file,reviewFile,username);
       renderHistory(container,exportButton,status);
     } catch (error) {
       status.textContent="Contest history was not saved: "+(error?.message || "check the uploaded files.");
     }
+  });
+  const importForm=document.getElementById("fdContestHistoryImport");
+  const importFiles=document.getElementById("fdContestHistoryFiles");
+  importForm?.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const files=[...(importFiles?.files || [])];
+    const username=normalizeHandle(usernameInput.value);
+    if (!files.length) { status.textContent="Choose at least one leaderboard CSV.";return; }
+    if (!username) { status.textContent="Enter your exact FanDuel username above before importing results.";return; }
+    let saved=0;
+    const failures=[];
+    for (const file of files) {
+      try { await saveLeaderboard(file,null,username);saved++; }
+      catch (error) { failures.push(file.name+": "+(error?.message || "could not read file")); }
+    }
+    renderHistory(container,exportButton,status);
+    status.textContent="Imported "+saved+" leaderboard"+(saved===1?"":"s")+
+      (failures.length ? "; skipped "+failures.length+": "+failures.join(" · ") : "")+
+      " · records remain in this browser until exported.";
   });
   exportButton.addEventListener("click",() => {
     const blob=new Blob([JSON.stringify(readHistory(),null,2)],{type:"application/json"});
