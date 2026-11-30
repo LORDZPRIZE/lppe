@@ -65,7 +65,7 @@ function makeRecord(rows, reviewRows, username, leaderboardFile, reviewFile) {
   const entryResults=own.map(row=>({
     entryId:String(row.entryid).trim(),
     entryName:String(row.entryname ?? "").trim(),
-    rank:/^\\d+$/.test(String(row.rank ?? "").trim()) ? Number(row.rank) : null,
+    rank:/^\d+$/.test(String(row.rank ?? "").trim()) ? Number(row.rank) : null,
     points:money(row.points),
     payout:money(row.won)
   }));
