@@ -415,6 +415,11 @@ textarea {
   <details id="fdContestHistoryPanel" open>
    <summary>Saved contest learning history</summary>
    <p>Each reviewed contest is saved in this browser and deduplicated by its entries. Attach the LPPE review CSV to retain projection source and timestamp coverage.</p>
+   <p>For older results, enter your username above and select multiple leaderboard CSVs here.</p>
+   <form id="fdContestHistoryImport" class="controls">
+    <label>Past FanDuel leaderboard CSVs <input id="fdContestHistoryFiles" type="file" accept=".csv,text/csv" multiple required></label>
+    <button type="submit">Import selected results</button>
+   </form>
    <button type="button" id="fdContestHistoryExport" disabled>Export history JSON</button>
    <p id="fdContestHistoryStatus" role="status"></p>
    <div id="fdContestHistory" class="tablewrap"></div>
