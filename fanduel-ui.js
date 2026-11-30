@@ -1,4 +1,5 @@
 import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries} from "./fanduel-entry-export.js";
+import {initializeContestResultsHistory} from "./fanduel-results-history.js";
 import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-cfb-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
@@ -2026,3 +2027,4 @@ benchmarkPanel?.addEventListener("toggle",async () => {
     status.textContent = "Benchmark status is temporarily unavailable.";
   }
 });
+initializeContestResultsHistory();
