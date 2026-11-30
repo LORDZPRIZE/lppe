@@ -24,8 +24,16 @@
 - The current `wrangler.toml` exposes no D1 or R2 binding. The Cloudflare D1 database, private R2 bucket, Worker bearer-token secret, and isolated development bindings must be provisioned before remote migration/import/API checks.
 - The accessible files contain no pregame projection or salary datasets, so projection accuracy/backtests cannot yet produce a result. Matching projection/result files with a shared slate key and zone-qualified pre-lock timestamps are needed.
 - Synthetic tests cover DraftKings, salary, and projection field aliases. Representative real exports are needed to validate provider-specific CSV variants.
-- Production deployment has not been attempted.
+- Production deployment has not been attempted. The user approved production deployment, but the release remains gated on successful isolated development provisioning and validation.
+
+## Latest interaction checkpoint — 2026-11-29, 5:04 PM PT
+
+- Cloudflare OAuth returned to `localhost`, which the user's phone browser blocked with `ERR_BLOCKED_BY_CLIENT`; `wrangler whoami` still reports unauthenticated.
+- The user created a Cloudflare Account API token named `LPPE GitHub Worker Deploy`, scoped to **Individual Workers Editor** for the existing `lppe-api` Worker only, expiring November 29, 2027. It allows all source IPs. The user copied it; it has not been confirmed in GitHub. Never request or record its value.
+- GitHub's Actions secrets page showed two existing repository secrets with names truncated to `C...`. The connector does not expose secret-name listing or secret-value editing. Do not assume names, view values, or create duplicates.
+- The user was on the GitHub repository Settings menu and paused due time. Continue mobile-first, one clear action at a time.
+- Production remains unchanged. The Worker-only token does not grant direct D1 or R2 access. D1/R2 provisioning, bindings, migration, `HISTORICAL_VAULT_TOKEN`, and remote verification remain outstanding.
 
 ## Exact next step
 
-Create a development-only Cloudflare D1 database and private R2 bucket for LPPE, then bind them to the development Worker as `HISTORICAL_DB` and `HISTORICAL_FILES`. After those resources exist, apply the migration, set the Worker secret `HISTORICAL_VAULT_TOKEN`, and run the private import smoke check. Keep production unbound until review and approval.
+Resume at GitHub repository **Settings → Actions → Secrets and variables → Actions**. Inspect the first existing secret's name only (do not view or share its value). If it is `CLOUDFLARE_API_TOKEN`, update it using the token already copied by the user; otherwise inspect the second secret. Verify `CLOUDFLARE_ACCOUNT_ID` separately. Then provision development-only D1 and private R2 resources, configure isolated development bindings and the vault bearer token, apply migrations, and run the private import smoke check. Keep production unchanged until development validation passes; deployment has not occurred.
