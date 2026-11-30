@@ -420,6 +420,10 @@ textarea {
     <label>Past FanDuel leaderboard CSVs <input id="fdContestHistoryFiles" type="file" accept=".csv,text/csv" multiple required></label>
     <button type="submit">Import selected results</button>
    </form>
+   <form id="fdContestHistoryRestore" class="controls">
+    <label>Restore contest history JSON <input id="fdContestHistoryArchive" type="file" accept=".json,application/json" required></label>
+    <button type="submit">Restore history</button>
+   </form>
    <button type="button" id="fdContestHistoryExport" disabled>Export history JSON</button>
    <p id="fdContestHistoryStatus" role="status"></p>
    <div id="fdContestHistory" class="tablewrap"></div>
