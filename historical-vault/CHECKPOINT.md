@@ -30,7 +30,7 @@
 
 - Cloudflare OAuth returned to `localhost`, which the user's phone browser blocked with `ERR_BLOCKED_BY_CLIENT`; `wrangler whoami` still reports unauthenticated.
 - The user created a Cloudflare Account API token named `LPPE GitHub Worker Deploy`, scoped to **Individual Workers Editor** for the existing `lppe-api` Worker only, expiring November 29, 2027. It allows all source IPs. The user copied it; it has not been confirmed in GitHub. Never request or record its value.
-- GitHub's Actions secrets page showed two existing repository secrets with names truncated to `C...`. The connector does not expose secret-name listing or secret-value editing. Do not assume names, view values, or create duplicates.
+- GitHub's Actions secrets page showed two existing repository secrets with names truncated to `C...`. The connector does not expose secret-name listing or secret-value editing. Local `gh secret list --repo LORDZPRIZE/lppe` also cannot run because `gh auth login` is not configured in this environment. Do not assume names, view values, or create duplicates.
 - The user was on the GitHub repository Settings menu and paused due time. Continue mobile-first, one clear action at a time.
 - Production remains unchanged. The Worker-only token does not grant direct D1 or R2 access. D1/R2 provisioning, bindings, migration, `HISTORICAL_VAULT_TOKEN`, and remote verification remain outstanding.
 
