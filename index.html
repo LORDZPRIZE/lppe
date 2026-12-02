@@ -3577,7 +3577,16 @@ async function loadDailyPropResearch() {
    const title = document.createElement("strong");
    title.textContent = prop.player + " · " + prop.side + " " + prop.line + " " + prop.market;
    const label = {live:"Live board at time of research",public:"Public PrizePicks line",external:"External line — verify in PrizePicks"}[prop.verification];
-   item.append(title,document.createTextNode(" · " + label + " · " + prop.reason));
+   const estimate = Number.isFinite(prop.hitProbability) && prop.hitProbability > 0 &&
+    prop.hitProbability < 1 && typeof prop.probabilityBasis === "string" && prop.probabilityBasis.trim() ?
+    (prop.hitProbability*100).toFixed(1) + "% estimated hit chance (" + prop.probabilityBasis.trim() + ")" :
+    "Hit chance unavailable";
+   const recent = prop.recentResults;
+   const history = Number.isInteger(recent?.hits) && Number.isInteger(recent?.games) &&
+    recent.games > 0 && recent.hits >= 0 && recent.hits <= recent.games ?
+    " · " + recent.hits + "/" + recent.games + " recent hits (" +
+     (recent.hits/recent.games*100).toFixed(0) + "% observed)" : "";
+   item.append(title,document.createTextNode(" · " + estimate + history + " · " + label + " · " + prop.reason));
    for (const source of Array.isArray(prop.sources) ? prop.sources.slice(0,3) : []) {
     if (typeof source?.label !== "string" || typeof source.url !== "string" || !source.url.startsWith("https://")) continue;
     const link = document.createElement("a");
