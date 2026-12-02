@@ -203,19 +203,23 @@ test("MORE and LESS review has separate space and cannot promote a one-book quot
   const review = vm.runInNewContext(source("function pickResearchCandidates","function matchesPickEvidence")+
     source("function reviewPropSides","function renderReviewSides")+"\nreviewPropSides",{pickKey:pick=>pick.id});
   const quotes = [
-    ...Array.from({length:9},(_,index)=>({id:"more"+index,side:"MORE",chance:.7-index/100,books:2,expiresAt:2})),
+    ...Array.from({length:13},(_,index)=>({id:"more"+index,side:"MORE",chance:.7-index/100,books:2,expiresAt:2})),
     {id:"less",side:"LESS",chance:null,books:1,estimates:[{more:.39,bookmaker:"New book"}],expiresAt:2},
     {id:"stale",side:"LESS",chance:.8,books:2,expiresAt:1}
   ];
-  const model = [{id:"model",side:"LESS",chance:.55}];
+  const model = [{id:"model",side:"LESS",chance:.55},{id:"less",side:"LESS",chance:.53}];
   const filters = {include:()=>true,approved:pick=>pick.id==="more0",reason:()=>"requires_review",now:1};
   const groups = review(quotes,model,true,filters);
-  assert.equal(groups[0].rows.length,6);
+  assert.equal(groups[0].rows.length,10);
   assert.equal(groups[0].rows[0].pick.id,"more1");
   assert.equal(groups[1].rows.length,2);
   assert.equal(groups[1].rows[0].pick.chance,.61);
   assert.equal(groups[1].rows[0].pick.reviewSource,"One book · New book");
-  assert.equal(review(quotes,model,false,filters)[1].rows[0].pick.id,"model");
+  assert.equal(groups[1].rows[0].market.chance,.61);
+  assert.equal(groups[1].rows[0].model.chance,.53);
+  const statsOnly = review(quotes,model,false,filters)[1].rows;
+  assert.equal(statsOnly[0].pick.id,"model");
+  assert.equal(statsOnly[1].market,undefined);
 });
 
 test("market ranks the median of fresh and complete exact-line sportsbook quotes", async () => {
