@@ -266,7 +266,7 @@ function fixedSnapshotTime(time) {
   return date.getUTCMinutes() === 0 && [2,18,23].includes(date.getUTCHours());
 }
 
-async function shouldRefreshPregame(time,availableAt) {
+async function shouldRefreshPregame(time,availableAt,recoveryTime) {
   const scheduleUrl = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=";
   const dayStart = Math.floor(time/86400000)*86400000;
   const dates = [...new Set([easternDateKey(dayStart),easternDateKey(dayStart+86399999)])];
@@ -278,15 +278,20 @@ async function shouldRefreshPregame(time,availableAt) {
       if (!Array.isArray(board.events)) throw new Error("Unexpected ESPN schedule");
       return board.events;
     }));
-    return pregameWindows(scoreboards.flat(),time,availableAt).includes(time);
+    const events = scoreboards.flat();
+    if (recoveryTime !== undefined) {
+      return events.some(event => [2,3].includes(event.season?.type) &&
+        !["STATUS_CANCELED","STATUS_POSTPONED"].includes(event.status?.type?.name) &&
+        Date.parse(event.date) > recoveryTime && Date.parse(event.date) <= recoveryTime + 2*pregameInterval);
+    }
+    return pregameWindows(events,time,availableAt).includes(time);
   } catch {
     // Retain the original snapshots when the schedule cannot be checked.
-    return fixedSnapshotTime(time);
+    return recoveryTime === undefined && fixedSnapshotTime(time);
   }
 }
 
-async function claimPregameRefresh(env,scheduledTime,scheduledAt,availableAt) {
-  if (!await shouldRefreshPregame(scheduledTime,availableAt)) return false;
+async function claimPregameRefresh(env,scheduledAt) {
   const budgetKey = "refresh-budget/" + scheduledAt.slice(0,10);
   const slots = await env.PRIZEPICKS_BOARD.get(budgetKey,"json") ?? [];
   if (slots.includes(scheduledAt) || slots.length >= pregameDailyLimit) return false;
@@ -311,6 +316,120 @@ async function prizePicksLines(env) {
   return json({...board ?? {connected:true,source:"prizepicksapi.com",lines:[],scheduled:true},lastRefresh,refreshPolicy});
 }
 
+function hasFreshUpcomingLines(board,time) {
+  return board?.lines?.some(line => {
+    const age = time - Date.parse(line.observedAt);
+    return age >= 0 && age < 2*pregameInterval && Date.parse(line.eventStart) > time;
+  });
+}
+
+function refreshCoordinator(env) {
+  return env.PRIZEPICKS_REFRESH.getByName("nba-board");
+}
+
+async function runPrizePicksRefresh(env,scheduledTime,{
+  recoveryTime,reserve = scheduledAt => claimPregameRefresh(env,scheduledAt)
+} = {}) {
+  const scheduledAt = new Date(scheduledTime).toISOString();
+  const log = (outcome,details = {}) => console.log(JSON.stringify({
+    event:"prizepicks_refresh",scheduledAt,outcome,...details
+  }));
+  if (!env.PRIZEPICKS_API_KEY || !env.PRIZEPICKS_BOARD) {
+    log("missing_configuration",{keyConfigured:Boolean(env.PRIZEPICKS_API_KEY),kvConfigured:Boolean(env.PRIZEPICKS_BOARD)});
+    return;
+  }
+  const record = async (outcome,details = {}) => {
+    log(outcome,details);
+    await env.PRIZEPICKS_BOARD.put("lastRefresh",JSON.stringify({scheduledAt,outcome,...details}));
+  };
+  try {
+    const cooldown = await env.PRIZEPICKS_BOARD.get("cooldown","json");
+    const availableAt = Date.parse(cooldown?.retryAt);
+    if (availableAt > (recoveryTime ?? scheduledTime)) return;
+    const previous = await env.PRIZEPICKS_BOARD.getWithMetadata("board","json");
+    if (previous.metadata?.scheduledAt >= scheduledAt) {
+      log("already_refreshed");
+      return;
+    }
+    const pregame = env.PRIZEPICKS_PREGAME_REFRESH === "1";
+    if (recoveryTime !== undefined && (!pregame || hasFreshUpcomingLines(previous.value,recoveryTime))) return;
+    const due = pregame ? await shouldRefreshPregame(scheduledTime,availableAt,recoveryTime) :
+      fixedSnapshotTime(scheduledTime);
+    if (!due || (pregame && !await reserve(scheduledAt))) return;
+    // The validator belongs to the last successfully saved board.
+    const saved = {board:previous.value,etag:previous.value ? previous.metadata?.etag : null};
+    const response = await refreshPrizePicksBoard(env,saved);
+    if (response.status === 304) {
+      const archived=await archiveBoardEvidence(env,saved.board,scheduledAt);
+      await env.PRIZEPICKS_BOARD.put("board",JSON.stringify(archived),{
+        metadata:{etag:saved.etag,scheduledAt}
+      });
+      await record("unchanged",{lineCount:saved.board.lines.length});
+      return;
+    }
+    const board = await response.json();
+    if (!response.ok) {
+      await record("refresh_failed",{status:response.status,reason:board.error,providerStatus:board.providerStatus,
+        providerCode:board.providerCode,retryAt:board.retryAt});
+      return;
+    }
+    if (board.savedBoard) {
+      await record("retained_previous_board",{providerCode:board.providerCode,retryAt:board.retryAt});
+      return;
+    }
+    const archived=await archiveBoardEvidence(env,board,scheduledAt);
+    await env.PRIZEPICKS_BOARD.put("board",JSON.stringify(archived),{
+      metadata:{etag:response.headers.get("ETag"),scheduledAt}
+    });
+    await record("saved",{lineCount:board.lines.length,observedAt:board.observedAt});
+  } catch {
+    log("scheduled_handler_failed");
+    throw new Error("PrizePicks scheduled refresh could not save its result");
+  }
+}
+
+export class PrizePicksRefresh {
+  constructor(ctx,env) {
+    this.storage = ctx.storage;
+    this.env = env;
+    this.pending = null;
+    this.lastRecoverySlot = null;
+  }
+
+  async reserve(scheduledAt,recoveryTime) {
+    const day = scheduledAt.slice(0,10);
+    const key = "budget";
+    const previous = await this.storage.get(key);
+    // Start with any attempts already made by the prior release on this UTC day.
+    const slots = previous?.day === day ? previous.slots :
+      await this.env.PRIZEPICKS_BOARD.get("refresh-budget/"+day,"json") ?? [];
+    const time = Date.parse(scheduledAt);
+    if (previous?.day > day || slots.includes(scheduledAt) || slots.length >= pregameDailyLimit ||
+        (recoveryTime !== undefined && slots.some(slot => time-Date.parse(slot) < 2*pregameInterval))) return false;
+    await this.storage.put(key,{day,slots:[...slots,scheduledAt]});
+    return true;
+  }
+
+  async fetch(request) {
+    const isRecovery = new URL(request.url).pathname === "/recover";
+    const now = Date.now();
+    const slot = isRecovery ? Math.floor(now/pregameInterval)*pregameInterval : Number(await request.text());
+    if (!isRecovery && this.pending) await this.pending.catch(() => {});
+    if (this.pending || (isRecovery && this.lastRecoverySlot === slot)) return new Response(null,{status:202});
+    if (isRecovery) this.lastRecoverySlot = slot;
+    const recoveryTime = isRecovery ? now : undefined;
+    this.pending = runPrizePicksRefresh(this.env,slot,{
+      recoveryTime,reserve: scheduledAt => this.reserve(scheduledAt,recoveryTime)
+    });
+    try {
+      await this.pending;
+      return new Response(null,{status:204});
+    } finally {
+      this.pending = null;
+    }
+  }
+}
+
 export default {
   async scheduled(controller,env) {
     if(env.DFS_ARCHIVE && env.DFS_BENCHMARK_URL) {
@@ -325,63 +444,16 @@ export default {
       try {await updateScorecard(env.PRIZEPICKS_BOARD,date=>nbaEvidence("results="+date,env.LPPE_EVIDENCE_ORIGIN ?? ORIGIN));}
       catch {console.log("PrizePicks evidence settlement unavailable");}
     }
-    const scheduledAt = new Date(controller.scheduledTime).toISOString();
-    const log = (outcome,details = {}) => console.log(JSON.stringify({
-      event:"prizepicks_refresh",scheduledAt,outcome,...details
-    }));
-    if (!env.PRIZEPICKS_API_KEY || !env.PRIZEPICKS_BOARD) {
-      log("missing_configuration",{keyConfigured:Boolean(env.PRIZEPICKS_API_KEY),kvConfigured:Boolean(env.PRIZEPICKS_BOARD)});
-      return;
-    }
-    const record = async (outcome,details = {}) => {
-      log(outcome,details);
-      await env.PRIZEPICKS_BOARD.put("lastRefresh",JSON.stringify({scheduledAt,outcome,...details}));
-    };
-    try {
-      const cooldown = await env.PRIZEPICKS_BOARD.get("cooldown","json");
-      const availableAt = Date.parse(cooldown?.retryAt);
-      if (availableAt > controller.scheduledTime) return;
-      const previous = await env.PRIZEPICKS_BOARD.getWithMetadata("board","json");
-      if (previous.metadata?.scheduledAt >= scheduledAt) {
-        log("already_refreshed");
-        return;
-      }
-      const due = env.PRIZEPICKS_PREGAME_REFRESH === "1" ?
-        await claimPregameRefresh(env,controller.scheduledTime,scheduledAt,availableAt) :
-        fixedSnapshotTime(controller.scheduledTime);
-      if (!due) return;
-      // The validator belongs to the last successfully saved board.
-      const saved = {board:previous.value,etag:previous.value ? previous.metadata?.etag : null};
-      const response = await refreshPrizePicksBoard(env,saved);
-      if (response.status === 304) {
-        const archived=await archiveBoardEvidence(env,saved.board,scheduledAt);
-        await env.PRIZEPICKS_BOARD.put("board",JSON.stringify(archived),{
-          metadata:{etag:saved.etag,scheduledAt}
-        });
-        await record("unchanged",{lineCount:saved.board.lines.length});
-        return;
-      }
-      const board = await response.json();
-      if (!response.ok) {
-        await record("refresh_failed",{status:response.status,reason:board.error,providerStatus:board.providerStatus,
-          providerCode:board.providerCode,retryAt:board.retryAt});
-        return;
-      }
-      if (board.savedBoard) {
-        await record("retained_previous_board",{providerCode:board.providerCode,retryAt:board.retryAt});
-        return;
-      }
-      const archived=await archiveBoardEvidence(env,board,scheduledAt);
-      await env.PRIZEPICKS_BOARD.put("board",JSON.stringify(archived),{
-        metadata:{etag:response.headers.get("ETag"),scheduledAt}
+    if (env.PRIZEPICKS_REFRESH) {
+      const response = await refreshCoordinator(env).fetch("https://refresh.internal/scheduled",{
+        method:"POST",body:String(controller.scheduledTime)
       });
-      await record("saved",{lineCount:board.lines.length,observedAt:board.observedAt});
-    } catch {
-      log("scheduled_handler_failed");
-      throw new Error("PrizePicks scheduled refresh could not save its result");
+      if (!response.ok) throw new Error("PrizePicks scheduled refresh failed");
+    } else {
+      await runPrizePicksRefresh(env,controller.scheduledTime);
     }
   },
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") return new Response(null, {status:204,
       headers:{"Access-Control-Allow-Origin":ORIGIN,
         "Access-Control-Allow-Methods":"GET, OPTIONS",
@@ -410,7 +482,20 @@ export default {
       const scorecard=await env.PRIZEPICKS_BOARD?.get("prop-evidence/scorecard","json");
       return json(scorecard ?? {checkedAt:null,windowDays:14,archived:0,ungraded:0,groups:[]});
     }
-    if (path === "/api/prizepicks/scan") return prizePicksLines(env);
+    if (path === "/api/prizepicks/scan") {
+      const response = await prizePicksLines(env);
+      if (env.PRIZEPICKS_REFRESH && ctx && response.ok) {
+        const board = await response.clone().json();
+        if (board.connected && board.refreshPolicy === "pregame" && !board.savedBoard &&
+            !hasFreshUpcomingLines(board,Date.now())) {
+          ctx.waitUntil(refreshCoordinator(env).fetch("https://refresh.internal/recover",{method:"POST"})
+            .then(result => {
+              if (!result.ok) throw new Error("PrizePicks recovery refresh failed");
+            }).catch(error => console.log(error.message)));
+        }
+      }
+      return response;
+    }
     if (path === "/api/prizepicks") return prizePicksLines(env);
     if (path === "/api/lines") {
       // Cache successful results for 15 minutes to reduce paid provider requests.

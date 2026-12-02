@@ -367,7 +367,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <label>Side <select id="rankSide"><option value="all">MORE and LESS</option><option value="more">MORE only</option><option value="less">LESS only</option></select></label>
   <label>Books required for entry suggestions <select id="minBooks"><option value="2">2 or more</option><option value="3">3 or more</option><option value="4">4 or more</option></select></label>
    </div>
-  <p class="sub">LPPE scans on opening and every five minutes while this tab is visible. PrizePicks uses up to 100 offers per scheduled snapshot. Opening or refreshing the dashboard reads the latest snapshot.</p>
+  <p class="sub">LPPE scans on opening and every five minutes while this tab is visible. PrizePicks uses up to 100 offers per scheduled snapshot. If a snapshot is missing or stale, the dashboard can request a recovery refresh before tipoff.</p>
   <p class="sub">Market estimate colors: Green 60% and above, Yellow 55% to under 60%, Red below 55%, Gray when a market estimate is unavailable.</p>
   </details>
   <p id="todayPropsStatus" class="sub" role="status"></p>
@@ -1752,7 +1752,7 @@ function renderFeedRefresh(refresh) {
   outcome = refresh.providerStatus === 401 || refresh.providerStatus === 403 ?
    "provider rejected authentication" : refresh.reason || "provider request failed";
  }
- status.textContent = "Last scheduled check " + checked + (outcome ? " · " + outcome : "") + ".";
+ status.textContent = "Last feed refresh " + checked + (outcome ? " · " + outcome : "") + ".";
 }
 
 function updatePrizePicksHealth(board) {
@@ -2361,7 +2361,7 @@ function nextPrizePicksSnapshot(now,retryAt) {
 
 function showNextPrizePicksSnapshot(timing,now) {
  if (prizePicksRefreshPolicy === "pregame" && prizePicksRetryAt <= now) {
-  timing.textContent = "Automatic snapshots run before selected NBA tipoffs, up to three per UTC day.";
+  timing.textContent = "LPPE checks before selected NBA tipoffs. Scheduled and recovery refreshes share three attempts per UTC day.";
   timing.hidden = false;
   return;
  }
@@ -2577,7 +2577,7 @@ function renderTodayPicks() {
  const now = Date.now();
  if (!board || board.savedBoard || board.scheduled) {
   updateSlateStats(board?.scheduled ? 0 : "—",0);
-  status.textContent = board?.scheduled ? "Waiting for the first saved PrizePicks snapshot." :
+  status.textContent = board?.scheduled ? "No PrizePicks snapshot is saved yet. LPPE checks again while this page is open." :
    document.getElementById("prizePicksStatus").textContent || "Waiting for PrizePicks lines.";
   showNextPrizePicksSnapshot(timing,now);
   return;
