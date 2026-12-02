@@ -349,7 +349,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <details class="disclosure">
     <summary>Filters</summary>
     <label>Pick grade <select id="picksGrade"><option value="">All grades</option><option value="GREEN">GREEN (60%+)</option><option value="YELLOW">YELLOW (55% to under 60%)</option><option value="RED">RED (under 55%)</option></select></label>
-    <label>Show <select id="picksLimit"><option value="8">First 8 matches</option><option value="all">All matches</option></select></label>
+    <label>Show <select id="picksLimit"><option value="8">Top 8 matches</option><option value="20">Top 20 matches</option><option value="all">All matches</option></select></label>
     <label>Evidence <select id="picksEvidence"><option value="all">Any estimate</option><option value="agreement">Market and stats agree</option><option value="market">Market estimate available</option><option value="stats">Stats estimate available</option></select></label>
     <label>Recent minutes <select id="picksMinutes"><option value="0">Any</option><option value="20">20+ per game</option><option value="25">25+ per game</option><option value="30">30+ per game</option><option value="35">35+ per game</option></select></label>
    </details>
@@ -2597,10 +2597,16 @@ function reviewPropSides(marketRanks,modeled,useMarket,{include,approved,reason,
  });
  const model = modeled.map(prop=>({...prop,reviewSource:"Stats model"}));
  const leads = pickResearchCandidates(market,model,useMarket);
+ const marketByKey = new Map(market.map(pick=>[pickKey(pick),pick]));
+ const modelByKey = new Map(model.map(pick=>[pickKey(pick),pick]));
  return ["MORE","LESS"].map(side => ({
   side, rows:leads.filter(({pick})=>pick.side===side && pick.chance>.5 && include(pick) && !approved(pick))
-   .sort((a,b)=>b.pick.chance-a.pick.chance).slice(0,6)
-   .map(({pick})=>({pick,reason:reason(pick)}))
+   .sort((a,b)=>b.pick.chance-a.pick.chance).slice(0,10)
+   .map(({pick})=>({
+    pick,reason:reason(pick),
+    market:useMarket ? marketByKey.get(pickKey(pick)) : undefined,
+    model:modelByKey.get(pickKey(pick))
+   }))
  }));
 }
 
@@ -2624,13 +2630,17 @@ function renderReviewSides(groups,sideFilter) {
    card.append(empty);
   } else {
    const list = document.createElement("ol");
-   for (const {pick,reason} of rows) {
+   for (const {pick,reason,market,model} of rows) {
     const item = document.createElement("li");
     const name = document.createElement("strong");
     name.textContent = pick.player+" · "+pick.side+" "+pick.line+" "+pick.market;
     const evidence = document.createElement("small");
-    evidence.textContent = formatPickEstimate(pick.chance)+" · "+pick.reviewSource+
-     (pick.tier ? " · "+pick.tier : "")+(Number.isInteger(pick.line) ? " · if no tie" : "");
+    const estimates = [];
+    if (market) estimates.push(formatPickEstimate(market.chance)+" market ("+market.reviewSource+")");
+    if (model) estimates.push(formatPickEstimate(model.chance)+" stats model ("+model.games+" games)");
+    if (pick.tier) estimates.push(pick.tier);
+    if (Number.isInteger(pick.line)) estimates.push("if no tie");
+    evidence.textContent = estimates.join(" · ");
     const note = document.createElement("small");
     note.textContent = passReasonLabel(reason);
     item.append(name,evidence,note);
@@ -2725,7 +2735,8 @@ function renderTodayPicks() {
  };
  const approved = pick => Boolean(automaticEvidence(pick,board,now));
  const matching = candidates.filter(({pick})=>pick.chance>.5 && include(pick) && approved(pick) &&
-  (!pickGrade || grade(pick.chance)===pickGrade));
+  (!pickGrade || grade(pick.chance)===pickGrade))
+  .sort((a,b)=>b.pick.chance-a.pick.chance);
  const review = reviewPropSides(marketRanks,modeled,useMarket,{
   include,approved,reason:pick=>offerEvidenceDecision(pick,board,now).reason,now
  });
@@ -2735,7 +2746,6 @@ function renderTodayPicks() {
  updateSlateStats(fresh.length,picks.filter(({pick}) => grade(pick.chance) === "GREEN").length);
  status.textContent = picks.length ?
   "Showing " + picks.length + " of " + matching.length + " matching sides above 50%. " +
-  (useMarket ? "Market estimates appear first, followed by stats-only sides. " : "") +
   "Estimates are before payouts." :
   noAutomaticPicksReason(fresh.length,priced.length,
    candidates.filter(({pick})=>pick.chance>.5 && approved(pick)).length,review,
@@ -2752,7 +2762,7 @@ function renderTodayPicks() {
 
  const expiries = fresh.map(prop => Math.min(Date.parse(prop.observedAt)+maxQuoteAge,Date.parse(prop.eventStart)));
  expiries.push(...priced.map(prop => prop.expiresAt),...matching.map(({pick})=>automaticEvidence(pick,board,now).expiresAt),
-  ...review.flatMap(group=>group.rows.map(({pick})=>pick.expiresAt).filter(time=>time>now)));
+  ...review.flatMap(group=>group.rows.map(({market})=>market?.expiresAt).filter(time=>time>now)));
  for (const {pick,source:primaryName} of picks) {
   const market = markets.get(pickKey(pick));
   const model = models.get(pickKey(pick));
@@ -3321,6 +3331,7 @@ async function scanAndRankProps() {
  renderWatchlist();
  clearTimeout(todayPicksExpiry);
  document.getElementById("todayPicksCards").replaceChildren();
+ renderReviewSides([],"all");
  document.getElementById("todayPicksTiming").hidden = true;
  document.getElementById("todayPicksStatus").textContent = "Checking for fresh PrizePicks lines…";
  estimateSource.disabled = true;
