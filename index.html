@@ -109,23 +109,14 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 .grid{grid-template-columns:repeat(2,1fr)}
 .formgrid{grid-template-columns:repeat(2,1fr)}
 }
-.pick-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:12px}
-.pick-grid .card{
- min-width:0;background:linear-gradient(150deg,#232039,var(--panel) 75%);
- box-shadow:inset 0 2px 0 #5a4c81
-}
-.review-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px;margin-top:14px}
-.review-grid h3{margin:0 0 8px}
-.review-grid ol{margin:0;padding-left:1.3em}
-.review-grid li + li{margin-top:10px}
-.review-grid li small{display:block;color:var(--muted)}
-.pick-grid h3{font-size:18px;margin:0 0 8px;overflow-wrap:anywhere;letter-spacing:-.02em}
-.pick-grid p{margin:8px 0}
-.pick-grid details{margin-top:12px}
-.pick-grid .tablewrap{margin-top:8px}
-.pick-grid table{min-width:0}
-.pick-grid td,.pick-grid th{padding:7px}
-.pick-grid summary{cursor:pointer;color:var(--blue)}
+.daily-picks{padding-inline-start:2.25rem;margin:14px 0}
+.daily-picks li{padding:10px 4px 10px 6px;border-bottom:1px solid var(--line)}
+.daily-picks li::marker{color:var(--muted);font-weight:700}
+.daily-picks strong{display:block;color:var(--text)}
+.daily-picks small{display:block;color:var(--muted);margin-top:4px}
+.daily-picks details{margin-top:4px}
+.daily-picks summary{cursor:pointer;color:var(--blue)}
+.daily-picks button{margin:6px 6px 0 0}
 
 .app-nav{position:sticky;top:0;z-index:5;display:flex;justify-content:center;gap:8px;
  padding:4px 5%;background:#151323;border-bottom:1px solid var(--line)}
@@ -163,14 +154,8 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 [data-view]>.section:first-child{margin-top:0}
 .section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .section-heading h2{margin:0;font-size:clamp(24px,5vw,35px)}
-.today-controls{
- padding:clamp(14px,3vw,26px);margin-bottom:16px;border:1px solid #51436f;border-radius:20px;
- background:radial-gradient(ellipse at 100% 0%,#372953,transparent 68%),var(--panel)
-}
-.today-controls .quick-filters{margin:15px 0 0}
-.today-controls .disclosure{margin:10px 0 0}
-.feed-state{margin-top:16px;padding:12px 14px;border-left:3px solid #b499f9;border-radius:8px;background:#161424}
-#todayPicksStatus{color:var(--text);font-size:14px;font-weight:700;margin:0}
+
+#todayPicksStatus{color:var(--text);font-size:14px;font-weight:700;margin:12px 0 0}
 #todayPicksTiming{margin:4px 0 0}
 #builder>.card{background:linear-gradient(150deg,#282139,var(--panel) 75%);border-color:#594773}
 #builderProbability{font-variant-numeric:tabular-nums}
@@ -181,7 +166,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 .quick-filters input,.quick-filters select,.board-search input{width:100%}
 .board-search{max-width:420px}
 .disclosure{margin:12px 0;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
-.disclosure summary,.pick-grid summary{cursor:pointer;padding:12px 0;color:var(--blue)}
+.disclosure summary{cursor:pointer;padding:12px 0;color:var(--blue)}
 .disclosure[open]{padding-bottom:12px}
 .recent-results{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0}
 .recent-results li{padding:4px 8px;border-radius:5px;background:var(--panel2)}
@@ -190,7 +175,6 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 .builder-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 #builderRecheckResults{padding-left:20px}
 #builderRecheckResults li{margin-bottom:8px}
-.pick-grid .add-to-entry{display:block;margin-top:12px}
 :focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 @media(max-width:700px){
  .masthead{padding:9px 4%;gap:7px}
@@ -201,14 +185,13 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
  .app-nav a{flex:1;padding:0 2px;font-size:clamp(11px,3.5vw,13px)}
  [data-view] [id]{scroll-margin-top:16px}
  .section-heading button{flex-shrink:0}
- .today-controls .section-heading{align-items:flex-start;flex-wrap:wrap}
- .today-controls .section-heading button{width:100%}
+ #today .section-heading{align-items:flex-start;flex-wrap:wrap}
+
  .quick-filters{gap:8px}
  .quick-filters label{flex-basis:120px}
  .formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
  button,input,select,summary{min-height:44px}
  input,select{font-size:16px;max-width:100%}
- .pick-grid,.review-grid{grid-template-columns:minmax(0,1fr)}
  #todayPropsTable{background:none;border:0;overflow:visible}
  #todayPropsTable table,#todayPropsRows{display:block;min-width:0}
  #todayPropsTable thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -221,69 +204,18 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
  #todayPropsRows summary{color:var(--blue);padding:12px 0;cursor:pointer}
 }
 
-.today-controls{padding:0;overflow:hidden;background:var(--panel)}
-.slate-hero{position:relative;isolation:isolate;overflow:hidden;padding:clamp(14px,3vw,25px);
- background:linear-gradient(112deg,#252045 8%,#382663 60%,#542a82);border-bottom:1px solid #66518c}
-.slate-hero::before{
- content:"";position:absolute;z-index:-1;inset:0;opacity:.4;pointer-events:none;
- background:repeating-linear-gradient(120deg,transparent 0 27px,#bea1ff20 28px 29px)
-}
-.slate-hero::after{
- content:"";position:absolute;z-index:-1;width:260px;aspect-ratio:1;right:-72px;top:-105px;
- border-radius:50%;border:2px solid #d7bcff55;box-shadow:0 0 0 27px #c587ff14,0 0 0 54px #c587ff0e;
- background:linear-gradient(45deg,transparent 49%,#d7bcff55 49% 51%,transparent 51%),
- radial-gradient(ellipse at 50% 120%,transparent 56%,#d7bcff55 57% 58%,transparent 59%)
-}
-.slate-hero .section-heading h2{font-size:clamp(30px,5vw,51px);letter-spacing:-.055em;line-height:1.05}
-.slate-hero .section-heading button{background:var(--green);color:#0c2a21;box-shadow:0 4px 0 #317c5e}
-.slate-hero .section-heading button:active:not(:disabled){transform:translateY(2px);box-shadow:0 2px 0 #317c5e}
-.slate-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:clamp(12px,2vw,19px) 0 0}
-.slate-stats>div{display:flex;flex-direction:column-reverse;gap:5px;padding:10px 12px;border:1px solid #8a71b4;
- border-radius:12px;background:#211836}
-.slate-stats dt{font-size:clamp(10px,2.6vw,12px);color:#ded2f2}
-.slate-stats dd{margin:0;color:#fff;font-size:clamp(22px,5vw,35px);font-weight:850;line-height:1;
- letter-spacing:-.06em;font-variant-numeric:tabular-nums}
-.slate-stats>div:nth-child(2) dd{color:var(--green)}
-.slate-hero .feed-state{background:#181329;border-color:var(--accent)}
- .slate-filters{padding:2px clamp(14px,3vw,24px) 10px}
-.market-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px}
-.market-tools a,.fan-duel-action{color:#ffdf9f;border-color:#806846}
-.market-tools a{background:#211a2e;box-shadow:inset 0 1px #b8995824}
-.market-tools a:hover,.fan-duel-action:hover{color:#fff1cd;border-color:#ffdf9f}
+.fan-duel-action{color:#ffdf9f;border-color:#806846}
+.fan-duel-action:hover{color:#fff1cd;border-color:#ffdf9f}
 .skip-link{position:fixed;left:12px;top:10px;z-index:10;transform:translateY(-150%);background:#ffdf9f;color:#201528}
 .skip-link:focus{transform:translateY(0)}
 @media (max-width:420px){
- .market-tools a{flex:1;min-width:0;justify-content:center;text-align:center;font-size:12px}
  .masthead-title{gap:8px}
  .masthead-actions{gap:6px}
  .masthead-actions .dfs-link{font-size:12px}
 }
-.pick-grid .card{padding:19px;border-radius:18px}
-.pick-grid .pick-quote{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.pick-grid .pick-quote strong{display:block;font-size:clamp(24px,5vw,33px);letter-spacing:-.05em}
-.pick-grid .pick-market{display:block;color:var(--muted);font-size:12px}
-.pick-grid .pick-estimate{color:var(--blue);text-align:right}
-.pick-grid .pick-estimate[data-grade="GREEN"]{color:var(--green)}
-.pick-grid .pick-estimate[data-grade="YELLOW"]{color:var(--yellow)}
-.pick-grid .pick-estimate[data-grade="RED"]{color:var(--red)}
-.pick-grid .pick-meter{height:5px;width:100%;appearance:none;overflow:hidden;border:0;border-radius:99px;
- background:#3b3453;accent-color:currentColor;display:block;margin:12px 0 4px}
-.pick-grid .pick-meter::-webkit-progress-bar{background:#3b3453}
-.pick-grid .pick-meter::-webkit-progress-value{background:currentColor}
-.pick-grid .pick-meter::-moz-progress-bar{background:currentColor}
-.pick-grid .card:has(.pick-estimate[data-grade="GREEN"]) .pick-meter{color:var(--green)}
-.pick-grid .card:has(.pick-estimate[data-grade="YELLOW"]) .pick-meter{color:var(--yellow)}
-.pick-grid .card:has(.pick-estimate[data-grade="RED"]) .pick-meter{color:var(--red)}
-.pick-grid .card:has(.pick-estimate[data-grade="GREEN"]){box-shadow:inset 0 2px 0 #43b984}
-.pick-grid button[aria-pressed="true"]{border-color:var(--green);color:var(--green)}
-@media (max-width:700px){
- .slate-hero .section-heading button{width:auto}
- .slate-hero .section-heading h2{max-width:none}
- .slate-stats>div{padding:9px 7px}
-}
 @media (prefers-reduced-motion:no-preference){
  button,.app-nav a{transition:background-color .16s,border-color .16s,transform .16s}
- .slate-hero .section-heading button:disabled{animation:checking 1.3s ease-in-out infinite alternate}
+ #findTodayProps:disabled{animation:checking 1.3s ease-in-out infinite alternate}
  @keyframes checking{from{opacity:.55}to{opacity:.82}}
 }
 </style>
@@ -319,54 +251,15 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 
 <div data-view="today">
  <section class="section" id="today" aria-labelledby="todayPicksHeading">
-  <nav class="market-tools" aria-label="Pick shortcuts">
-   <a class="dfs-link" href="#outsideFormPanel">Research a line <span aria-hidden="true">›</span></a>
-   <a class="dfs-link" href="#autoPropScorecard">View results <span aria-hidden="true">›</span></a>
-  </nav>
-  <div class="today-controls">
-   <div class="slate-hero">
-   <div class="section-heading">
-   <h2 id="todayPicksHeading">Today’s NBA Picks</h2>
+  <div class="section-heading">
+   <h2 id="todayPicksHeading">Today’s Top 10 NBA Props</h2>
    <button type="button" id="findTodayProps">Check for picks</button>
-   </div>
-   <dl class="slate-stats">
-    <div><dt>Fresh lines</dt><dd id="slateFreshLines">—</dd></div>
-    <div><dt>Green picks</dt><dd id="slateGreenPicks">—</dd></div>
-    <div><dt>In Builder</dt><dd id="slateBuilderCount">0/6</dd></div>
-   </dl>
-   <div class="feed-state">
-   <p id="todayPicksStatus" class="sub" role="status">Checking for fresh PrizePicks lines…</p>
-   <p id="todayPicksTiming" class="sub" hidden></p>
-   <p id="todayFeedHealth" class="sub" hidden></p>
-   </div>
-   </div>
-   <div class="slate-filters">
-   <div class="toolbar quick-filters">
-    <label>Player <input id="picksPlayer" type="search" placeholder="Search player"></label>
-    <label>Side <select id="picksSide"><option value="all">MORE and LESS</option><option value="more">MORE only</option><option value="less">LESS only</option></select></label>
-    <label>Market <select id="picksMarket"><option value="">All markets</option><option value="points">Points</option><option value="rebounds">Rebounds</option><option value="assists">Assists</option><option value="three-pointers">Three-pointers</option><option value="points + rebounds + assists">Points + rebounds + assists</option><option value="points + rebounds">Points + rebounds</option><option value="points + assists">Points + assists</option><option value="rebounds + assists">Rebounds + assists</option></select></label>
-   </div>
-   <details class="disclosure">
-    <summary>Filters</summary>
-    <label>Pick grade <select id="picksGrade"><option value="">All grades</option><option value="GREEN">GREEN (60%+)</option><option value="YELLOW">YELLOW (55% to under 60%)</option><option value="RED">RED (under 55%)</option></select></label>
-    <label>Show <select id="picksLimit"><option value="8">Top 8 matches</option><option value="20">Top 20 matches</option><option value="all">All matches</option></select></label>
-    <label>Evidence <select id="picksEvidence"><option value="all">Any estimate</option><option value="agreement">Market and stats agree</option><option value="market">Market estimate available</option><option value="stats">Stats estimate available</option></select></label>
-    <label>Recent minutes <select id="picksMinutes"><option value="0">Any</option><option value="20">20+ per game</option><option value="25">25+ per game</option><option value="30">30+ per game</option><option value="35">35+ per game</option></select></label>
-   </details>
-   </div>
   </div>
-  <div id="todayPicksCards" class="pick-grid"></div>
-  <details class="section" open>
-   <summary>Daily NBA Prop Research</summary>
-   <p id="dailyPropStatus" class="sub" role="status">Loading today’s watchlist…</p>
-   <ol id="dailyPropRows"></ol>
-  </details>
-  <section id="todayReview" aria-labelledby="todayReviewHeading" hidden>
-   <h3 id="todayReviewHeading">MORE and LESS to review</h3>
-   <p class="sub">Research only. Each line shows the estimate and why it missed automatic approval.</p>
-   <div id="todayReviewSides" class="review-grid"></div>
-  </section>
-  <p class="sub"><a href="#nbaPropRankings" style="color:var(--blue)">Filters and full prop board</a> · <a href="https://prizepicksapi.com/?ref=attribution" style="color:var(--blue)">Data by PrizePicks API</a></p>
+  <p id="todayPicksStatus" class="sub" role="status">Checking for today’s NBA props…</p>
+  <p id="todayPicksTiming" class="sub" hidden></p>
+  <p id="todayFeedHealth" class="sub" hidden></p>
+  <ol id="todayPicksCards" class="daily-picks"></ol>
+  <p class="sub"><a href="#nbaPropRankings">Full prop board</a> · <a href="#autoPropScorecard">Results</a> · <a href="https://prizepicksapi.com/?ref=attribution">PrizePicks board data</a></p>
  </section>
 </div>
 <div data-view="nbaPropRankings" hidden>
@@ -890,7 +783,6 @@ function render(){
  (props.reduce((s,p)=>s+p.probability,0)/props.length*100).toFixed(1)+"%":"--";
  document.getElementById("builderCount").textContent=selected.length+"/6";
  document.getElementById("navBuilderCount").textContent = selected.length;
- document.getElementById("slateBuilderCount").textContent = selected.length + "/" + MAX_PICKS;
  recheckBuilderButton.disabled = recheckingBuilder || selected.length === 0;
  for (const button of document.querySelectorAll(".add-to-entry")) {
   const active = selected.some(id => String(id) === button.dataset.propId);
@@ -1070,12 +962,12 @@ const pacificDay = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angele
 const maxQuoteAge = 30 * 60 * 1000;
 const maxTipoffDifference = 15 * 60 * 1000;
 
-function comparisonIssue(prop,now,today) {
+function comparisonIssue(prop,now,today,{allowStale = false} = {}) {
  const starts = Date.parse(prop.eventStart);
  if (!Number.isFinite(starts)) return "Game time is unavailable.";
  if (starts <= now || pacificDay.format(starts) !== today) return "Game is outside today’s upcoming slate.";
  const age = now - Date.parse(prop.observedAt);
- if (!(age >= 0 && age < maxQuoteAge)) return "The PrizePicks line is outside the freshness window.";
+ if (!(age >= 0 && (allowStale || age < maxQuoteAge))) return "The PrizePicks line is outside the freshness window.";
  if (prop.period.trim().toLowerCase() !== "full game" || !supportedMarkets.has(prop.market.trim().toLowerCase())) {
   return "This market or period is outside sportsbook comparison coverage.";
  }
@@ -1839,7 +1731,7 @@ function modelGameForOffer(schedule,prop,now) {
  return !opponent || matchup.teams.some(code => modelTeamKey(code) === opponent && opponent !== team) ? matchup : null;
 }
 
-function estimateNBAProps(data,prizePicks,now,filters) {
+function estimateNBAProps(data,prizePicks,now,filters,{savedLines = false} = {}) {
  const byPlayer = new Map();
  const projections = [];
  for (const player of data.players) {
@@ -1865,7 +1757,7 @@ function estimateNBAProps(data,prizePicks,now,filters) {
  const today = pacificDay.format(now);
  const sides = [];
  for (const prop of prizePicks?.savedBoard ? [] : prizePicks?.lines || []) {
-  if (comparisonIssue(prop,now,today) || !prop.team || !modelGameForOffer(data.schedule,prop,now)) continue;
+  if (comparisonIssue(prop,now,today,{allowStale:savedLines}) || !prop.team || !modelGameForOffer(data.schedule,prop,now)) continue;
   const markets = byPlayer.get(modelPlayerKey(prop.player) + ":" + modelTeamKey(prop.team.trim().toUpperCase()));
   const model = markets?.find(item => item.market === supportedMarkets.get(prop.market.trim().toLowerCase()));
   if (!model) continue;
@@ -2607,64 +2499,6 @@ function formatPickEstimate(chance) {
  return (chance*100).toFixed(1) + "%";
 }
 
-function pickGroupKey(prop) {
- return JSON.stringify([modelPlayerKey(prop.player),modelTeamKey(prop.team?.trim().toUpperCase()),
-  supportedMarkets.get(prop.market.trim().toLowerCase()),prop.eventStart]);
-}
-
-function alternateLineGroups(priced,modeled) {
- const groups = new Map();
- for (const [source,offers] of [["market",priced],["model",modeled]]) {
-  for (const offer of offers) {
-   const groupKey = pickGroupKey(offer);
-   if (!groups.has(groupKey)) groups.set(groupKey,new Map());
-   const lines = groups.get(groupKey);
-   const tier = offer.tier?.trim().toLowerCase() || "";
-   const lineKey = JSON.stringify([offer.line,offer.side,tier]);
-   if (!lines.has(lineKey)) lines.set(lineKey,{line:offer.line,side:offer.side,tier});
-   const row = lines.get(lineKey);
-   const estimate = row[source];
-   if (!estimate || Date.parse(offer.observedAt) > Date.parse(estimate.observedAt)) row[source] = offer;
-  }
- }
- return groups;
-}
-
-function renderAlternateLines(pick,groups) {
- const offers = [...(groups.get(pickGroupKey(pick))?.values() || [])];
- if (!offers.some(offer => offer.line !== pick.line)) return;
- const details = document.createElement("details");
- const summary = document.createElement("summary");
- summary.textContent = "Compare available lines";
- const wrap = document.createElement("div");
- wrap.className = "tablewrap";
- const table = document.createElement("table");
- const headings = table.createTHead().insertRow();
- for (const label of ["Line","Side","Tier","Market","Stats"]) {
-  const heading = document.createElement("th");
-  heading.scope = "col";
-  heading.textContent = label;
-  headings.append(heading);
- }
- const body = table.createTBody();
- for (const offer of offers.sort((a,b) => a.line-b.line || a.side.localeCompare(b.side) || a.tier.localeCompare(b.tier))) {
-  const row = body.insertRow();
-  const estimate = source => source ? formatPickEstimate(source.chance) +
-   (Number.isInteger(offer.line) ? " if no tie" : "") : "—";
-  for (const value of [offer.line,offer.side,offer.tier || "—",estimate(offer.market),estimate(offer.model)]) {
-   row.insertCell().textContent = value;
-  }
- }
- wrap.append(table);
- details.append(summary,wrap);
- return details;
-}
-
-function updateSlateStats(freshLines,greenPicks) {
- document.getElementById("slateFreshLines").textContent = freshLines;
- document.getElementById("slateGreenPicks").textContent = greenPicks;
-}
-
 function recentPropResearch(games,side,line) {
  return [5,10,15,20].map(limit => {
   const sample = games.filter(game => Number.isFinite(game.value)).slice(0,limit);
@@ -2729,13 +2563,6 @@ function pickResearchCandidates(priced,modeled,useMarket,key = pickKey) {
  return [...candidates.values()];
 }
 
-function matchesPickEvidence(evidence,market,model) {
- if (evidence === "agreement") return market?.chance > .5 && model?.chance > .5;
- if (evidence === "market") return Boolean(market);
- if (evidence === "stats") return Boolean(model);
- return true;
-}
-
 function automaticEvidence(prop,board,now) {
  const decision = offerEvidenceDecision(prop,board,now);
  return decision.status === "eligible" ? decision : null;
@@ -2784,351 +2611,173 @@ function rankedPassReasons(counts) {
  return Object.entries(counts ?? {}).sort(([left,a],[right,b])=>b-a || left.localeCompare(right));
 }
 
-function reviewPropSides(marketRanks,modeled,useMarket,{include,approved,reason,now}) {
- const market = marketRanks.flatMap(prop => {
-  if (!(prop.expiresAt>now)) return [];
-  if (prop.chance !== null) return [{...prop,reviewSource:prop.books+" books"}];
+function dailyPropCandidates(board,sportsbook,modelData,report,now) {
+ const today = pacificDay.format(now);
+ const isUpcoming = date => {
+  const time = Date.parse(date);
+  return time > now && pacificDay.format(time) === today;
+ };
+ const upcoming = (board?.lines || []).filter(prop=>isUpcoming(prop.eventStart) &&
+  prop.period.trim().toLowerCase()==="full game" && supportedMarkets.has(prop.market.trim().toLowerCase()));
+ const fresh = board?.savedBoard || board?.scheduled ? [] : upcoming.filter(prop=>!comparisonIssue(prop,now,today));
+ const freshSet = new Set(fresh);
+ const market = rankMarketProps(fresh,sportsbook || [],now).flatMap(prop=>{
+  if (prop.chance !== null) return [prop];
   if (prop.books !== 1) return [];
   const {more} = prop.estimates[0];
-  const chance = prop.side === "MORE" ? more : 1-more;
-  return [{...prop,chance,reviewSource:"One book · "+prop.estimates[0].bookmaker}];
+  return [{...prop,chance:prop.side==="MORE" ? more : 1-more}];
  });
- const model = modeled.map(prop=>({...prop,reviewSource:"Stats model"}));
- const leads = pickResearchCandidates(market,model,useMarket);
- const marketByKey = new Map(market.map(pick=>[pickKey(pick),pick]));
- const modelByKey = new Map(model.map(pick=>[pickKey(pick),pick]));
- return ["MORE","LESS"].map(side => ({
-  side, rows:leads.filter(({pick})=>pick.side===side && pick.chance>.5 && include(pick) && !approved(pick))
-   .sort((a,b)=>b.pick.chance-a.pick.chance).slice(0,10)
-   .map(({pick})=>({
-    pick,reason:reason(pick),
-    market:useMarket ? marketByKey.get(pickKey(pick)) : undefined,
-    model:modelByKey.get(pickKey(pick))
-   }))
+ const model = lines=>modelData && lines.length ?
+  estimateNBAProps(modelData,{lines},now,{tier:"all",side:"all"},{savedLines:true}).sides : [];
+ const ranked = pickResearchCandidates(market.filter(pick=>pick.chance>.5),model(fresh),true)
+  .map(({pick,source})=>({
+  pick,source:source==="Market estimate" ? (pick.books===1 ? "One sportsbook" : pick.books+" sportsbooks") : source,
+  saved:false
  }));
+ const saved = model(upcoming.filter(prop=>!freshSet.has(prop))).map(pick=>({
+  pick,source:"Saved PrizePicks line · stats model",saved:true
+ }));
+ const checked = Date.parse(report?.researchedAt);
+ const reported = checked <= now && pacificDay.format(checked)===today ? report.props.flatMap(prop=>{
+  if (!prop || !isUpcoming(prop.startAt) || typeof prop.player!=="string" || typeof prop.market!=="string" ||
+      !Number.isFinite(prop.line) || !["MORE","LESS"].includes(prop.side) ||
+      !["live","public","external"].includes(prop.verification)) return [];
+  const chance = Number.isFinite(prop.hitProbability) && prop.hitProbability>.5 && prop.hitProbability<1 &&
+   typeof prop.probabilityBasis==="string" && prop.probabilityBasis.trim() ? prop.hitProbability : null;
+  const source = prop.verification==="external" ? "Sportsbook research · confirm exact line" :
+   "Published PrizePicks research · recheck line";
+  return [{pick:{...prop,eventStart:prop.startAt,chance},source,saved:true,report:true}];
+ }) : [];
+ const sorted = rows=>rows.filter(({pick})=>pick.chance>.5).sort((a,b)=>b.pick.chance-a.pick.chance);
+ const seen = new Set();
+ const picks = [];
+ for (const row of [...sorted(ranked),...sorted(saved),...reported]) {
+  const {pick} = row;
+  const player = modelPlayerKey(pick.player);
+  const market = supportedMarkets.get(pick.market.trim().toLowerCase()) || pick.market.trim().toLowerCase();
+  const key = JSON.stringify([player,market]);
+  if (seen.has(key) || availabilityHold(pick) ||
+      offerEvidenceDecision(pick,board,now).reason==="availability_hold") continue;
+  seen.add(key);
+  picks.push(row);
+  if (picks.length===10) break;
+ }
+ return picks;
 }
 
-function renderReviewSides(groups,sideFilter) {
- const section = document.getElementById("todayReview");
- const sides = document.getElementById("todayReviewSides");
- const shown = groups.filter(group=>sideFilter==="all" || group.side.toLowerCase()===sideFilter);
- section.hidden = shown.every(group=>!group.rows.length);
- sides.replaceChildren();
- if (section.hidden) return;
- for (const {side,rows} of shown) {
-  const card = document.createElement("div");
-  card.className = "card";
-  const title = document.createElement("h3");
-  title.textContent = side;
-  card.append(title);
-  if (!rows.length) {
-   const empty = document.createElement("p");
-   empty.className = "sub";
-   empty.textContent = "No reviewable lines in this direction.";
-   card.append(empty);
-  } else {
-   const list = document.createElement("ol");
-   for (const {pick,reason,market,model} of rows) {
-    const item = document.createElement("li");
-    const name = document.createElement("strong");
-    name.textContent = pick.player+" · "+pick.side+" "+pick.line+" "+pick.market;
-    const evidence = document.createElement("small");
-    const estimates = [];
-    if (market) estimates.push(formatPickEstimate(market.chance)+" market ("+market.reviewSource+")");
-    if (model) estimates.push(formatPickEstimate(model.chance)+" stats model ("+model.games+" games)");
-    if (pick.tier) estimates.push(pick.tier);
-    if (Number.isInteger(pick.line)) estimates.push("if no tie");
-    evidence.textContent = estimates.join(" · ");
-    const note = document.createElement("small");
-    note.textContent = passReasonLabel(reason);
-    item.append(name,evidence,note);
-    list.append(item);
-   }
-   card.append(list);
+function dailyBuilderButton(pick,source) {
+ const button = document.createElement("button");
+ button.type = "button";
+ button.className = "secondary add-to-entry";
+ const key = pickKey(pick);
+ const existing = props.find(prop=>prop.offer && prop.pickKey===key);
+ const active = existing && selected.includes(existing.id);
+ if (existing) button.dataset.propId = existing.id;
+ button.textContent = active ? "Remove from Builder" : "Add to Builder";
+ button.setAttribute("aria-pressed",String(Boolean(active)));
+ button.addEventListener("click",()=>{
+  const now = Date.now();
+  const approved = automaticEvidence(pick,latestBoard?.prizePicks,now);
+  const expiresAt = Math.min(Date.parse(pick.observedAt)+maxQuoteAge,Date.parse(pick.eventStart),
+   pick.expiresAt ?? Infinity,approved?.expiresAt ?? 0);
+  const prop = props.find(item=>item.offer && item.pickKey===key);
+  if (prop && selected.includes(prop.id)) {
+   togglePick(prop.id);
+   return;
   }
-  sides.append(card);
- }
-}
-
-function emptyBoardReason(lines,upcoming,now) {
- if (!lines.length) return "The PrizePicks snapshot contained zero NBA offers.";
- if (!upcoming.length) {
-  return lines.some(line => Number.isFinite(Date.parse(line.eventStart))) ?
-   "The saved offers include no verified upcoming NBA games today." :
-   "The saved NBA offers are missing valid game times.";
- }
- const current = upcoming.filter(line => {
-  const age = now-Date.parse(line.observedAt);
-  return age >= 0 && age < maxQuoteAge;
+  if (!(expiresAt>now) || availabilityHold(pick)) {
+   renderTodayPicks();
+   return;
+  }
+  if (selected.length>=MAX_PICKS) {
+   alert("Six selections maximum.");
+   return;
+  }
+  const updated = {id:prop?.id ?? ++nextPropId,player:pick.player,sport:"NBA",market:pick.market,
+   line:pick.line,side:pick.side,type:pick.tier,projection:pick.projection ?? "—",
+   probability:pick.chance,source,offer:{...pick,expiresAt},pickKey:key};
+  if (prop) props[props.indexOf(prop)] = updated;
+  else props.push(updated);
+  button.dataset.propId = updated.id;
+  togglePick(updated.id);
  });
- return current.length ?
-  current.length + " fresh offers were found, but their markets or periods are outside automatic coverage." :
-  "The snapshot has " + upcoming.length + " upcoming offers, but none have a valid observation less than 30 minutes old.";
+ return button;
 }
 
-function noAutomaticPicksReason(freshCount,pricedCount,eligibleCount,review,sportsbookUnavailable) {
- const prefix = freshCount + " fresh offers. ";
- if (eligibleCount) return prefix + "Eligible picks are hidden by the current filters.";
- if (sportsbookUnavailable) return prefix + "The sportsbook feed is unavailable, so automatic picks could not be verified.";
- if (!pricedCount) return prefix + "No fresh exact-line consensus from two sportsbooks under the current filters.";
- const counts = {};
- for (const group of review) {
-  for (const {reason} of group.rows) {
-   if (reason) counts[reason] = (counts[reason] ?? 0) + 1;
-  }
- }
- const top = rankedPassReasons(counts)[0];
- return prefix + pricedCount + " sides had sportsbook consensus. Zero automatic picks under the current filters." +
-  (top ? " Most common reason among review leads: " + passReasonLabel(top[0]) + "." : "");
-}
-
+let dailyResearch = null;
 function renderTodayPicks() {
  clearTimeout(todayPicksExpiry);
  const status = document.getElementById("todayPicksStatus");
  const timing = document.getElementById("todayPicksTiming");
- const cards = document.getElementById("todayPicksCards");
- cards.replaceChildren();
- renderReviewSides([],"all");
- timing.hidden = true;
+ const list = document.getElementById("todayPicksCards");
  const board = latestBoard?.prizePicks;
  const now = Date.now();
- if (!board || board.savedBoard || board.scheduled) {
-  updateSlateStats(board?.scheduled ? 0 : "—",0);
-  status.textContent = board?.scheduled ? "No PrizePicks snapshot is saved yet. LPPE checks again while this page is open." :
-   document.getElementById("prizePicksStatus").textContent || "Waiting for PrizePicks lines.";
+ const rows = dailyPropCandidates(board,latestBoard?.sportsbook,latestModel,dailyResearch,now);
+ list.replaceChildren();
+ timing.hidden = true;
+ if (!rows.length) {
+  status.textContent = "No supported props for upcoming NBA games are available yet.";
   showNextPrizePicksSnapshot(timing,now);
   return;
  }
+ const live = rows.filter(row=>!row.saved).length;
+ status.textContent = live===rows.length ? rows.length+" picks from the current PrizePicks board." :
+  live ? live+" current-board picks and "+(rows.length-live)+" saved research leads." :
+   "Showing "+rows.length+" saved research leads. Confirm exact lines before using them.";
+ const expiries = [];
+ for (const {pick,source,saved,report} of rows) {
+  const item = document.createElement("li");
+  const name = document.createElement("strong");
+  const label = document.createElement("small");
+  name.textContent = pick.player+" · "+pick.side+" "+pick.line+" "+pick.market;
+  label.textContent = source+(pick.tier ? " · "+pick.tier : "")+(pick.chance===null ? "" :
+   " · "+formatPickEstimate(pick.chance)+" estimated"+(Number.isInteger(pick.line) ? " if no tie" : ""));
+  item.append(name,label);
 
- const filters = {tier:document.getElementById("rankTier").value,side:document.getElementById("rankSide").value};
- const today = pacificDay.format(now);
- const fresh = board.lines.filter(prop => !comparisonIssue(prop,now,today));
- if (!fresh.length) {
-  updateSlateStats(0,0);
-  const upcoming = board.lines.filter(prop => Date.parse(prop.eventStart) > now &&
-   pacificDay.format(Date.parse(prop.eventStart)) === today);
-  status.textContent = emptyBoardReason(board.lines,upcoming,now);
-  showNextPrizePicksSnapshot(timing,now);
-  return;
- }
- const modeled = latestModel ? estimateNBAProps(latestModel,{lines:fresh},now,filters).sides : [];
- const marketRanks = latestBoard.sportsbook?.length ? rankMarketProps(fresh,latestBoard.sportsbook,now,filters) : [];
- const priced = marketRanks.filter(prop => prop.chance !== null);
- const markets = new Map(priced.map(prop => [pickKey(prop),prop]));
- const models = new Map(modeled.map(prop => [pickKey(prop),prop]));
- const useMarket = estimateSource.value === "auto";
- const candidates = pickResearchCandidates(priced,modeled,useMarket);
- const alternateLines = alternateLineGroups(priced,modeled);
- const player = modelPlayerKey(document.getElementById("picksPlayer").value);
- const marketFilter = document.getElementById("picksMarket").value;
- const minMinutes = Number(document.getElementById("picksMinutes").value);
- const evidence = document.getElementById("picksEvidence").value;
- const pickGrade = document.getElementById("picksGrade").value;
- const include = pick => {
-  if (availabilityHold(pick) || !modelPlayerKey(pick.player).includes(player) ||
-      (marketFilter && supportedMarkets.get(pick.market.trim().toLowerCase()) !== marketFilter)) return false;
-  const key = pickKey(pick);
-  const model = models.get(key);
-  return (!minMinutes || (model?.minutes ?? 0) >= minMinutes) && matchesPickEvidence(evidence,markets.get(key),model);
- };
- const approved = pick => Boolean(automaticEvidence(pick,board,now));
- const matching = candidates.filter(({pick})=>pick.chance>.5 && include(pick) && approved(pick) &&
-  (!pickGrade || grade(pick.chance)===pickGrade))
-  .sort((a,b)=>b.pick.chance-a.pick.chance);
- const review = reviewPropSides(marketRanks,modeled,useMarket,{
-  include,approved,reason:pick=>offerEvidenceDecision(pick,board,now).reason,now
- });
- renderReviewSides(review,filters.side);
- const limit = document.getElementById("picksLimit").value;
- const picks = limit === "all" ? matching : matching.slice(0,Number(limit));
- updateSlateStats(fresh.length,picks.filter(({pick}) => grade(pick.chance) === "GREEN").length);
- status.textContent = picks.length ?
-  "Showing " + picks.length + " of " + matching.length + " matching sides above 50%. " +
-  "Estimates are before payouts." :
-  noAutomaticPicksReason(fresh.length,priced.length,
-   candidates.filter(({pick})=>pick.chance>.5 && approved(pick)).length,review,
-   latestBoard.needsOdds && !latestBoard.sportsbook?.length);
- if (!picks.length) {
-  showNextPrizePicksSnapshot(timing,now);
- } else {
-  const latestLine = Math.max(...fresh.map(prop => Date.parse(prop.observedAt)));
-  timing.textContent = "Newest line in this scan: " + new Date(latestLine).toLocaleTimeString([],{
-   hour:"numeric",minute:"2-digit",timeZoneName:"short"
-  }) + ". Lines expire after 30 minutes or at tipoff. The open dashboard checks every five minutes.";
-  timing.hidden = false;
- }
-
- const expiries = fresh.map(prop => Math.min(Date.parse(prop.observedAt)+maxQuoteAge,Date.parse(prop.eventStart)));
- expiries.push(...priced.map(prop => prop.expiresAt),...matching.map(({pick})=>automaticEvidence(pick,board,now).expiresAt),
-  ...review.flatMap(group=>group.rows.map(({market})=>market?.expiresAt).filter(time=>time>now)));
- for (const {pick,source:primaryName} of picks) {
-  const market = markets.get(pickKey(pick));
-  const model = models.get(pickKey(pick));
-
-  const card = document.createElement("article");
-  card.className = "card";
-  const title = document.createElement("h3");
-  title.textContent = pick.player + (pick.team ? " · " + pick.team : "");
-  const quote = document.createElement("div");
-  quote.className = "pick-quote";
-  const line = document.createElement("div");
-  const lineValue = document.createElement("strong");
-  lineValue.textContent = pick.side + " " + pick.line;
-  const marketLabel = document.createElement("span");
-  marketLabel.className = "pick-market";
-  marketLabel.textContent = pick.market + (pick.tier ? " · " + pick.tier : "");
-  line.append(lineValue,marketLabel);
-  const estimate = document.createElement("div");
-  estimate.className = "pick-estimate";
-  estimate.dataset.grade = grade(pick.chance);
-  const estimateValue = document.createElement("strong");
-  estimateValue.textContent = formatPickEstimate(pick.chance);
-  const estimateLabel = document.createElement("span");
-  estimateLabel.className = "pick-market";
-  estimateLabel.textContent = primaryName + " · " + estimate.dataset.grade +
-   (Number.isInteger(pick.line) ? " if no tie" : "");
-  estimate.append(estimateValue,estimateLabel);
-  quote.append(line,estimate);
-  const meter = document.createElement("progress");
-  meter.className = "pick-meter";
-  meter.max = 1;
-  meter.value = pick.chance;
-  meter.setAttribute("aria-label",primaryName);
   const details = document.createElement("details");
   const summary = document.createElement("summary");
-  summary.textContent = "Why this pick?";
-  const marketNote = document.createElement("p");
-  marketNote.textContent = market ? "Market: " + formatPickEstimate(market.chance) + " · " + market.books + " books · " + marketEstimateRange(market) :
-   "Market estimate unavailable.";
-  const modelNote = document.createElement("p");
-  modelNote.textContent = model ? "Stats model: " + formatPickEstimate(model.chance) + " · projected " +
-   model.projection.toFixed(1) + " · " + model.minutes.toFixed(1) + " minutes per game over " + model.games + " games." :
-   "Stats model estimate unavailable.";
-  details.append(summary,marketNote,modelNote);
-  const availability = availabilityReport(pick);
-  if (availability || !nbaAvailability) {
+  summary.textContent = "Details";
+  details.append(summary);
+  if (pick.reason || pick.probabilityBasis || Number.isFinite(pick.projection)) {
    const note = document.createElement("p");
-   note.textContent = availability ? "ESPN injury listing: " + availability.status + " · Updated " +
-    new Date(availability.updatedAt).toLocaleString() : "ESPN availability feed unavailable.";
+   note.textContent = [pick.reason,report ? pick.probabilityBasis : null,
+    Number.isFinite(pick.projection) ? "Projected "+pick.projection.toFixed(1)+" over "+pick.games+" recent games" : null]
+    .filter(Boolean).join(" · ");
    details.append(note);
   }
-  if (pick.opponent) {
-   const opponent = document.createElement("p");
-   opponent.textContent = "Opponent: " + pick.opponent;
-   const matchups = model?.researchGames.filter(game => modelTeamKey(game.opponent) === modelTeamKey(pick.opponent));
-   const matchup = matchups?.length ? recentPropResearch(matchups,pick.side,pick.line)[1] : null;
-   if (matchup?.count) opponent.textContent += " · " + matchup.hits + "/" + matchup.count + " cleared this side in available matchups";
-   details.append(opponent);
+  for (const entry of Array.isArray(pick.sources) ? pick.sources.slice(0,3) : []) {
+   if (typeof entry?.label!=="string" || typeof entry.url!=="string" || !entry.url.startsWith("https://")) continue;
+   const link = document.createElement("a");
+   link.href = entry.url;
+   link.textContent = entry.label;
+   link.target = "_blank";
+   link.rel = "noopener noreferrer";
+   details.append(link,document.createElement("br"));
   }
-  if (model) {
-   const recent = document.createElement("p");
-   recent.textContent = "Historical results at " + pick.line + ": cleared this side in " +
-    model.hits + " of " + model.games + " games" + (model.ties ? ", with " + model.ties + " ties." : ".");
-   const games = document.createElement("ul");
-   games.className = "recent-results";
-   games.setAttribute("aria-label","Recent game results");
-   for (const [index,value] of model.values.entries()) {
-    const game = document.createElement("li");
-    const cleared = pick.side === "MORE" ? value > pick.line : value < pick.line;
-    if (cleared) game.className = "cleared";
-    game.textContent = value + " · " + model.recentMinutes[index].toFixed(0) + " min";
-    games.append(game);
-   }
-   details.append(recent,games);
-   const minutesChange = recentMinutesChange(model.researchGames);
-   if (minutesChange) {
-    const note = document.createElement("p");
-    note.textContent = formatMinutesChange(minutesChange);
-    details.append(note);
-   }
-   for (const window of recentPropResearch(model.researchGames,pick.side,pick.line)) {
-    if (!window.count) continue;
-    const note = document.createElement("p");
-    note.textContent = "Last " + window.limit + " · " + window.hits + "/" + window.count +
-     " cleared " + pick.side + " " + pick.line + " · " + window.pushes + " pushes" +
-     (window.averageMinutes === null ? "" : " · " + window.averageMinutes.toFixed(1) + " avg min");
-    details.append(note);
-   }
-  }
-  if (market && model && (market.chance-.5)*(model.chance-.5) < 0) {
-   const disagreement = document.createElement("p");
-   disagreement.textContent = "The market and stats model disagree on this side.";
-   details.append(disagreement);
-  }
-  if (Number.isFinite(pick.openingLine)) {
-   const movement = document.createElement("p");
-   movement.textContent = "PrizePicks line: " + pick.openingLine + " at opening → " + pick.line + " at scan.";
-   details.append(movement);
-  }
-  const watch = document.createElement("button");
-  watch.type = "button";
-  watch.className = "secondary";
-  watch.textContent = "Watch this side";
-  watch.addEventListener("click",() => {
-   addToWatchlist(pick);
-   if (!watchlistWarning) watch.textContent = "Watching";
-  });
-  details.append(watch);
-  card.append(title,quote,meter,details);
-  if (grade(pick.chance) === "GREEN" && !Number.isInteger(pick.line)) {
-   const add = document.createElement("button");
-   add.type = "button";
-   add.className = "secondary add-to-entry";
-   const key = pickKey(pick);
-   const existing = props.find(prop => prop.offer && prop.pickKey === key);
-   const active = existing && selected.includes(existing.id);
-   if (existing) add.dataset.propId = existing.id;
-   add.textContent = active ? "Remove from Builder" : "Add to Builder";
-   add.setAttribute("aria-pressed",String(Boolean(active)));
-   add.addEventListener("click",() => {
-    const expiresAt = Math.min(Date.parse(pick.observedAt) + maxQuoteAge,Date.parse(pick.eventStart),
-     pick.expiresAt ?? Infinity);
-    let prop = props.find(item => item.offer && item.pickKey === key);
-    if (!selected.includes(prop?.id) && (Date.now() >= expiresAt || !automaticEvidence(pick,latestBoard?.prizePicks,Date.now()) || availabilityHold(pick))) {
-     renderTodayPicks();
-     return;
-    }
-    if (!selected.includes(prop?.id)) {
-     if (selected.length >= MAX_PICKS) {
-      alert("Six selections maximum.");
-      return;
-     }
-     const updated = {
-      id:prop?.id ?? ++nextPropId,player:pick.player,sport:"NBA",market:pick.market,
-      line:pick.line,side:pick.side,type:pick.tier,projection:model?.projection ?? "—",
-      probability:pick.chance,source:primaryName,offer:{...pick,
-       expiresAt:Math.min(expiresAt,automaticEvidence(pick,latestBoard?.prizePicks,Date.now())?.expiresAt ?? 0)},pickKey:key
-     };
-     if (prop) props[props.indexOf(prop)] = updated;
-     else props.push(updated);
-     prop = updated;
-    }
-    add.dataset.propId = prop.id;
-    togglePick(prop.id);
+  if (!saved) {
+   const watch = document.createElement("button");
+   watch.type = "button";
+   watch.className = "secondary";
+   watch.textContent = "Watch this side";
+   watch.addEventListener("click",()=>{
+    addToWatchlist(pick);
+    if (!watchlistWarning) watch.textContent = "Watching";
    });
-   card.append(add);
+   details.append(watch);
+   const approved = automaticEvidence(pick,board,now);
+   if (approved && pick.chance>=.6 && !Number.isInteger(pick.line)) {
+    details.append(dailyBuilderButton(pick,source));
+    expiries.push(approved.expiresAt);
+   }
+   expiries.push(Date.parse(pick.observedAt)+maxQuoteAge,pick.expiresAt ?? Infinity);
   }
-  if (model) {
-   const sensitivity = renderLineSensitivity(model.researchGames,pick.side,pick.line);
-   if (sensitivity) card.append(sensitivity);
-  }
-  const alternates = renderAlternateLines(pick,alternateLines);
-  if (alternates) card.append(alternates);
-  cards.append(card);
+  if (details.childElementCount>1) item.append(details);
+  expiries.push(Date.parse(pick.eventStart));
+  list.append(item);
  }
- const nextExpiry = Math.min(...expiries);
- todayPicksExpiry = setTimeout(renderTodayPicks,Math.max(1,nextExpiry-now+1));
+ const expires = Math.min(...expiries.filter(time=>time>now));
+ if (Number.isFinite(expires)) todayPicksExpiry = setTimeout(renderTodayPicks,expires-now+1);
 }
-
-const outsidePicksKey = "lppe-outside-picks-v1";
-const outsideExample = [
- "2026-11-21 | Betting Buddha | Victor Wembanyama | rebounds | 11.5 | MORE",
- "2026-11-21 | Betravon trend | Domantas Sabonis | rebounds | 11.5 | MORE",
- "2026-11-21 | Betting Buddha | Jalen Brunson | points | 27.5 | MORE"
-].join("\n");
-const outsideForm = document.getElementById("outsideForm");
-let savedOutsidePicks = outsideExample;
-try { savedOutsidePicks = localStorage.getItem(outsidePicksKey) ?? outsideExample; } catch {}
 
 function parseOutsidePicks(value) {
  const picks = [];
@@ -3492,22 +3141,12 @@ function useLatestBoard() {
   tier:document.getElementById("rankTier").value,side:document.getElementById("rankSide").value
  });
 }
-for (const [changed,other] of [["picksSide","rankSide"],["rankSide","picksSide"]]) {
- document.getElementById(changed).addEventListener("change",event => {
-  document.getElementById(other).value = event.target.value;
-  useLatestBoard();
- });
-}
-for (const id of ["rankTier","minBooks"]) {
+for (const id of ["rankTier","rankSide","minBooks"]) {
  document.getElementById(id).addEventListener("change",useLatestBoard);
 }
 document.getElementById("liveBoardPlayer").addEventListener("input",() => {
  if (latestBoard) renderMarketBoard(latestBoard.prizePicks,latestBoard.sportsbook,latestBoard.needsOdds,{searchOnly:true});
 });
-document.getElementById("picksPlayer").addEventListener("input",renderTodayPicks);
-for (const id of ["picksMarket","picksMinutes","picksEvidence","picksGrade","picksLimit"]) {
- document.getElementById(id).addEventListener("change",renderTodayPicks);
-}
 findEntries.addEventListener("click",() => latestBoard ? useLatestBoard() : scanAndRankProps());
 entrySize.addEventListener("change",renderSuggestions);
 generateDifferent.addEventListener("click",showSuggestionBatch);
@@ -3523,7 +3162,6 @@ async function scanAndRankProps() {
  rankButton.textContent = "Checking…";
  outsideRefresh.disabled = true;
  outsideRefresh.textContent = "Checking…";
- updateSlateStats("—","—");
  sizeRecheck.disabled = true;
  findEntries.disabled = true;
  generateDifferent.disabled = true;
@@ -3537,11 +3175,7 @@ async function scanAndRankProps() {
  renderNBAResearch();
  renderSportsbookOpportunities();
  renderWatchlist();
- clearTimeout(todayPicksExpiry);
- document.getElementById("todayPicksCards").replaceChildren();
- renderReviewSides([],"all");
- document.getElementById("todayPicksTiming").hidden = true;
- document.getElementById("todayPicksStatus").textContent = "Checking for fresh PrizePicks lines…";
+
  estimateSource.disabled = true;
  const modelRequest = loadNBAModel();
  const availabilityRequest = loadNBAAvailability();
@@ -3762,67 +3396,16 @@ function refreshVisibleBoard() {
  scanAndRankProps();
 }
 async function loadDailyPropResearch() {
- const status = document.getElementById("dailyPropStatus");
- const rows = document.getElementById("dailyPropRows");
  try {
   const response = await fetch("/data/daily-nba-props.json",{cache:"no-store",signal:AbortSignal.timeout(8000)});
-  if (response.status === 404) {
-   status.textContent = "Today’s research has not been posted yet.";
-   return;
-  }
-  if (!response.ok) throw new Error("Research feed unavailable");
+  if (!response.ok) return;
   const report = await response.json();
-  const now = Date.now();
-  const researchedAt = Date.parse(report.researchedAt);
-  if (!Number.isFinite(researchedAt) || researchedAt > now || !Array.isArray(report.props)) throw new Error("Invalid research report");
-  if (pacificDay.format(researchedAt) !== pacificDay.format(now)) {
-   status.textContent = "Today’s research has not been posted yet.";
-   return;
+  if (Array.isArray(report.props)) {
+   dailyResearch = report;
+   renderTodayPicks();
   }
-  const props = report.props.filter(prop => prop && Date.parse(prop.startAt)>now &&
-   pacificDay.format(Date.parse(prop.startAt)) === pacificDay.format(now) &&
-   typeof prop.player === "string" && typeof prop.market === "string" &&
-   Number.isFinite(prop.line) && ["MORE","LESS","PASS"].includes(prop.side) &&
-   ["live","public","external"].includes(prop.verification) && typeof prop.reason === "string"
-  ).slice(0,20);
-  const checked = new Intl.DateTimeFormat("en-US",{
-   timeZone:"America/Los_Angeles",hour:"numeric",minute:"2-digit",timeZoneName:"short"
-  }).format(researchedAt);
-  status.textContent = props.length ?
-   props.length + " upcoming research leads · Checked " + checked + ". Recheck the exact line and player status before using a lead." :
-   "No upcoming research leads available · Checked " + checked + ".";
-  for (const prop of props) {
-   const item = document.createElement("li");
-   const title = document.createElement("strong");
-   title.textContent = prop.player + " · " + prop.side + " " + prop.line + " " + prop.market;
-   const label = {live:"Live board at time of research",public:"Public PrizePicks line",external:"External line — verify in PrizePicks"}[prop.verification];
-   const estimate = Number.isFinite(prop.hitProbability) && prop.hitProbability > 0 &&
-    prop.hitProbability < 1 && typeof prop.probabilityBasis === "string" && prop.probabilityBasis.trim() ?
-    (prop.hitProbability*100).toFixed(1) + "% estimated hit chance (" + prop.probabilityBasis.trim() + ")" :
-    "Hit chance unavailable";
-   const recent = prop.recentResults;
-   const history = Number.isInteger(recent?.hits) && Number.isInteger(recent?.games) &&
-    recent.games > 0 && recent.hits >= 0 && recent.hits <= recent.games ?
-    " · " + recent.hits + "/" + recent.games + " recent hits (" +
-     (recent.hits/recent.games*100).toFixed(0) + "% observed)" : "";
-   item.append(title,document.createTextNode(" · " + estimate + history + " · " + label + " · " + prop.reason));
-   for (const source of Array.isArray(prop.sources) ? prop.sources.slice(0,3) : []) {
-    if (typeof source?.label !== "string" || typeof source.url !== "string" || !source.url.startsWith("https://")) continue;
-    const link = document.createElement("a");
-    link.href = source.url;
-    link.textContent = source.label;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    item.append(document.createTextNode(" · "),link);
-   }
-   rows.append(item);
-  }
-  if (props.length) setTimeout(() => {
-   rows.replaceChildren();
-   loadDailyPropResearch();
-  },Math.max(1,Math.min(...props.map(prop=>Date.parse(prop.startAt)))-Date.now()));
  } catch {
-  status.textContent = "Daily prop research is temporarily unavailable.";
+  // The current board and model results can still populate the list.
  }
 }
 

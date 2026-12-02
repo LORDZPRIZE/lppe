@@ -197,29 +197,52 @@ test("NBA odds request ten selected books and normalize new two-sided quotes", a
   assert.equal(api.mock.callCount(),2);
 });
 
-test("MORE and LESS review has separate space and cannot promote a one-book quote", async () => {
+test("today ranks up to ten distinct upcoming props without automatic approval", async () => {
   const html = await readFile(new URL("../index.html",import.meta.url),"utf8");
   const source = (from,to) => html.slice(html.indexOf(from),html.indexOf(to));
-  const review = vm.runInNewContext(source("function pickResearchCandidates","function matchesPickEvidence")+
-    source("function reviewPropSides","function renderReviewSides")+"\nreviewPropSides",{pickKey:pick=>pick.id});
-  const quotes = [
-    ...Array.from({length:13},(_,index)=>({id:"more"+index,side:"MORE",chance:.7-index/100,books:2,expiresAt:2})),
-    {id:"less",side:"LESS",chance:null,books:1,estimates:[{more:.39,bookmaker:"New book"}],expiresAt:2},
-    {id:"stale",side:"LESS",chance:.8,books:2,expiresAt:1}
-  ];
-  const model = [{id:"model",side:"LESS",chance:.55},{id:"less",side:"LESS",chance:.53}];
-  const filters = {include:()=>true,approved:pick=>pick.id==="more0",reason:()=>"requires_review",now:1};
-  const groups = review(quotes,model,true,filters);
-  assert.equal(groups[0].rows.length,10);
-  assert.equal(groups[0].rows[0].pick.id,"more1");
-  assert.equal(groups[1].rows.length,2);
-  assert.equal(groups[1].rows[0].pick.chance,.61);
-  assert.equal(groups[1].rows[0].pick.reviewSource,"One book · New book");
-  assert.equal(groups[1].rows[0].market.chance,.61);
-  assert.equal(groups[1].rows[0].model.chance,.53);
-  const statsOnly = review(quotes,model,false,filters)[1].rows;
-  assert.equal(statsOnly[0].pick.id,"model");
-  assert.equal(statsOnly[1].market,undefined);
+  const day = Date.parse("2026-12-02T20:00:00Z");
+  const startAt = "2026-12-03T00:00:00Z";
+  const prop = (i,extra={})=>({
+    id:String(i),player:"Player "+i,market:"Points",period:"Full Game",line:15.5,side:"MORE",
+    eventStart:startAt,observedAt:"2026-12-02T19:55:00Z",chance:.59-i/100,books:2,...extra
+  });
+  const build = vm.runInNewContext(
+    source("function pickResearchCandidates","function automaticEvidence")+
+    source("function dailyPropCandidates","function dailyBuilderButton")+"\ndailyPropCandidates",{
+      pacificDay:new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles"}),
+      supportedMarkets:new Map([["points","points"]]),
+      rankMarketProps:lines=>lines,
+      estimateNBAProps:(_, {lines})=>({sides:lines}),
+      availabilityHold:pick=>pick.id==="1",
+      offerEvidenceDecision:pick=>({reason:pick.id==="2"?"availability_hold":"market_below_threshold"}),
+      comparisonIssue:pick=>pick.stale,
+      modelPlayerKey:name=>name.toLowerCase(),pickKey:pick=>pick.id
+    }
+  );
+  const lines = Array.from({length:18},(_,i)=>prop(i));
+  lines.unshift(prop(0,{id:"duplicate",chance:.55,side:"LESS"}),
+    prop(20,{chance:.8,eventStart:"2026-12-02T14:30:00Z"}));
+  const rows = build({lines},[],null,null,day);
+  assert.equal(rows.length,7);
+  assert.equal(rows[0].pick.id,"0");
+  assert.ok(rows.every(row=>row.pick.chance<.6));
+  assert.ok(rows.every(row=>!["duplicate","1","2","20"].includes(row.pick.id)));
+
+  const book = prop(24,{chance:null,side:"LESS",books:1,estimates:[{more:.45}]});
+  const saved = prop(25,{stale:true,chance:.95});
+  const reporter = (i,extra={})=>({player:"Report "+i,market:"Points",line:10.5,side:"LESS",
+    startAt,verification:"external",...extra});
+  const props = [reporter(0,{player:"Player 24"}),reporter(1,{side:"PASS"}),
+    reporter(2,{startAt:"2026-12-02T16:00:00Z"}),...Array.from({length:11},(_,i)=>reporter(i+3))];
+  const report = {researchedAt:"2026-12-02T19:30:00Z",props};
+  const filled = build({lines:[book,saved]},[],{},report,day);
+  assert.equal(filled.length,10);
+  assert.equal(filled[0].pick.chance,.55);
+  assert.equal(filled[0].source,"One sportsbook");
+  assert.equal(filled[1].pick.id,"25");
+  assert.ok(filled.slice(1).every(row=>row.saved));
+  assert.equal(filled[2].pick.player,"Report 3");
+  assert.equal(build(null,[],null,{...report,researchedAt:"2026-12-01T19:30:00Z"},day).length,0);
 });
 
 test("market ranks the median of fresh and complete exact-line sportsbook quotes", async () => {
@@ -381,16 +404,6 @@ test("nearby lines count ties separately and use up to five valid games", async 
   assert.deepEqual(Array.from(more,row => [row.line,row.hits,row.pushes,row.count]),
     [[9,4,1,5],[10,3,1,5],[11,2,1,5]]);
   assert.deepEqual(Array.from(sensitivity(games,"LESS",0.5),row => row.line),[0.5,1.5]);
-});
-
-test("agreement requires both sources to favor the exact side", async () => {
-  const html = await readFile(new URL("../index.html",import.meta.url),"utf8");
-  const source = html.slice(html.indexOf("function matchesPickEvidence"),html.indexOf("function renderTodayPicks"));
-  const matches = vm.runInNewContext(source+"\nmatchesPickEvidence");
-  assert.equal(matches("agreement",{chance:.63},{chance:.57}),true);
-  assert.equal(matches("agreement",{chance:.63},{chance:.50}),false);
-  assert.equal(matches("agreement",undefined,{chance:.63}),false);
-  assert.equal(matches("stats",undefined,{chance:.63}),true);
 });
 
 test("recent minutes compares disjoint windows and requires four games", async () => {

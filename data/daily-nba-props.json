@@ -1,395 +1,289 @@
 {
-  "researchedAt": "2026-12-02T03:49:10.028Z",
+  "researchedAt": "2026-12-02T18:40:00Z",
   "props": [
     {
-      "player": "Donovan Clingan",
-      "market": "rebounds",
-      "side": "LESS",
-      "line": 13.5,
-      "reason": "PropSims projects 12. Extra minutes with Robert Williams III out are the main risk.",
-      "sources": [
-        {
-          "label": "PrizePicks",
-          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-01&from=2026-12-02"
-        },
-        {
-          "label": "PropSims",
-          "url": "https://propsims.com/nba/articles/2026-12-01-nba-injury-fallout/"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "public"
-    },
-    {
-      "player": "Ayo Dosunmu",
-      "market": "points",
-      "side": "MORE",
-      "line": 19.5,
-      "reason": "Edwards is out. The outside 20+ points market cited by FantasyLabs makes this a modest lean.",
-      "sources": [
-        {
-          "label": "PrizePicks",
-          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-01&from=2026-12-02"
-        },
-        {
-          "label": "FantasyLabs",
-          "url": "https://www.fantasylabs.com/articles/nba-player-props-today-nba-picks-today-knicks-vs-bulls-timberwolves-vs-trail-blazers-prediction-december-1/"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "public"
-    },
-    {
-      "player": "Deni Avdija",
+      "player": "VJ Edgecombe",
+      "team": "PHI",
       "market": "points",
       "side": "LESS",
-      "line": 24.5,
-      "reason": "PropSims projects 21. Hold until availability and minutes are clear.",
-      "sources": [
-        {
-          "label": "PrizePicks",
-          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-01&from=2026-12-02"
-        },
-        {
-          "label": "PropSims",
-          "url": "https://propsims.com/nba/articles/2026-12-01-nba-injury-fallout/"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "public"
-    },
-    {
-      "player": "Ja Morant",
-      "market": "assists",
-      "side": "MORE",
-      "line": 5.5,
-      "reason": "Check his role after Portland confirms the lineup. Independent support at exactly 5.5 is limited.",
-      "sources": [
-        {
-          "label": "PrizePicks",
-          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-01&from=2026-12-02"
-        },
-        {
-          "label": "Statsbench",
-          "url": "https://blog.statsbench.com/nba-starting-lineups/"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "public"
-    },
-    {
-      "player": "Rudy Gobert",
-      "market": "rebounds",
-      "side": "PASS",
-      "line": 10.5,
-      "reason": "Insufficient evidence to pick a side at this threshold.",
-      "sources": [
-        {
-          "label": "PrizePicks",
-          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-01&from=2026-12-02"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "public"
-    },
-    {
-      "player": "Ayo Dosunmu",
-      "market": "assists",
-      "side": "PASS",
-      "line": 4.5,
-      "reason": "Insufficient evidence to pick a side at this threshold.",
-      "sources": [
-        {
-          "label": "PrizePicks",
-          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-01&from=2026-12-02"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "public"
-    },
-    {
-      "player": "Jrue Holiday",
-      "market": "assists",
-      "side": "MORE",
-      "line": 4.5,
-      "reason": "Eight clears in 10 and a larger recent minutes role.",
-      "sources": [
-        {
-          "label": "Pro Bettors Academy",
-          "url": "https://www.probettorsacademy.com/picks/nba/player-props"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external",
+      "line": 17.5,
+      "reason": "Averaged 12.8 points across his last five games and cleared this side in 4 of them.",
       "recentResults": {
-        "hits": 8,
-        "games": 10
-      }
-    },
-    {
-      "player": "Donovan Clingan",
-      "market": "assists",
-      "side": "MORE",
-      "line": 1.5,
-      "reason": "Statsbench reports nine clears in 10. PropSims projects two.",
-      "sources": [
-        {
-          "label": "Statsbench",
-          "url": "https://blog.statsbench.com/nba-starting-lineups/"
-        },
-        {
-          "label": "PropSims",
-          "url": "https://propsims.com/nba/articles/2026-12-01-nba-injury-fallout/"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external",
-      "recentResults": {
-        "hits": 9,
-        "games": 10
-      }
-    },
-    {
-      "player": "Jonathan Kuminga",
-      "market": "rebounds",
-      "side": "MORE",
-      "line": 4.5,
-      "reason": "Hashmark projects 5.6 and reports four clears in five.",
-      "sources": [
-        {
-          "label": "Hashmark",
-          "url": "https://hashmarkoprops.com/nba-player-props/timberwolves-vs-trail-blazers-2026-12-01"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external"
-    },
-    {
-      "player": "Terrence Shannon Jr.",
-      "market": "rebounds + assists",
-      "side": "LESS",
-      "line": 7.5,
-      "reason": "Hashmark projects 5.6. Additional minutes could work against the under.",
-      "sources": [
-        {
-          "label": "Hashmark",
-          "url": "https://hashmarkoprops.com/nba-player-props/timberwolves-vs-trail-blazers-2026-12-01"
-        },
-        {
-          "label": "Statsbench",
-          "url": "https://blog.statsbench.com/nba-starting-lineups/"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external"
-    },
-    {
-      "player": "Jaden McDaniels",
-      "market": "rebounds + assists",
-      "side": "MORE",
-      "line": 8.5,
-      "reason": "Statsbench reports eight clears in 10.",
-      "sources": [
-        {
-          "label": "Statsbench",
-          "url": "https://blog.statsbench.com/nba-starting-lineups/"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external",
-      "recentResults": {
-        "hits": 8,
-        "games": 10
-      }
-    },
-    {
-      "player": "Rudy Gobert",
-      "market": "assists",
-      "side": "MORE",
-      "line": 1.5,
-      "reason": "Seven clears in 10 and a two-sided sportsbook quote at the exact threshold.",
-      "sources": [
-        {
-          "label": "GameDay Analytics",
-          "url": "https://www.nba.gamedayanalytics.net/prop-finder?date=2026-12-01"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external",
-      "recentResults": {
-        "hits": 7,
-        "games": 10
+        "hits": 4,
+        "games": 5
       },
-      "hitProbability": 0.5407914020517831,
-      "probabilityBasis": "GameDay exact-line market, vig removed"
-    },
-    {
-      "player": "Sidy Cissoko",
-      "market": "rebounds",
-      "side": "MORE",
-      "line": 3.5,
-      "reason": "Seven clears in 10. PropSims projects four.",
       "sources": [
         {
-          "label": "Betravon",
-          "url": "https://www.betravon.com/nba/news/december-1-2026"
+          "label": "December 2 sportsbook lines and recent results",
+          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
         },
         {
-          "label": "PropSims",
-          "url": "https://propsims.com/nba/articles/2026-12-01-nba-injury-fallout/"
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
         }
       ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external",
-      "recentResults": {
-        "hits": 7,
-        "games": 10
-      }
+      "startAt": "2026-12-03T00:00:00Z",
+      "verification": "external"
     },
     {
-      "player": "Toumani Camara",
-      "market": "rebounds",
-      "side": "MORE",
-      "line": 4.5,
-      "reason": "Seven clears in 10. The PropSims projection of five leaves a narrow margin.",
+      "player": "Saddiq Bey",
+      "team": "NOP",
+      "market": "points",
+      "side": "LESS",
+      "line": 14.5,
+      "reason": "Averaged 9.8 points across his last five games and cleared this side in 4 of them.",
+      "recentResults": {
+        "hits": 4,
+        "games": 5
+      },
       "sources": [
         {
-          "label": "Statsbench",
-          "url": "https://blog.statsbench.com/nba-starting-lineups/"
+          "label": "December 2 sportsbook lines and recent results",
+          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
         },
         {
-          "label": "PropSims",
-          "url": "https://propsims.com/nba/articles/2026-12-01-nba-injury-fallout/"
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
         }
       ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external",
-      "recentResults": {
-        "hits": 7,
-        "games": 10
-      }
+      "startAt": "2026-12-03T01:00:00Z",
+      "verification": "external"
     },
     {
-      "player": "Ja Morant",
-      "market": "points + assists",
+      "player": "Cam Spencer",
+      "team": "MEM",
+      "market": "points",
       "side": "MORE",
-      "line": 25.5,
-      "reason": "Seven clears in 10. Overlaps with his assists market.",
-      "sources": [
-        {
-          "label": "Statsbench",
-          "url": "https://blog.statsbench.com/nba-starting-lineups/"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external",
+      "line": 10.5,
+      "reason": "Averaged 16.6 points across his last five games and cleared this side in 4 of them.",
       "recentResults": {
-        "hits": 7,
-        "games": 10
-      }
-    },
-    {
-      "player": "Terrence Shannon Jr.",
-      "market": "assists",
-      "side": "MORE",
-      "line": 3.5,
-      "reason": "Six clears in 10. DraftKings was near even money.",
+        "hits": 4,
+        "games": 5
+      },
       "sources": [
         {
-          "label": "Betravon",
-          "url": "https://www.betravon.com/nba/news/december-1-2026"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external",
-      "recentResults": {
-        "hits": 6,
-        "games": 10
-      }
-    },
-    {
-      "player": "Jonathan Kuminga",
-      "market": "assists",
-      "side": "MORE",
-      "line": 1.5,
-      "reason": "Six clears in 10. The rebounds market has stronger support.",
-      "sources": [
-        {
-          "label": "Statsbench",
-          "url": "https://blog.statsbench.com/nba-starting-lineups/"
+          "label": "December 2 sportsbook lines and recent results",
+          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
         },
         {
-          "label": "Hashmark",
-          "url": "https://hashmarkoprops.com/nba-player-props/timberwolves-vs-trail-blazers-2026-12-01"
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
         }
       ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external",
-      "recentResults": {
-        "hits": 6,
-        "games": 10
-      }
+      "startAt": "2026-12-03T00:00:00Z",
+      "verification": "external"
     },
     {
-      "player": "Donovan Clingan",
+      "player": "John Collins",
+      "team": "DET",
+      "market": "points",
+      "side": "MORE",
+      "line": 10.5,
+      "reason": "Averaged 16 points across his last five games and cleared this side in 4 of them.",
+      "recentResults": {
+        "hits": 4,
+        "games": 5
+      },
+      "sources": [
+        {
+          "label": "December 2 sportsbook lines and recent results",
+          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
+        },
+        {
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
+        }
+      ],
+      "startAt": "2026-12-03T00:00:00Z",
+      "verification": "external"
+    },
+    {
+      "player": "Cedric Coward",
+      "team": "MEM",
+      "market": "points",
+      "side": "MORE",
+      "line": 15.5,
+      "reason": "Averaged 18.4 points across his last five games and cleared this side in 4 of them.",
+      "recentResults": {
+        "hits": 4,
+        "games": 5
+      },
+      "sources": [
+        {
+          "label": "December 2 sportsbook lines and recent results",
+          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
+        },
+        {
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
+        }
+      ],
+      "startAt": "2026-12-03T00:00:00Z",
+      "verification": "external"
+    },
+    {
+      "player": "Neemias Queta",
+      "team": "BOS",
       "market": "points",
       "side": "MORE",
       "line": 9.5,
-      "reason": "FantasyLabs cited a market for 10+ points. PropSims projects 12.",
+      "reason": "Averaged 12.4 points across his last five games and cleared this side in 4 of them.",
+      "recentResults": {
+        "hits": 4,
+        "games": 5
+      },
       "sources": [
         {
-          "label": "FantasyLabs",
-          "url": "https://www.fantasylabs.com/articles/nba-player-props-today-nba-picks-today-knicks-vs-bulls-timberwolves-vs-trail-blazers-prediction-december-1/"
+          "label": "December 2 sportsbook lines and recent results",
+          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
         },
         {
-          "label": "PropSims",
-          "url": "https://propsims.com/nba/articles/2026-12-01-nba-injury-fallout/"
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
         }
       ],
-      "startAt": "2026-12-02T04:00:00Z",
+      "startAt": "2026-12-03T00:30:00Z",
       "verification": "external"
     },
     {
-      "player": "Jaden McDaniels",
-      "market": "blocks",
+      "player": "Naz Reid",
+      "team": "CHA",
+      "market": "points",
       "side": "MORE",
-      "line": 0.5,
-      "reason": "Eight clears in 10. A single block decides the market.",
-      "sources": [
-        {
-          "label": "Pro Bettors Academy",
-          "url": "https://www.probettorsacademy.com/picks/nba/player-props"
-        }
-      ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external",
+      "line": 15.5,
+      "reason": "Averaged 19.4 points across his last five games and cleared this side in 4 of them.",
       "recentResults": {
-        "hits": 8,
-        "games": 10
-      }
-    },
-    {
-      "player": "Deni Avdija",
-      "market": "three-pointers",
-      "side": "MORE",
-      "line": 1.5,
-      "reason": "Eight clears in 10. Hold until his availability and minutes are confirmed.",
+        "hits": 4,
+        "games": 5
+      },
       "sources": [
         {
-          "label": "Pro Bettors Academy",
-          "url": "https://www.probettorsacademy.com/picks/nba/player-props"
+          "label": "December 2 sportsbook lines and recent results",
+          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
         },
         {
-          "label": "Statsbench",
-          "url": "https://blog.statsbench.com/nba-starting-lineups/"
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
         }
       ],
-      "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external",
+      "startAt": "2026-12-03T00:30:00Z",
+      "verification": "external"
+    },
+    {
+      "player": "Brandon Miller",
+      "team": "CHA",
+      "market": "points",
+      "side": "MORE",
+      "line": 18.5,
+      "reason": "Averaged 20.4 points across his last five games and cleared this side in 4 of them.",
       "recentResults": {
-        "hits": 8,
-        "games": 10
-      }
+        "hits": 4,
+        "games": 5
+      },
+      "sources": [
+        {
+          "label": "December 2 sportsbook lines and recent results",
+          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
+        },
+        {
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
+        }
+      ],
+      "startAt": "2026-12-03T00:30:00Z",
+      "verification": "external"
+    },
+    {
+      "player": "Tyrese Maxey",
+      "team": "PHI",
+      "market": "points",
+      "side": "LESS",
+      "line": 27.5,
+      "reason": "Averaged 22.4 points across his last five games and cleared this side in 3 of them.",
+      "recentResults": {
+        "hits": 3,
+        "games": 5
+      },
+      "sources": [
+        {
+          "label": "December 2 sportsbook lines and recent results",
+          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
+        },
+        {
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
+        }
+      ],
+      "startAt": "2026-12-03T00:00:00Z",
+      "verification": "external"
+    },
+    {
+      "player": "Kyrie Irving",
+      "team": "DAL",
+      "market": "points",
+      "side": "LESS",
+      "line": 21.5,
+      "reason": "Averaged 16.8 points across his last five appearances, compared with the published 21.5 line.",
+      "sources": [
+        {
+          "label": "December 2 sportsbook lines and recent results",
+          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
+        },
+        {
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
+        }
+      ],
+      "startAt": "2026-12-03T01:00:00Z",
+      "verification": "external"
+    },
+    {
+      "player": "Coby White",
+      "team": "CHA",
+      "market": "points",
+      "side": "MORE",
+      "line": 16.5,
+      "reason": "Averaged 22.4 points across his last five games and cleared this side in 3 of them.",
+      "recentResults": {
+        "hits": 3,
+        "games": 5
+      },
+      "sources": [
+        {
+          "label": "December 2 sportsbook lines and recent results",
+          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
+        },
+        {
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
+        }
+      ],
+      "startAt": "2026-12-03T00:30:00Z",
+      "verification": "external"
+    },
+    {
+      "player": "Payton Pritchard",
+      "team": "BOS",
+      "market": "points",
+      "side": "LESS",
+      "line": 13.5,
+      "reason": "Averaged 11 points across his last five games and cleared this side in 3 of them.",
+      "recentResults": {
+        "hits": 3,
+        "games": 5
+      },
+      "sources": [
+        {
+          "label": "December 2 sportsbook lines and recent results",
+          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
+        },
+        {
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
+        }
+      ],
+      "startAt": "2026-12-03T00:30:00Z",
+      "verification": "external"
     }
   ]
 }
