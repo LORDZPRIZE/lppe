@@ -273,8 +273,9 @@ textarea {
   <h2 id="fdImportHeading">Build lineups</h2>
   <div class="controls slate-controls">
    <label>Sport <select id="fdSport"><option value="NBA">NBA</option><option value="NFL">NFL</option><option value="MLB">MLB</option><option value="CFB">College football</option></select></label>
-   <label class="live-slate-label">Contest slate <select id="fdLiveSlate" disabled><option value="">Looking for slates…</option></select></label>
+   <label class="live-slate-label">Contest slate <select id="fdLiveSlate" disabled><option value="">Slates not loaded</option></select></label>
    <button type="button" id="fdAutoLoad" class="primary" disabled>Load slate and build</button>
+   <button type="button" id="fdLoadSavedMain">Use saved NBA Main slate</button>
    <button type="button" id="fdRefreshSlates">Refresh slates</button>
    <details id="fdBuildSettings"><summary>Build settings</summary>
    <div class="controls">
@@ -431,6 +432,11 @@ textarea {
   </details>
  </section>
 </main>
-<script type="module" src="/fanduel-ui.js"></script>
+<script type="module">
+import("/fanduel-ui.js?release=slate-recovery").catch(() => {
+  document.getElementById("fdStatus").textContent =
+    "The optimizer could not start. Reload the page and try again.";
+});
+</script>
 </body>
 </html>

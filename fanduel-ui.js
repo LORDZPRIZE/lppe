@@ -16,6 +16,7 @@ const liveProjections = byId("fdLiveProjections");
 const restoreLiveProjections = byId("fdUseLiveProjections");
 const liveProjectionStatus = byId("fdLiveProjectionStatus");
 const refreshSlates = byId("fdRefreshSlates");
+const loadSavedMain = byId("fdLoadSavedMain");
 const sport = byId("fdSport");
 const salaries = byId("fdSalaries");
 const projections = byId("fdProjections");
@@ -110,7 +111,7 @@ function startAutomaticSession() {
     return;
   }
   writeSession({resumeAt:now+4*3600000});
-  loadPublicPool(true);
+  loadPublicPool(true,null,sport.value==="NBA" ? "prefer" : "");
 }
 let slateLockAt = null;
 let loadedLiveSlate;
@@ -1185,7 +1186,7 @@ restoreLiveProjections.addEventListener("click",() => {
   liveProjectionStatus.textContent = "Live slate projections restored.";
 });
 
-async function loadPublicPool(listOnly = false,savedPool = null) {
+async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "") {
   const previousId = liveSlate.value;
   if (!listOnly && !previousId) return;
   if (listOnly) {
@@ -1197,8 +1198,32 @@ async function loadPublicPool(listOnly = false,savedPool = null) {
   autoRequest = request;
   autoLoad.disabled = true;
   byId("fdStatus").textContent = listOnly ? "Looking for upcoming FanDuel slates…" : "Loading the selected FanDuel slate…";
-  const timeout = setTimeout(()=>request.abort(),25000);
+  const timeout = setTimeout(()=>request.abort(),listOnly ? 18000 : 25000);
   try {
+    if (savedMain) {
+      byId("fdStatus").textContent = "Checking for a saved NBA Main slate…";
+      const date = new Date().toLocaleDateString("en-CA",{timeZone:"America/New_York"});
+      let snapshot;
+      try {
+        const response = await fetch("/api/nba/saved-main?date="+date,{
+          signal:AbortSignal.any([request.signal,AbortSignal.timeout(4500)])
+        });
+        if (response.ok) snapshot = await response.json();
+      } catch {}
+      if (autoRequest !== request) return;
+      if (snapshot?.providerSlateId && snapshot.date === date && snapshot.lockAt > Date.now() &&
+          Array.isArray(snapshot.players) && snapshot.players.length >= profiles.NBA.roster.length &&
+          snapshot.listedPlayerCount === snapshot.players.length) {
+        const id = String(snapshot.providerSlateId);
+        listedSlates = [{id,label:snapshot.label,lockAt:snapshot.lockAt,games:snapshot.gameCount}];
+        liveSlate.replaceChildren(new Option(snapshot.label+" · "+date+" (saved)",id));
+        liveSlate.disabled = false;
+        writeSession({id,data:snapshot,slates:listedSlates});
+        return loadPublicPool(false,snapshot);
+      }
+      if (savedMain === "only") throw new Error("A saved NBA Main slate is unavailable. Refresh slates or import your FanDuel player-list CSV.");
+      byId("fdStatus").textContent = "Looking for upcoming FanDuel slates…";
+    }
     const query = new URLSearchParams({sport:sport.value});
     if (listOnly) query.set("list","1");
     else query.set("slate",previousId);
@@ -1208,7 +1233,9 @@ async function loadPublicPool(listOnly = false,savedPool = null) {
       data = await response.json();
       if (!response.ok) throw new Error(data.error || "No public FanDuel player pool is available.");
     }
-    if (autoRequest !== request || request.signal.aborted) return;
+    if (autoRequest !== request) return;
+    if (request.signal.aborted) throw new Error("Slate request timed out.");
+    clearTimeout(timeout);
     if (listOnly) {
       if (!data.slates?.length) throw new Error("No upcoming Classic slates are available. You can import a FanDuel contest CSV.");
       listedSlates = data.slates;
@@ -1293,7 +1320,8 @@ async function loadPublicPool(listOnly = false,savedPool = null) {
       " games · "+data.provider+updated+". First listed game: "+new Date(data.lockAt).toLocaleString()+"."+countSummary+estimateSummary+
       (injuries ? " ESPN injury updates excluded "+injuries.excluded+" additional players." : "")+
       (removedLocks.length ? " Unlocked after refresh: "+removedLocks.join(", ")+".": "");
-    byId("fdStatus").textContent += " Using this snapshot until lock. Load slate and build refreshes salary and projection data.";
+    byId("fdStatus").textContent += (savedPool ? " Using a saved snapshot." : "")+
+      " Load slate and build refreshes salary and projection data.";
     byId("fdPool").hidden = false;
     if (sport.value==="NBA" && objective.value!=="ceiling") {
       const current = loadedLiveSlate;
@@ -1322,6 +1350,7 @@ function applySport() {
     clearBulkTemplate();
   }
   const profile = profiles[sport.value];
+  loadSavedMain.hidden = sport.value !== "NBA";
   byId("fdNflCsvSource").hidden = sport.value !== "NFL";
   byId("fdCfbCsvSource").hidden = sport.value !== "CFB";
   byId("fdRules").textContent = dollars.format(profile.salaryCap)+" cap · "+profile.roster.map(([slot])=>slot).join(", ");
@@ -1336,6 +1365,7 @@ function applySport() {
 }
 autoLoad.addEventListener("click",() => loadPublicPool());
 refreshSlates.addEventListener("click",() => loadPublicPool(true));
+loadSavedMain.addEventListener("click",() => loadPublicPool(true,null,"only"));
 liveSlate.addEventListener("change",() => {
   autoRequest?.abort();
   autoRequest = undefined;
@@ -1367,8 +1397,10 @@ sport.addEventListener("change",() => {
   byId("fdTarget").value=tournamentTargets[sport.value] ?? "first";
   if (sport.value==="CFB") objective.value="projection";
   applyMode();
-  liveSlate.value = "";
+  liveSlate.replaceChildren(new Option("Slates not loaded",""));
+  liveSlate.disabled = autoLoad.disabled = true;
   listedSlates = [];
+  byId("fdStatus").textContent = "Select Refresh slates to load the contest list.";
   startAutomaticSession();
 });
 function applyMode() {
@@ -1411,6 +1443,7 @@ mode.addEventListener("change",() => {
 applySport();
 applyMode();
 showSavedSlate();
+if (!automatic.checked) byId("fdStatus").textContent = "Automatic loading is off. Select Refresh slates or use the saved NBA Main slate.";
 startAutomaticSession();
 
 function resetPlayerPage() {
