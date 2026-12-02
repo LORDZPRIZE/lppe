@@ -507,3 +507,57 @@ test("manual analysis separates whole-number ties from wins across sports", asyn
   assert.equal(probabilities(-1,-1,2,true).push,whole.push);
   assert.equal(probabilities(5,5,2,false).push,0);
 });
+
+test("sportsbook opportunities require fresh matching markets and independent prices", async () => {
+ const html = await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const engine = html.slice(html.indexOf("const supportedMarkets"),html.indexOf("let marketToolExpiry"));
+ const analyze = vm.runInNewContext(engine+"\nsportsbookOpportunities",{modelPlayerKey:name=>name.toLowerCase()});
+ const now = Date.parse("2026-12-02T20:00:00Z");
+ const pair = (bookmaker,line,more,less,options={}) => [["MORE",more],["LESS",less]].map(([side,americanOdds])=>({
+  player:"Example Player",market:"Points",line,bookmaker,side,americanOdds,eventId:"game",
+  eventStart:"2026-12-03T02:00:00Z",updatedAt:"2026-12-02T19:55:00Z",...options
+ }));
+ const lines = [
+  ...pair("A",20.5,120,-140),...pair("B",20.5,-140,120),...pair("C",20.5,-110,-110),
+  ...pair("B",22.5,130,-150),...pair("Stale",20.5,300,-350,{updatedAt:"2026-12-02T19:00:00Z"}),
+  ...pair("Other game",20.5,300,-350,{player:"Different Player",eventId:"different"})
+ ];
+ const sameBooks = [
+  ...pair("Shared brand",20.5,120,-140,{bookmakerKey:"book-a"}),
+  ...pair("Shared brand",20.5,-140,120,{bookmakerKey:"book-b"})
+ ];
+ assert.equal(analyze(sameBooks,now).arb.length,1);
+ assert.equal(analyze(sameBooks.map(quote=>({...quote,bookmakerKey:"book-a"})),now).arb.length,0);
+ const results = analyze(lines,now);
+ assert.equal(results.arb.length,1);
+ assert.ok(Math.abs(results.arb[0].returnOutside-.1)<1e-10);
+ assert.equal(results.middle.length,1);
+ assert.equal(results.middle[0].less.line,22.5);
+ assert.equal(results.ev.length,2);
+ assert.ok(results.ev.every(row=>row.books===2 && row.edge>0));
+ assert.equal(analyze(pair("A",20.5,120,120),now).arb.length,0);
+ assert.equal(analyze([...lines,...pair("Conflicting game",20.5,300,-350,{eventId:"different"})],now).arb.length,0);
+});
+
+test("research windows disclose missing history and pushes", async () => {
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const start=html.indexOf("function recentPropResearch(");
+ const end=html.indexOf("function recentMinutesChange(",start);
+ const research=vm.runInNewContext(html.slice(start,end)+"\nrecentPropResearch");
+ const rows=research([{value:20},{value:21},{value:19},{value:null}],"MORE",20);
+ assert.equal(rows.length,4);
+ for(const row of rows){assert.equal(row.count,3);assert.equal(row.hits,1);assert.equal(row.pushes,1);}
+ assert.ok(research([],"LESS",20).every(row=>row.count===0 && row.hits===0));
+});
+test("NBA research view has no added provider requests", async () => {
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const source=html.slice(html.indexOf("function buildNBAResearch("),html.indexOf("let marketToolExpiry;"));
+ assert.ok(source.includes("function renderNBAResearch("));
+ assert.doesNotMatch(source,/\b(fetch|XMLHttpRequest|WebSocket|setInterval|setTimeout)\s*\(/);
+ let requests=0;
+ const build=vm.runInNewContext(source+"\nbuildNBAResearch",{
+  rankMarketProps:()=>[],fetch:()=>{requests++;throw Error("unexpected request");}
+ });
+ assert.equal(build(null,null,0).length,0);
+ assert.equal(requests,0);
+});
