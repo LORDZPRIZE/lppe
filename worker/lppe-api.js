@@ -1,10 +1,16 @@
-import {captureOffers,updateScorecard} from "./prop-evidence.js";
+import {captureOffers,updateScorecard,market as nbaPropMarket,team as nbaTeamCode} from "./prop-evidence.js";
 import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
 // LPPE Cloudflare Worker — deploy this separately to lppe-api after configuring secrets.
 // THE_ODDS_API_KEY: Cloudflare Worker secret (never store a key in GitHub).
 // The Odds API: https://the-odds-api.com/sports/nba-odds.html
 const ORIGIN = "https://lppe.pages.dev";
-const MARKETS = "player_points,player_rebounds,player_assists,player_threes";
+// The provider bills up to ten selected bookmakers as one region.
+const NBA_BOOKMAKERS = [
+  "draftkings","fanduel","betmgm","betrivers","betonlineag","bovada",
+  "hardrockbet","espnbet","ballybet","betparx"
+];
+const EVENTS_PER_ODDS_REFRESH = 4;
+const MARKETS_PER_EVENT = 4;
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "Content-Type":"application/json; charset=utf-8",
     "Access-Control-Allow-Origin":ORIGIN,
@@ -13,39 +19,78 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 const cacheHeaders = {"Accept":"application/json"};
 const marketNames = {
   player_points:"Points", player_rebounds:"Rebounds",
-  player_assists:"Assists", player_threes:"Three-pointers"
+  player_assists:"Assists", player_threes:"Three-pointers",
+  player_points_rebounds_assists:"Points + Rebounds + Assists",
+  player_points_rebounds:"Points + Rebounds", player_points_assists:"Points + Assists",
+  player_rebounds_assists:"Rebounds + Assists"
 };
+const oddsMarketKeys = Object.keys(marketNames);
+const oddsMarketByName = new Map(oddsMarketKeys.map(key=>[marketNames[key].toLowerCase(),key]));
+const oddsMarketForOffer = line => oddsMarketByName.get(nbaPropMarket(line.market));
+
+function boardOffersForOdds(board,now) {
+  return (board?.lines ?? []).filter(line => {
+    const age = now-Date.parse(line.observedAt);
+    return Date.parse(line.eventStart)>now && age>=0 && age<30*60000 &&
+      line.line%1===.5 && line.period.toLowerCase()==="full game" && oddsMarketForOffer(line);
+  });
+}
+
+export function nbaOddsPlan(events,offers,now) {
+  return events.filter(event => typeof event?.id === "string" && Date.parse(event.commence_time)>now)
+    .map(event => {
+      const teams = [event.home_team,event.away_team].map(nbaTeamCode);
+      const byMarket = new Map();
+      for (const offer of offers) {
+        const team = nbaTeamCode(offer.team), opponent = nbaTeamCode(offer.opponent);
+        if (!team || !opponent || team===opponent || !teams.includes(team) || !teams.includes(opponent) ||
+            Math.abs(Date.parse(offer.eventStart)-Date.parse(event.commence_time))>15*60000) continue;
+        const key = oddsMarketForOffer(offer);
+        const weight = offer.sides.some(side=>side.tier==="standard") ? 2 : 1;
+        byMarket.set(key,(byMarket.get(key) ?? 0)+weight);
+      }
+      const markets = [...oddsMarketKeys].sort((a,b)=>(byMarket.get(b) ?? 0)-(byMarket.get(a) ?? 0))
+        .slice(0,MARKETS_PER_EVENT);
+      return {event,matched:byMarket.size>0,markets};
+    }).sort((a,b)=>Number(b.matched)-Number(a.matched) ||
+      Date.parse(a.event.commence_time)-Date.parse(b.event.commence_time)).slice(0,EVENTS_PER_ODDS_REFRESH);
+}
+
 async function getJson(url) {
-  const response = await fetch(url, {headers:cacheHeaders});
+  const response = await fetch(url, {headers:cacheHeaders,signal:AbortSignal.timeout(8000)});
   if (!response.ok) throw new Error("Provider HTTP " + response.status);
   return response.json();
 }
-async function sportsbookLines(env) {
+
+async function sportsbookLines(env,offers,now) {
   if (!env.THE_ODDS_API_KEY) return {connected:false,source:"the_odds_api",lines:[],
     message:"THE_ODDS_API_KEY has not been configured."};
   const key = encodeURIComponent(env.THE_ODDS_API_KEY);
   const base = "https://api.the-odds-api.com/v4/sports/basketball_nba";
   const events = await getJson(base + "/events?apiKey=" + key);
   if (!Array.isArray(events)) throw new Error("Invalid events payload");
-  // Limit event requests to protect API quota; each event prop request costs credits.
   const lines = [];
-  const now = Date.now();
-  const upcoming = events.filter(event => typeof event?.id === "string" && Date.parse(event.commence_time) > now)
-    .sort((a,b)=>Date.parse(a.commence_time)-Date.parse(b.commence_time));
-  for (const event of upcoming.slice(0, 4)) {
-    const u = base + "/events/" + encodeURIComponent(event.id) +
-      "/odds?regions=us&markets=" + MARKETS + "&oddsFormat=american&apiKey=" + key;
-    const odds = await getJson(u);
-    for (const book of odds.bookmakers || []) {
+  const plan = nbaOddsPlan(events,offers,now);
+  const results = await Promise.allSettled(plan.map(({event,markets})=>{
+    const u = base + "/events/" + encodeURIComponent(event.id) + "/odds?bookmakers=" + NBA_BOOKMAKERS.join(",") +
+      "&markets=" + markets.join(",") + "&oddsFormat=american&apiKey=" + key;
+    return getJson(u);
+  }));
+  if (results.length && results.every(result=>result.status==="rejected")) throw results[0].reason;
+  for (const [index,result] of results.entries()) {
+    if (result.status==="rejected") continue;
+    const {event,markets} = plan[index];
+    for (const book of result.value.bookmakers || []) {
+      if (!NBA_BOOKMAKERS.includes(book.key)) continue;
       for (const market of book.markets || []) {
-        if (!marketNames[market.key]) continue;
+        if (!markets.includes(market.key)) continue;
         for (const outcome of market.outcomes || []) {
           if (!["Over","Under"].includes(outcome.name) ||
               typeof outcome.description !== "string" ||
               !Number.isFinite(outcome.point) || !Number.isFinite(outcome.price)) continue;
           lines.push({player:outcome.description,market:marketNames[market.key],
             line:outcome.point,side:outcome.name === "Over" ? "MORE" : "LESS",
-            americanOdds:outcome.price,bookmaker:book.title || book.key,
+            americanOdds:outcome.price,bookmaker:book.title || book.key,bookmakerKey:book.key,
             source:"sportsbook",eventId:event.id,homeTeam:event.home_team,awayTeam:event.away_team,
             eventStart:event.commence_time || null,
             updatedAt:market.last_update || book.last_update || null});
@@ -57,12 +102,13 @@ async function sportsbookLines(env) {
     message:"Sportsbook odds only. No independent projections or model probabilities."};
 }
 
-const oddsArchiveKey = "prop-evidence/odds";
-async function reusableSportsbookLines(env) {
+const oddsArchiveKey = "prop-evidence/odds-v2";
+async function reusableSportsbookLines(env,board) {
   const now = Date.now();
   const cached = await env.PRIZEPICKS_BOARD?.get(oddsArchiveKey,"json");
   if (cached?.observedAt <= now && now-cached.observedAt < 15*60000) return cached;
-  const result = await sportsbookLines(env);
+  const current = board ?? await env.PRIZEPICKS_BOARD?.get("board","json");
+  const result = await sportsbookLines(env,boardOffersForOdds(current,now),now);
   if (result.connected && env.PRIZEPICKS_BOARD) {
     result.observedAt=now;
     try {await env.PRIZEPICKS_BOARD.put(oddsArchiveKey,JSON.stringify(result),{expirationTtl:3600});} catch {}
@@ -93,9 +139,7 @@ async function loadPropContext(env,board) {
   if (!upcoming.length) return {};
   const origin=env.LPPE_EVIDENCE_ORIGIN ?? ORIGIN;
   const requests=["part=0","part=1","availability=1","starters=1"].map(path=>nbaEvidence(path,origin));
-  const needsQuotes=upcoming.some(row=>row.line%1===.5 && /^(points|assists|rebounds|three-pointers|3-pointers made|3-pt made)$/i.test(row.market) &&
-    row.period.toLowerCase()==="full game");
-  requests.push(needsQuotes ? reusableSportsbookLines(env) : Promise.resolve({lines:[]}));
+  requests.push(boardOffersForOdds(board,now).length ? reusableSportsbookLines(env,board) : Promise.resolve({lines:[]}));
   const [first,second,availability,starters,sportsbook]=(await Promise.allSettled(requests)).map(result=>result.value);
   const parts=[first,second].filter(data=>Array.isArray(data?.schedule) && Array.isArray(data?.players));
   const schedule=[...new Map(parts.flatMap(data=>data.schedule).filter(row=>row.id)
@@ -500,7 +544,9 @@ export default {
     if (path === "/api/lines") {
       // Cache successful results for 15 minutes to reduce paid provider requests.
       const cache = caches.default;
-      const cacheKey = new Request(new URL("/api/lines", request.url).toString(), {method:"GET"});
+      const cacheUrl = new URL("/api/lines",request.url);
+      cacheUrl.searchParams.set("schema","2");
+      const cacheKey = new Request(cacheUrl, {method:"GET"});
       const cached = await cache.match(cacheKey);
       if (cached) return cached;
       try {

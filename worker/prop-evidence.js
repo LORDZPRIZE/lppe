@@ -17,13 +17,13 @@ const names = {hawks:"ATL",celtics:"BOS",nets:"BKN",hornets:"CHA",bulls:"CHI",ca
   nuggets:"DEN",pistons:"DET",warriors:"GSW",rockets:"HOU",pacers:"IND",clippers:"LAC",lakers:"LAL",grizzlies:"MEM",
   heat:"MIA",bucks:"MIL",timberwolves:"MIN",pelicans:"NOP",knicks:"NYK",thunder:"OKC",magic:"ORL","76ers":"PHI",
   suns:"PHX",blazers:"POR",kings:"SAC",spurs:"SAS",raptors:"TOR",jazz:"UTA",wizards:"WAS"};
-const team = value => {
+export const team = value => {
   const code = String(value ?? "").trim().replace(/^(?:@|vs\.?)[ ]*/i,"").toUpperCase();
   return ({NY:"NYK",NO:"NOP",SA:"SAS",GS:"GSW",UTAH:"UTA",WSH:"WAS",BRK:"BKN",PHO:"PHX"})[code] ??
     names[code.toLowerCase().split(" ").at(-1)] ?? code;
 };
 const name = value => String(value ?? "").normalize("NFD").replace(/\p{Mark}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
-function market(value) {
+export function market(value) {
   const key=String(value ?? "").trim().toLowerCase();
   return Object.hasOwn(aliases,key) ? aliases[key] : key;
 }
@@ -63,7 +63,7 @@ function consensus(quotes,offer,game,now) {
   if (new Set(matching.map(row=>row.eventId)).size !== 1) return {reason:"ambiguous_sportsbook_event"};
   const books = new Map();
   for (const quote of matching) {
-    const key = quote.bookmaker?.trim().toLowerCase();
+    const key = (quote.bookmakerKey || quote.bookmaker)?.trim().toLowerCase();
     if (!key || !["MORE","LESS"].includes(quote.side) || !Number.isFinite(quote.americanOdds) ||
         Math.abs(quote.americanOdds)<100) continue;
     const time = Date.parse(quote.updatedAt);

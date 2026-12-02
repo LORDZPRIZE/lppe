@@ -114,6 +114,11 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
  min-width:0;background:linear-gradient(150deg,#232039,var(--panel) 75%);
  box-shadow:inset 0 2px 0 #5a4c81
 }
+.review-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px;margin-top:14px}
+.review-grid h3{margin:0 0 8px}
+.review-grid ol{margin:0;padding-left:1.3em}
+.review-grid li + li{margin-top:10px}
+.review-grid li small{display:block;color:var(--muted)}
 .pick-grid h3{font-size:18px;margin:0 0 8px;overflow-wrap:anywhere;letter-spacing:-.02em}
 .pick-grid p{margin:8px 0}
 .pick-grid details{margin-top:12px}
@@ -203,7 +208,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
  .formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
  button,input,select,summary{min-height:44px}
  input,select{font-size:16px;max-width:100%}
- .pick-grid{grid-template-columns:minmax(0,1fr)}
+ .pick-grid,.review-grid{grid-template-columns:minmax(0,1fr)}
  #todayPropsTable{background:none;border:0;overflow:visible}
  #todayPropsTable table,#todayPropsRows{display:block;min-width:0}
  #todayPropsTable thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -351,6 +356,11 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    </div>
   </div>
   <div id="todayPicksCards" class="pick-grid"></div>
+  <section id="todayReview" aria-labelledby="todayReviewHeading" hidden>
+   <h3 id="todayReviewHeading">MORE and LESS to review</h3>
+   <p class="sub">Research only. Each line shows the estimate and why it missed automatic approval.</p>
+   <div id="todayReviewSides" class="review-grid"></div>
+  </section>
   <p class="sub"><a href="#nbaPropRankings" style="color:var(--blue)">Filters and full prop board</a> · <a href="https://prizepicksapi.com/?ref=attribution" style="color:var(--blue)">Data by PrizePicks API</a></p>
  </section>
 </div>
@@ -362,7 +372,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <details class="disclosure">
    <summary>Filters and estimate settings</summary>
    <div class="toolbar quick-filters">
-  <label>Estimate source <select id="estimateSource"><option value="auto">Market first, stats where needed</option><option value="stats" selected>Stats only (no sportsbook credits)</option></select></label>
+  <label>Estimate source <select id="estimateSource"><option value="auto" selected>Market first, stats where needed</option><option value="stats">Stats only</option></select></label>
   <label>Tier <select id="rankTier"><option value="all">All tiers</option><option value="standard">Standard only</option><option value="no-goblins">Exclude Goblins</option><option value="demon">Demon only</option><option value="goblin">Goblin only</option></select></label>
   <label>Side <select id="rankSide"><option value="all">MORE and LESS</option><option value="more">MORE only</option><option value="less">LESS only</option></select></label>
   <label>Books required for entry suggestions <select id="minBooks"><option value="2">2 or more</option><option value="3">3 or more</option><option value="4">4 or more</option></select></label>
@@ -934,7 +944,9 @@ async function loadSportsbookLines(){
   if(!Array.isArray(data.lines))throw new Error(data.message||"Invalid sportsbook response");
   sportsbookLines=data.lines.filter(p=>p&&typeof p.player==="string"&&typeof p.market==="string"&&typeof p.bookmaker==="string"&&Number.isFinite(p.line)&&Number.isFinite(p.americanOdds)&&(p.side==="MORE"||p.side==="LESS"));
   renderSportsbookLines();
-  status.textContent=data.connected===false?(data.message||"Sportsbook feed not configured."):"Loaded "+sportsbookLines.length+" sportsbook outcomes. Not PrizePicks lines. No modeled edge or win probability.";
+  const books = new Set(sportsbookLines.map(quote=>quote.bookmaker));
+  status.textContent=data.connected===false?(data.message||"Sportsbook feed unavailable."):
+   "Loaded "+sportsbookLines.length+" sportsbook outcomes from "+books.size+" books.";
   return data.connected===true ? sportsbookLines : undefined;
  }catch(e){status.textContent="Sportsbook feed unavailable: "+e.message+". The manual analyzer still works."}
  finally{clearTimeout(timer);btn.disabled=false}
@@ -1069,7 +1081,7 @@ function compareExactMarketQuotes(quotes,eventStart) {
  const gameId = gameIds.size === 1 ? matching[0].eventId : null;
  const books = new Map();
  for (const quote of gameId ? matching : []) {
-  const bookKey = quote.bookmaker.trim().toLowerCase();
+  const bookKey = (quote.bookmakerKey || quote.bookmaker).trim().toLowerCase();
   const updated = Date.parse(quote.updatedAt);
   const previous = books.get(bookKey);
   if (previous && updated < previous.updated) continue;
@@ -2566,12 +2578,69 @@ function rankedPassReasons(counts) {
  return Object.entries(counts ?? {}).sort(([left,a],[right,b])=>b-a || left.localeCompare(right));
 }
 
+function reviewPropSides(marketRanks,modeled,useMarket,{include,approved,reason,now}) {
+ const market = marketRanks.flatMap(prop => {
+  if (!(prop.expiresAt>now)) return [];
+  if (prop.chance !== null) return [{...prop,reviewSource:prop.books+" books"}];
+  if (prop.books !== 1) return [];
+  const {more} = prop.estimates[0];
+  const chance = prop.side === "MORE" ? more : 1-more;
+  return [{...prop,chance,reviewSource:"One book · "+prop.estimates[0].bookmaker}];
+ });
+ const model = modeled.map(prop=>({...prop,reviewSource:"Stats model"}));
+ const leads = pickResearchCandidates(market,model,useMarket);
+ return ["MORE","LESS"].map(side => ({
+  side, rows:leads.filter(({pick})=>pick.side===side && pick.chance>.5 && include(pick) && !approved(pick))
+   .sort((a,b)=>b.pick.chance-a.pick.chance).slice(0,6)
+   .map(({pick})=>({pick,reason:reason(pick)}))
+ }));
+}
+
+function renderReviewSides(groups,sideFilter) {
+ const section = document.getElementById("todayReview");
+ const sides = document.getElementById("todayReviewSides");
+ const shown = groups.filter(group=>sideFilter==="all" || group.side.toLowerCase()===sideFilter);
+ section.hidden = shown.every(group=>!group.rows.length);
+ sides.replaceChildren();
+ if (section.hidden) return;
+ for (const {side,rows} of shown) {
+  const card = document.createElement("div");
+  card.className = "card";
+  const title = document.createElement("h3");
+  title.textContent = side;
+  card.append(title);
+  if (!rows.length) {
+   const empty = document.createElement("p");
+   empty.className = "sub";
+   empty.textContent = "No reviewable lines in this direction.";
+   card.append(empty);
+  } else {
+   const list = document.createElement("ol");
+   for (const {pick,reason} of rows) {
+    const item = document.createElement("li");
+    const name = document.createElement("strong");
+    name.textContent = pick.player+" · "+pick.side+" "+pick.line+" "+pick.market;
+    const evidence = document.createElement("small");
+    evidence.textContent = formatPickEstimate(pick.chance)+" · "+pick.reviewSource+
+     (pick.tier ? " · "+pick.tier : "")+(Number.isInteger(pick.line) ? " · if no tie" : "");
+    const note = document.createElement("small");
+    note.textContent = passReasonLabel(reason);
+    item.append(name,evidence,note);
+    list.append(item);
+   }
+   card.append(list);
+  }
+  sides.append(card);
+ }
+}
+
 function renderTodayPicks() {
  clearTimeout(todayPicksExpiry);
  const status = document.getElementById("todayPicksStatus");
  const timing = document.getElementById("todayPicksTiming");
  const cards = document.getElementById("todayPicksCards");
  cards.replaceChildren();
+ renderReviewSides([],"all");
  timing.hidden = true;
  const board = latestBoard?.prizePicks;
  const now = Date.now();
@@ -2598,8 +2667,8 @@ function renderTodayPicks() {
   return;
  }
  const modeled = latestModel ? estimateNBAProps(latestModel,{lines:fresh},now,filters).sides : [];
- const priced = latestBoard.sportsbook?.length ?
-  rankMarketProps(fresh,latestBoard.sportsbook,now,filters).filter(prop => prop.chance !== null) : [];
+ const marketRanks = latestBoard.sportsbook?.length ? rankMarketProps(fresh,latestBoard.sportsbook,now,filters) : [];
+ const priced = marketRanks.filter(prop => prop.chance !== null);
  const markets = new Map(priced.map(prop => [pickKey(prop),prop]));
  const models = new Map(modeled.map(prop => [pickKey(prop),prop]));
  const useMarket = estimateSource.value === "auto";
@@ -2610,14 +2679,20 @@ function renderTodayPicks() {
  const minMinutes = Number(document.getElementById("picksMinutes").value);
  const evidence = document.getElementById("picksEvidence").value;
  const pickGrade = document.getElementById("picksGrade").value;
- const matching = candidates.filter(({pick}) => {
-  if (pickGrade && grade(pick.chance) !== pickGrade) return false;
-  if (pick.chance <= .5 || !automaticEvidence(pick,board,now) || availabilityHold(pick) || !modelPlayerKey(pick.player).includes(player) ||
+ const include = pick => {
+  if (availabilityHold(pick) || !modelPlayerKey(pick.player).includes(player) ||
       (marketFilter && supportedMarkets.get(pick.market.trim().toLowerCase()) !== marketFilter)) return false;
   const key = pickKey(pick);
   const model = models.get(key);
   return (!minMinutes || (model?.minutes ?? 0) >= minMinutes) && matchesPickEvidence(evidence,markets.get(key),model);
+ };
+ const approved = pick => Boolean(automaticEvidence(pick,board,now));
+ const matching = candidates.filter(({pick})=>pick.chance>.5 && include(pick) && approved(pick) &&
+  (!pickGrade || grade(pick.chance)===pickGrade));
+ const review = reviewPropSides(marketRanks,modeled,useMarket,{
+  include,approved,reason:pick=>offerEvidenceDecision(pick,board,now).reason,now
  });
+ renderReviewSides(review,filters.side);
  const limit = document.getElementById("picksLimit").value;
  const picks = limit === "all" ? matching : matching.slice(0,Number(limit));
  updateSlateStats(fresh.length,picks.filter(({pick}) => grade(pick.chance) === "GREEN").length);
@@ -2625,7 +2700,7 @@ function renderTodayPicks() {
   "Showing " + picks.length + " of " + matching.length + " matching sides above 50%. " +
   (useMarket ? "Market estimates appear first, followed by stats-only sides. " : "") +
   "Estimates are before payouts." :
-  "Pass. No sides passed the matchup, role, availability, and market checks for these filters.";
+  "No automatic picks passed today’s checks for these filters.";
  const latestLine = Math.max(...fresh.map(prop => Date.parse(prop.observedAt)));
  timing.textContent = "Newest line in this scan: " + new Date(latestLine).toLocaleTimeString([],{
   hour:"numeric",minute:"2-digit",timeZoneName:"short"
@@ -2633,7 +2708,8 @@ function renderTodayPicks() {
  timing.hidden = false;
 
  const expiries = fresh.map(prop => Math.min(Date.parse(prop.observedAt)+maxQuoteAge,Date.parse(prop.eventStart)));
- expiries.push(...priced.map(prop => prop.expiresAt),...matching.map(({pick})=>automaticEvidence(pick,board,now).expiresAt));
+ expiries.push(...priced.map(prop => prop.expiresAt),...matching.map(({pick})=>automaticEvidence(pick,board,now).expiresAt),
+  ...review.flatMap(group=>group.rows.map(({pick})=>pick.expiresAt).filter(time=>time>now)));
  for (const {pick,source:primaryName} of picks) {
   const market = markets.get(pickKey(pick));
   const model = models.get(pickKey(pick));
@@ -2897,7 +2973,7 @@ let outsideQuotes;
 let outsideQuotesChecked = 0;
 
 function outsideMarketEligible(pick,today) {
- return pick.date === today && modelMarketColumns[pick.market].length === 1;
+ return pick.date === today;
 }
 
 outsideCompareBooks.addEventListener("click",async () => {
@@ -2923,7 +2999,7 @@ function renderOutsideOptimizer() {
  outsideCompareBooks.disabled = document.getElementById("refreshLines").disabled ||
   !outsidePicks.some(pick => outsideMarketEligible(pick,today));
  if (!outsideQuotesChecked) {
-  outsideBooksStatus.textContent = "Exact-price comparison covers points, rebounds, assists and threes. Refreshing prices may use sportsbook credits.";
+  outsideBooksStatus.textContent = "Exact-price comparisons depend on each game’s sportsbook coverage. Refreshing prices may use sportsbook credits.";
  }
  const manualQuotes = outsideQuotes === undefined ? null : indexMarketQuotes(outsideQuotes,now);
  const rows = document.getElementById("outsideRows");
@@ -3217,7 +3293,7 @@ async function scanAndRankProps() {
    .map(pick => marketQuoteKey(pick) + pick.side));
   const needsOdds = prizePicks && !prizePicks.savedBoard &&
    prizePicks.lines.some(prop => !comparisonIssue(prop,now,today) &&
-    modelMarketColumns[supportedMarkets.get(prop.market.trim().toLowerCase())].length === 1 &&
+    prop.line%1 === .5 &&
     (estimateSource.value === "auto" || prop.sides.some(side => outsideToday.has(marketQuoteKey(prop) + side.side.toUpperCase()))));
   if (needsOdds) status.textContent = "Checking sportsbook quotes…";
   const sportsbook = needsOdds ? await loadSportsbookLines() : undefined;

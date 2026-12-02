@@ -3,7 +3,7 @@ import {readFile} from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 
-import worker, {PrizePicksRefresh} from "../worker/lppe-api.js";
+import worker, {PrizePicksRefresh,nbaOddsPlan} from "../worker/lppe-api.js";
 
 const now = Date.parse("2026-11-22T20:20:00Z");
 const observedAt = new Date(now-60000).toISOString();
@@ -143,6 +143,79 @@ test("scan recovery respects an active provider cooldown and skips game-free win
   time += 3600000;
   await recover();
   assert.equal(upstream.mock.callCount(),2);
+});
+
+test("NBA odds prioritize matching games and combo lines within the existing market budget", () => {
+  const current = Date.parse("2026-12-01T20:00:00Z");
+  const events = Array.from({length:6},(_,index) => ({
+    id:String(index),commence_time:new Date(current+(index+1)*3600000).toISOString(),
+    home_team:index===5 ? "Boston Celtics" : "Phoenix Suns",away_team:"New York Knicks"
+  }));
+  const offers = [{team:"BOS",opponent:"NY",eventStart:events[5].commence_time,
+    market:"Pts+Rebs+Asts",sides:[{tier:"standard"}]}];
+  const plan = nbaOddsPlan(events,offers,current);
+  assert.equal(plan[0].event.id,"5");
+  assert.equal(plan[0].markets[0],"player_points_rebounds_assists");
+  assert.equal(plan.flatMap(game=>game.markets).length,16);
+  assert.deepEqual(plan.slice(1).map(game=>game.event.id),["0","1","2"]);
+  assert.equal(nbaOddsPlan(events,offers,Date.parse(events[5].commence_time)).length,0);
+});
+
+test("NBA odds request ten selected books and normalize new two-sided quotes", async t => {
+  const time = Date.parse("2026-12-01T20:00:00Z");
+  t.mock.method(Date,"now",()=>time);
+  const env={THE_ODDS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV()};
+  const cached = {};
+  const previous = Object.getOwnPropertyDescriptor(globalThis,"caches");
+  Object.defineProperty(globalThis,"caches",{configurable:true,value:{default:{
+    match:async()=>cached.response?.clone(),put:async (key,value)=>{cached.response=value;}
+  }}});
+  t.after(()=>previous ? Object.defineProperty(globalThis,"caches",previous) : delete globalThis.caches);
+  const event={id:"test",commence_time:"2026-12-01T21:00:00Z",home_team:"Boston Celtics",away_team:"New York Knicks"};
+  await env.PRIZEPICKS_BOARD.put("board",JSON.stringify({lines:[{team:"BOS",opponent:"NYK",eventStart:event.commence_time,
+    observedAt:new Date(time).toISOString(),market:"Points + Assists",line:24.5,period:"Full Game",sides:[{tier:"standard"}]}]}));
+  const api = t.mock.method(globalThis,"fetch",async url => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("/events")) return Response.json([event]);
+    const books = parsed.searchParams.get("bookmakers").split(",");
+    assert.equal(new Set(books).size,10);
+    for (const id of ["hardrockbet","espnbet","ballybet","betparx"]) assert(books.includes(id));
+    assert.equal(parsed.searchParams.get("markets").split(",")[0],"player_points_assists");
+    const markets = [{key:"player_points_assists",last_update:new Date(time).toISOString(),outcomes:[
+      {description:"José Smith",name:"Over",point:24.5,price:-110},
+      {description:"José Smith",name:"Under",point:24.5,price:-104}
+    ]}];
+    return Response.json({bookmakers:[{key:"hardrockbet",title:"Hard Rock Bet",markets},
+      {key:"prizepicks",title:"PrizePicks",markets}]});
+  });
+  const response = await worker.fetch(new Request("https://worker.example/api/lines"),env);
+  const data = await response.json();
+  assert.deepEqual(data.lines.map(quote=>[quote.bookmakerKey,quote.market,quote.side]),[
+    ["hardrockbet","Points + Assists","MORE"],["hardrockbet","Points + Assists","LESS"]
+  ]);
+  await worker.fetch(new Request("https://worker.example/api/lines"),env);
+  assert.equal(api.mock.callCount(),2);
+});
+
+test("MORE and LESS review has separate space and cannot promote a one-book quote", async () => {
+  const html = await readFile(new URL("../index.html",import.meta.url),"utf8");
+  const source = (from,to) => html.slice(html.indexOf(from),html.indexOf(to));
+  const review = vm.runInNewContext(source("function pickResearchCandidates","function matchesPickEvidence")+
+    source("function reviewPropSides","function renderReviewSides")+"\nreviewPropSides",{pickKey:pick=>pick.id});
+  const quotes = [
+    ...Array.from({length:9},(_,index)=>({id:"more"+index,side:"MORE",chance:.7-index/100,books:2,expiresAt:2})),
+    {id:"less",side:"LESS",chance:null,books:1,estimates:[{more:.39,bookmaker:"New book"}],expiresAt:2},
+    {id:"stale",side:"LESS",chance:.8,books:2,expiresAt:1}
+  ];
+  const model = [{id:"model",side:"LESS",chance:.55}];
+  const filters = {include:()=>true,approved:pick=>pick.id==="more0",reason:()=>"requires_review",now:1};
+  const groups = review(quotes,model,true,filters);
+  assert.equal(groups[0].rows.length,6);
+  assert.equal(groups[0].rows[0].pick.id,"more1");
+  assert.equal(groups[1].rows.length,2);
+  assert.equal(groups[1].rows[0].pick.chance,.61);
+  assert.equal(groups[1].rows[0].pick.reviewSource,"One book · New book");
+  assert.equal(review(quotes,model,false,filters)[1].rows[0].pick.id,"model");
 });
 
 test("market ranks the median of fresh and complete exact-line sportsbook quotes", async () => {
