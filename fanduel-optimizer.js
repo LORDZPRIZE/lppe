@@ -167,7 +167,13 @@ export function cfbMatchupIssue(players) {
 }
 
 export const matchName = name => String(name ?? "").normalize("NFKD").replace(/\p{Mark}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-const nameVariant = name => matchName(String(name ?? "").trim().replace(/[\s,]+(?:jr\.?|sr\.?|ii|iii|iv|v)$/i,""));
+export const nameVariant = name => matchName(String(name ?? "").trim().replace(/[\s,]+(?:jr\.?|sr\.?|ii|iii|iv|v)$/i,""));
+export function samePlayerName(first,second) {
+  const a = matchName(first);
+  const b = matchName(second);
+  const key = nameVariant(first);
+  return Boolean(a && b && (a === b || (key === nameVariant(second) && (a === key || b === key))));
+}
 function recordNameVariant(groups,name,team) {
   if (!name || !team) return;
   const key = nameVariant(name) + ":" + team;

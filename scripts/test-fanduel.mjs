@@ -153,7 +153,7 @@ test("adds fresh NBA projections only for unambiguous eligible players on the sa
     id:"1",name:"Nikola Jokić",team:"DEN",salary:11900,positions:["C"],points:55,selection:"available"
   };
   const opponent = {...player,id:"2",name:"Player Two",team:"CHI",salary:6000,selection:"exclude"};
-  const fallback = {...player,id:"3",name:"Player Three",salary:4000};
+  const fallback = {...player,id:"3",name:"Player Three Jr.",salary:4000};
   const games = [{
     competitions:[{competitors:[{team:{abbreviation:"DEN"}},{team:{abbreviation:"CHI"}}]}],
     date:new Date(lockAt).toISOString(),status:{type:{state:"pre"}}
@@ -167,10 +167,15 @@ test("adds fresh NBA projections only for unambiguous eligible players on the sa
   const projection = {rows:[row,{...row,name:"Player Two",team:"CHI",opponent:"DEN",salary:"6000"},
     {...row,name:"Player Three",salary:"4100"}],updatedAt:new Date(now).toISOString()};
   const enriched = addNBAProjections(pool,projection,now);
-  assert.deepEqual(enriched.players.map(player => player.points),[61,55,55]);
+  assert.deepEqual(enriched.players.map(player => player.points),[61,55,61]);
+  assert.equal(enriched.players[2].salary,4000);
+  assert.equal(addNBAProjections(raw,{...projection,rows:projection.rows.slice(2)},now),raw);
+  assert.equal(addNBAProjections(pool,{...projection,rows:[{...projection.rows[2],name:"Player Three Sr."}]},now),pool);
+  const ambiguous = {...pool,players:[...pool.players,{...pool.players[2],id:"4",name:"Player Three Sr."}]};
+  assert.equal(addNBAProjections(ambiguous,{...projection,rows:projection.rows.slice(2)},now),ambiguous);
   assert.equal(enriched.players[0].id,"1");
   assert.equal(enriched.players[0].source,"Daily Fantasy Fuel");
-  assert.deepEqual(enriched.projectionCoverage,{matched:1,eligible:2,updatedAt:projection.updatedAt});
+  assert.deepEqual(enriched.projectionCoverage,{matched:2,eligible:2,updatedAt:projection.updatedAt});
   assert.equal(addNBAProjections(pool,projection,now+7200001),pool);
   assert.equal(addNBAProjections(pool,{...projection,rows:[row,row]},now),pool);
   assert.equal(addNBAProjections(pool,{...projection,rows:[{...row,date:"2026-11-23"}]},now),pool);

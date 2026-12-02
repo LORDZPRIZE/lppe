@@ -1,11 +1,11 @@
 import {pregameObservations} from "./nba-projection-research.js";
 import {percentilePlaces, placeShare} from "./fanduel-contest-metrics.js";
-import {buildLineups,profiles,unavailable,matchName,teamCode} from "./fanduel-optimizer.js";
+import {buildLineups,profiles,unavailable,nameVariant,samePlayerName,teamCode} from "./fanduel-optimizer.js";
 import {selectTournamentPortfolio} from "./fanduel-nfl-tournament.js";
 
 const profile = profiles.NBA;
 const key = ids => JSON.stringify([...ids].sort());
-const identity = (name,team) => teamCode(team)+":"+matchName(name);
+const identity = (name,team) => teamCode(team)+":"+nameVariant(name);
 const bounded = (x,low,high) => Math.max(low,Math.min(high,x));
 
 export function addRotations(players,history,now) {
@@ -22,8 +22,9 @@ export function addRotations(players,history,now) {
   }
   return players.map(player => {
     const id=identity(player.name,player.team);
-    if (counts.get(id)!==1) return player;
-    const games = pregameObservations(byName.get(id)?.games,now,{limit:6});
+    const row = byName.get(id);
+    if (counts.get(id)!==1 || !row || !samePlayerName(player.name,row.player)) return player;
+    const games = pregameObservations(row.games,now,{limit:6});
     if (!games || games.length<3) return player;
     return {...player,rotation:games.map(({minutes,starter}) => ({minutes,starter}))};
   });
