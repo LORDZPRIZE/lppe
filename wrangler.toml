@@ -15,6 +15,14 @@ invocation_logs = true
 binding = "PRIZEPICKS_BOARD"
 id = "bb9802fc725c488cb7f43ef56002f689"
 
+[[durable_objects.bindings]]
+name = "PRIZEPICKS_REFRESH"
+class_name = "PrizePicksRefresh"
+
+[[migrations]]
+tag = "prizepicks-refresh-v1"
+new_sqlite_classes = ["PrizePicksRefresh"]
+
 [triggers]
 crons = ["*/15 * * * *"]
 
@@ -25,3 +33,7 @@ binding = "LPPE_VERSION"
 [[previews.kv_namespaces]]
 binding = "PRIZEPICKS_BOARD"
 id = "01f25dfd91cd490fb082232625f02d5f"
+
+[[previews.durable_objects.bindings]]
+name = "PRIZEPICKS_REFRESH"
+class_name = "PrizePicksRefresh"

@@ -3,7 +3,7 @@ import {readFile} from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 
-import worker from "../worker/lppe-api.js";
+import worker, {PrizePicksRefresh} from "../worker/lppe-api.js";
 
 const now = Date.parse("2026-11-22T20:20:00Z");
 const observedAt = new Date(now-60000).toISOString();
@@ -84,6 +84,65 @@ test("scheduled refresh exposes provider limits and rejects demo data", async t 
   const limited = await worker.fetch(request,env);
   assert.equal(limited.status,429);
   assert.equal((await limited.json()).providerCode,"RATE_LIMIT_EXCEEDED");
+});
+
+test("an empty board recovers before tipoff while concurrent scans and cron share the provider cap", async t => {
+  let time = Date.parse("2026-12-01T20:20:00Z");
+  t.mock.method(Date,"now",() => time);
+  const env = {PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV(),PRIZEPICKS_PREGAME_REFRESH:"1"};
+  const values = new Map();
+  const storage = {get:async key => values.get(key),put:async (key,value) => values.set(key,value)};
+  const coordinator = new PrizePicksRefresh({storage},env);
+  env.PRIZEPICKS_REFRESH = {getByName:() => ({
+    fetch:(url,options) => coordinator.fetch(new Request(url,options))
+  })};
+  const reads = [];
+  t.mock.method(globalThis,"fetch",async url => {
+    if (url.includes("espn.com")) return Response.json({events:[20,21,22,23].map(hour => ({
+      id:String(hour),date:"2026-12-01T"+hour+":30:00Z",season:{type:2}
+    }))});
+    assert.match(url,/^https:\/\/prizepicksapi\.com\//);
+    reads.push(time);
+    return Response.json({data:[{...compactOffer,starts_at:"2026-12-01T23:30:00Z",
+      observed_at:new Date(time).toISOString(),line:20}],meta:{mode:"live"}});
+  });
+
+  const boardRequest = new Request("https://worker.example/api/prizepicks");
+  const scanRequest = new Request("https://worker.example/api/prizepicks/scan");
+  const recovery = [];
+  const ctx = {waitUntil:task => recovery.push(task)};
+  assert.equal((await (await worker.fetch(boardRequest,env,ctx)).json()).scheduled,true);
+  assert.equal(recovery.length,0);
+  await Promise.all(Array.from({length:10},() => worker.fetch(scanRequest,env,ctx)));
+  await Promise.all(recovery);
+  assert.equal(reads.length,1);
+  assert.equal((await (await worker.fetch(boardRequest,env,ctx)).json()).lines[0].id,compactOffer.id);
+  await worker.fetch(scanRequest,env,ctx);
+  assert.equal(recovery.length,10);
+
+  for (const hour of [21,22,23]) {
+    time = Date.parse("2026-12-01T"+hour+":15:00Z");
+    await worker.scheduled({scheduledTime:time},env);
+  }
+  assert.equal(reads.length,3);
+});
+
+test("scan recovery respects an active provider cooldown and skips game-free windows", async t => {
+  let time = Date.parse("2026-12-01T20:20:00Z");
+  t.mock.method(Date,"now",() => time);
+  const env = {PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV(),PRIZEPICKS_PREGAME_REFRESH:"1"};
+  const coordinator = new PrizePicksRefresh({storage:{get:async () => null,put:async () => {}}},env);
+  const recover = () => coordinator.fetch(new Request("https://refresh.internal/recover",{method:"POST"}));
+  const upstream = t.mock.method(globalThis,"fetch",async url => {
+    assert.match(url,/espn\.com/);
+    return Response.json({events:[]});
+  });
+  await env.PRIZEPICKS_BOARD.put("cooldown",JSON.stringify({retryAt:"2026-12-01T21:00:00Z"}));
+  await recover();
+  assert.equal(upstream.mock.callCount(),0);
+  time += 3600000;
+  await recover();
+  assert.equal(upstream.mock.callCount(),2);
 });
 
 test("market ranks the median of fresh and complete exact-line sportsbook quotes", async () => {
