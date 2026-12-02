@@ -574,3 +574,27 @@ test("NBA research view has no added provider requests", async () => {
  assert.equal(build(null,null,0).length,0);
  assert.equal(requests,0);
 });
+
+test("research retains 20 verified game dates from existing scans without counting duplicates", async () => {
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const start=html.indexOf("function mergeNBAResearchHistory(");
+ const end=html.indexOf("function retainNBAResearchHistory(",start);
+ const source=html.slice(start,end);
+ assert.doesNotMatch(source,/\b(fetch|XMLHttpRequest|WebSocket|setInterval|setTimeout)\s*\(/);
+ const merge=vm.runInNewContext(source+"\nmergeNBAResearchHistory");
+ const now=Date.parse("2026-12-02T20:00:00Z");
+ const day=86400000;
+ const games=Array.from({length:24},(_,i)=>({
+  date:new Date(now-(i+1)*day).toISOString(),minutes:32,values:[20,5,5,2],opponent:"BOS"
+ }));
+ const first=merge({},[{id:"123",games:games.slice(10)}],now);
+ const second=merge(first,[{id:"123",games:[...games.slice(0,13),
+  {...games[0],values:[22,5,5,2]},
+  {...games[0],date:new Date(now+day).toISOString()},
+  {...games[0],date:new Date(now-91*day).toISOString()}
+ ]}],now);
+ assert.equal(second["123"].length,20);
+ assert.equal(second["123"][0].values[0],22);
+ assert.equal(second["123"][19].date,games[19].date);
+ assert.equal(new Set(second["123"].map(game=>game.date)).size,20);
+});
