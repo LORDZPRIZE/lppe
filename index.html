@@ -2371,18 +2371,21 @@ function nextPrizePicksSnapshot(now,retryAt) {
   midnight + 86400000 + snapshotHours[0]*3600000;
 }
 
+const pacificCheckTime = new Intl.DateTimeFormat("en-US",{
+ timeZone:"America/Los_Angeles",month:"short",day:"numeric",hour:"numeric",
+ minute:"2-digit",timeZoneName:"short"
+});
+
 function showNextPrizePicksSnapshot(timing,now) {
  if (prizePicksRefreshPolicy === "pregame" && prizePicksRetryAt <= now) {
-  timing.textContent = "LPPE checks before selected NBA tipoffs. Scheduled and recovery refreshes share three attempts per UTC day.";
+  timing.textContent = "This page checks again within five minutes while visible. The feed refreshes before selected NBA tipoffs, with up to three attempts per UTC day.";
   timing.hidden = false;
   return;
  }
  const next = new Date(prizePicksRefreshPolicy === "pregame" ?
   prizePicksRetryAt : nextPrizePicksSnapshot(now,prizePicksRetryAt));
  const label = prizePicksRefreshPolicy === "pregame" ? "Provider retries after " : "Next scheduled PrizePicks refresh: ";
- timing.textContent = label + next.toLocaleString([],{
-  month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"
- }) + ". Checking this page reads the latest saved snapshot.";
+ timing.textContent = label + pacificCheckTime.format(next) + ". Checking this page reads the latest saved snapshot.";
  timing.hidden = false;
 }
 
@@ -2634,6 +2637,38 @@ function renderReviewSides(groups,sideFilter) {
  }
 }
 
+function emptyBoardReason(lines,upcoming,now) {
+ if (!lines.length) return "The PrizePicks snapshot contained zero NBA offers.";
+ if (!upcoming.length) {
+  return lines.some(line => Number.isFinite(Date.parse(line.eventStart))) ?
+   "The saved offers include no verified upcoming NBA games today." :
+   "The saved NBA offers are missing valid game times.";
+ }
+ const current = upcoming.filter(line => {
+  const age = now-Date.parse(line.observedAt);
+  return age >= 0 && age < maxQuoteAge;
+ });
+ return current.length ?
+  current.length + " fresh offers were found, but their markets or periods are outside automatic coverage." :
+  "The snapshot has " + upcoming.length + " upcoming offers, but none have a valid observation less than 30 minutes old.";
+}
+
+function noAutomaticPicksReason(freshCount,pricedCount,eligibleCount,review,sportsbookUnavailable) {
+ const prefix = freshCount + " fresh offers. ";
+ if (eligibleCount) return prefix + "Eligible picks are hidden by the current filters.";
+ if (sportsbookUnavailable) return prefix + "The sportsbook feed is unavailable, so automatic picks could not be verified.";
+ if (!pricedCount) return prefix + "No fresh exact-line consensus from two sportsbooks under the current filters.";
+ const counts = {};
+ for (const group of review) {
+  for (const {reason} of group.rows) {
+   if (reason) counts[reason] = (counts[reason] ?? 0) + 1;
+  }
+ }
+ const top = rankedPassReasons(counts)[0];
+ return prefix + pricedCount + " sides had sportsbook consensus. Zero automatic picks under the current filters." +
+  (top ? " Most common reason among review leads: " + passReasonLabel(top[0]) + "." : "");
+}
+
 function renderTodayPicks() {
  clearTimeout(todayPicksExpiry);
  const status = document.getElementById("todayPicksStatus");
@@ -2659,10 +2694,7 @@ function renderTodayPicks() {
   updateSlateStats(0,0);
   const upcoming = board.lines.filter(prop => Date.parse(prop.eventStart) > now &&
    pacificDay.format(Date.parse(prop.eventStart)) === today);
-  const newest = Math.max(...upcoming.map(prop => Date.parse(prop.observedAt)).filter(Number.isFinite));
-  status.textContent = newest <= now-maxQuoteAge && Number.isFinite(newest) ?
-   "The last PrizePicks snapshot for upcoming games is more than 30 minutes old." :
-   "No fresh, supported PrizePicks lines for upcoming games today.";
+  status.textContent = emptyBoardReason(board.lines,upcoming,now);
   showNextPrizePicksSnapshot(timing,now);
   return;
  }
@@ -2700,12 +2732,18 @@ function renderTodayPicks() {
   "Showing " + picks.length + " of " + matching.length + " matching sides above 50%. " +
   (useMarket ? "Market estimates appear first, followed by stats-only sides. " : "") +
   "Estimates are before payouts." :
-  "No automatic picks passed today’s checks for these filters.";
- const latestLine = Math.max(...fresh.map(prop => Date.parse(prop.observedAt)));
- timing.textContent = "Newest line in this scan: " + new Date(latestLine).toLocaleTimeString([],{
-  hour:"numeric",minute:"2-digit",timeZoneName:"short"
- }) + ". Lines expire after 30 minutes or at tipoff. The open dashboard checks every five minutes.";
- timing.hidden = false;
+  noAutomaticPicksReason(fresh.length,priced.length,
+   candidates.filter(({pick})=>pick.chance>.5 && approved(pick)).length,review,
+   latestBoard.needsOdds && !latestBoard.sportsbook?.length);
+ if (!picks.length) {
+  showNextPrizePicksSnapshot(timing,now);
+ } else {
+  const latestLine = Math.max(...fresh.map(prop => Date.parse(prop.observedAt)));
+  timing.textContent = "Newest line in this scan: " + new Date(latestLine).toLocaleTimeString([],{
+   hour:"numeric",minute:"2-digit",timeZoneName:"short"
+  }) + ". Lines expire after 30 minutes or at tipoff. The open dashboard checks every five minutes.";
+  timing.hidden = false;
+ }
 
  const expiries = fresh.map(prop => Math.min(Date.parse(prop.observedAt)+maxQuoteAge,Date.parse(prop.eventStart)));
  expiries.push(...priced.map(prop => prop.expiresAt),...matching.map(({pick})=>automaticEvidence(pick,board,now).expiresAt),
