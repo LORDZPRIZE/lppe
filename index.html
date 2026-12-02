@@ -1104,7 +1104,7 @@ function sportsbookOpportunities(sportsbook,now) {
   middle:middle.sort((a,b)=>b.returnOutside-a.returnOutside)};
 }
 
-function buildNBAResearch(board,modelData,now) {
+function buildNBAResearch(board,modelData,now,history = {}) {
  const feed = board?.prizePicks;
  const lines = (feed?.lines || []).filter(prop =>
   prop.period.trim().toLowerCase() === "full game" && supportedMarkets.has(prop.market.trim().toLowerCase()));
@@ -1120,7 +1120,7 @@ function buildNBAResearch(board,modelData,now) {
   const model = models.get(pickKey(p));
   const market = supportedMarkets.get(p.market.trim().toLowerCase());
   const player = p.team ? players.get(availabilityKey(p.player,p.team)) : null;
-  const games = player ? recentModelGames(player,now)
+  const games = player ? (history[player.id] || recentModelGames(player,now))
    .map(g=>({value:nbaStatValue(g.values,market),minutes:g.minutes,opponent:g.opponent})) : [];
   const decision = offerEvidenceDecision(p,feed,now);
   const injury = availabilityReport(p);
@@ -1149,7 +1149,7 @@ function renderNBAResearch() {
  const tier = val("researchTier");
  const minBooks = Number(val("researchBooks"));
  const availability = val("researchAvailability");
- const research = buildNBAResearch(latestBoard,latestModel,Date.now());
+ const research = buildNBAResearch(latestBoard,latestModel,Date.now(),nbaResearchHistory);
  const rows = research.filter(({p,held})=>
   modelPlayerKey(p.player).includes(player) && p.market.toLowerCase().includes(market) &&
   (side==="all" || p.side===side) && (line==="" || p.line===Number(line)) &&
@@ -1638,6 +1638,40 @@ estimateSource.addEventListener("change",() => {
 });
 let latestBoard = null;
 let latestModel = null;
+let nbaResearchHistory = {};
+const nbaResearchHistoryKey = "lppe-nba-research-box-scores-v1";
+
+function mergeNBAResearchHistory(previous,players,now) {
+ const history = new Map();
+ function collect(id,games) {
+  if (!/^\d+$/.test(String(id)) || !Array.isArray(games)) return;
+  const saved = history.get(String(id)) || new Map();
+  for (const game of games) {
+   const start = Date.parse(game?.date);
+   if (!(start < now && now-start < 90*86400000) || !Number.isFinite(game.minutes) ||
+       game.minutes <= 0 || game.minutes > 68 || !Array.isArray(game.values) || game.values.length!==4 ||
+       !game.values.every(value=>Number.isInteger(value) && value>=0)) continue;
+   saved.set(start,{date:new Date(start).toISOString(),minutes:game.minutes,values:game.values,
+    opponent:typeof game.opponent === "string" ? game.opponent : undefined});
+  }
+  if (saved.size) history.set(String(id),saved);
+ }
+ for (const [id,games] of Object.entries(previous || {})) collect(id,games);
+ for (const player of players || []) collect(player.id,player.games);
+ return Object.fromEntries([...history].map(([id,rows])=>[
+  id,[...rows].sort(([a],[b])=>b-a).slice(0,20).map(([,game])=>game)
+ ]));
+}
+
+function retainNBAResearchHistory(players) {
+ let stored = {};
+ try { stored = JSON.parse(localStorage.getItem(nbaResearchHistoryKey)); } catch {}
+ const now = Date.now();
+ const combined = mergeNBAResearchHistory(nbaResearchHistory,
+  Object.entries(stored || {}).map(([id,games])=>({id,games})),now);
+ nbaResearchHistory = mergeNBAResearchHistory(combined,players,now);
+ try { localStorage.setItem(nbaResearchHistoryKey,JSON.stringify(nbaResearchHistory)); } catch {}
+}
 
 const modelMarketColumns = {
  points:[0],rebounds:[1],assists:[2],"three-pointers":[3],
@@ -3202,6 +3236,7 @@ async function scanAndRankProps() {
   status.textContent = error.message || "The prop comparison is temporarily unavailable.";
  } finally {
   latestModel = await modelRequest;
+  retainNBAResearchHistory(latestModel?.players);
   useLatestBoard();
   captureNBAResults(latestBoard?.prizePicks,latestBoard?.sportsbook,latestModel);
   checkNBAResults();
