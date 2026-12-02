@@ -522,6 +522,12 @@ test("sportsbook opportunities require fresh matching markets and independent pr
   ...pair("B",22.5,130,-150),...pair("Stale",20.5,300,-350,{updatedAt:"2026-12-02T19:00:00Z"}),
   ...pair("Other game",20.5,300,-350,{player:"Different Player",eventId:"different"})
  ];
+ const sameBooks = [
+  ...pair("Shared brand",20.5,120,-140,{bookmakerKey:"book-a"}),
+  ...pair("Shared brand",20.5,-140,120,{bookmakerKey:"book-b"})
+ ];
+ assert.equal(analyze(sameBooks,now).arb.length,1);
+ assert.equal(analyze(sameBooks.map(quote=>({...quote,bookmakerKey:"book-a"})),now).arb.length,0);
  const results = analyze(lines,now);
  assert.equal(results.arb.length,1);
  assert.ok(Math.abs(results.arb[0].returnOutside-.1)<1e-10);

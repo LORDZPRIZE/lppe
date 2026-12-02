@@ -388,11 +388,15 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <p id="todayPropsStatus" class="sub" role="status"></p>
   <details class="disclosure" id="nbaResearch">
    <summary>NBA prop research · saved data only</summary>
+   <div class="toolbar">
    <label>Player <input id="researchPlayer" type="search"></label>
    <label>Market <input id="researchMarket" type="search"></label>
    <label>Side <select id="researchSide"><option value="all">All</option><option>MORE</option><option>LESS</option></select></label>
+   <label>Exact line <input id="researchLine" type="number" min="0" step="any"></label>
+   <label>Tier <select id="researchTier"><option value="all">All</option><option value="standard">Standard</option><option value="goblin">Goblin</option><option value="demon">Demon</option></select></label>
    <label>Minimum books <input id="researchBooks" type="number" min="0" value="0"></label>
    <label>Availability <select id="researchAvailability"><option value="all">All</option><option value="eligible">Eligible</option><option value="held">Held</option></select></label>
+   </div>
    <p id="researchStatus" role="status"></p><ol id="researchRows"></ol>
   </details>
   <details class="disclosure" id="marketTools">
@@ -1117,12 +1121,12 @@ function compareExactMarketQuotes(quotes,eventStart) {
  const implied = odds => odds > 0 ? 100/(odds+100) : -odds/(100-odds);
  const estimates = [];
  let expiresAt = Math.min(eventStart ?? Infinity,...matching.map(quote => Date.parse(quote.eventStart)));
- for (const book of books.values()) {
+ for (const [bookKey,book] of books) {
   if (book.MORE.size !== 1 || book.LESS.size !== 1) continue;
   const moreOdds = [...book.MORE][0], lessOdds = [...book.LESS][0];
   const more = implied(moreOdds), less = implied(lessOdds);
   expiresAt = Math.min(expiresAt,book.updated+maxQuoteAge);
-  estimates.push({bookmaker:book.name,moreOdds,lessOdds,more:more/(more+less),updated:book.updated});
+  estimates.push({bookKey,bookmaker:book.name,moreOdds,lessOdds,more:more/(more+less),updated:book.updated});
  }
  const unavailable = gameIds.size > 1 ? "Multiple sportsbook games matched." :
   estimates.length < 2 ? "Fewer than two fresh, two-sided sportsbook matches." : "";
@@ -1168,12 +1172,12 @@ function sportsbookOpportunities(sportsbook,now) {
   const best = {};
   for (const side of ["MORE","LESS"]) {
    const offers = estimates.map(book=>({
-    bookmaker:book.bookmaker,odds:side==="MORE" ? book.moreOdds : book.lessOdds,
+    bookKey:book.bookKey,bookmaker:book.bookmaker,odds:side==="MORE" ? book.moreOdds : book.lessOdds,
     player,market,line,side,expiresAt
    })).sort((a,b)=>decimal(b.odds)-decimal(a.odds));
    best[side] = offers.slice(0,2);
    for (const offer of offers) {
-    const baseline = estimates.filter(book=>book.bookmaker!==offer.bookmaker)
+    const baseline = estimates.filter(book=>book.bookKey!==offer.bookKey)
      .map(book=>side==="MORE" ? book.more : 1-book.more).sort((a,b)=>a-b);
     if (baseline.length < 2) continue;
     const chance = (baseline[Math.floor(baseline.length/2)]+baseline[Math.floor((baseline.length-1)/2)])/2;
@@ -1190,7 +1194,7 @@ function sportsbookOpportunities(sportsbook,now) {
    for (const upper of lines) {
     if (lower.line > upper.line || lower.eventStart !== upper.eventStart) continue;
     const pairs = lower.best.MORE.flatMap(more=>upper.best.LESS
-     .filter(less=>more.bookmaker!==less.bookmaker)
+     .filter(less=>more.bookKey!==less.bookKey)
      .map(less=>{
       const cost = 1/decimal(more.odds)+1/decimal(less.odds);
       return {more,less,returnOutside:1/cost-1,moreStake:1/decimal(more.odds)/cost,
@@ -1209,43 +1213,91 @@ function sportsbookOpportunities(sportsbook,now) {
 }
 
 function buildNBAResearch(board,modelData,now) {
- const lines = board?.prizePicks?.lines || [];
- const ranks = rankMarketProps(lines,board?.sportsbook || [],now);
- const models = new Map((modelData ? estimateNBAProps(modelData,{lines},now,{tier:"all",side:"all"}).sides : []).map(p=>[pickKey(p),p]));
+ const feed = board?.prizePicks;
+ const lines = (feed?.lines || []).filter(prop =>
+  prop.period.trim().toLowerCase() === "full game" && supportedMarkets.has(prop.market.trim().toLowerCase()));
+ const ranks = rankMarketProps(lines,feed?.savedBoard ? [] : board?.sportsbook || [],now);
+ const models = new Map((modelData ? estimateNBAProps(modelData,{...feed,lines},now,{tier:"all",side:"all"}).sides : [])
+  .map(p=>[pickKey(p),p]));
+ const players = new Map();
+ for (const player of modelData?.players || []) {
+  const key = availabilityKey(player.player,player.team);
+  players.set(key,players.has(key) ? null : player);
+ }
  return ranks.map(p=>{
   const model = models.get(pickKey(p));
   const market = supportedMarkets.get(p.market.trim().toLowerCase());
-  const players = market && p.period?.trim().toLowerCase()==="full game" && p.team ? (modelData?.players || []).filter(x=>modelPlayerKey(x.player)===modelPlayerKey(p.player) && modelTeamKey(x.team)===modelTeamKey(p.team)) : [];
-  const games = players.length===1 ? recentModelGames(players[0],now).map(g=>({value:nbaStatValue(g.values,market),minutes:g.minutes,opponent:g.opponent})) : [];
-  const decision = offerEvidenceDecision(p,board?.prizePicks,now);
+  const player = p.team ? players.get(availabilityKey(p.player,p.team)) : null;
+  const games = player ? recentModelGames(player,now)
+   .map(g=>({value:nbaStatValue(g.values,market),minutes:g.minutes,opponent:g.opponent})) : [];
+  const decision = offerEvidenceDecision(p,feed,now);
   const injury = availabilityReport(p);
-  const held = Boolean(p.unavailable || availabilityHold(p) || !automaticEvidence(p,board?.prizePicks,now));
-  const best = side=>p.estimates.map(b=>({book:b.bookmaker,odds:side==="MORE"?b.moreOdds:b.lessOdds})).sort((a,b)=>b.odds-a.odds)[0];
-  return {p,model,held,reason:p.unavailable || (availabilityHold(p)?"Availability hold":held?passReasonLabel(decision.reason):"Existing automatic evidence checks passed"),injury,
-   windows:recentPropResearch(games,p.side,p.line),minutes:recentMinutesChange(games),
-   opponent:p.opponent?recentPropResearch(games.filter(g=>modelTeamKey(g.opponent)===modelTeamKey(p.opponent)),p.side,p.line)[3]:null,
-   more:best("MORE"),less:best("LESS")};
+  const hold = availabilityHold(p);
+  const held = Boolean(p.unavailable || hold || decision.status !== "eligible");
+  const reason = p.unavailable || (hold ? passReasonLabel("availability_hold") :
+   held ? passReasonLabel(decision.reason) : "Existing automatic evidence checks passed");
+  const best = side=>p.estimates.map(b=>({book:b.bookmaker,odds:side==="MORE"?b.moreOdds:b.lessOdds}))
+   .sort((a,b)=>b.odds-a.odds)[0];
+  const matchups = p.opponent ? games.filter(g=>g.opponent &&
+   modelTeamKey(g.opponent.trim().toUpperCase())===modelTeamKey(p.opponent.trim().toUpperCase())) : [];
+  const windows = recentPropResearch(games,p.side,p.line);
+  return {p,model,held,reason,injury,windows,minutes:recentMinutesChange(games),
+   opponent:recentPropResearch(matchups,p.side,p.line).at(-1),more:best("MORE"),less:best("LESS")};
  }).sort((a,b)=>Number(a.held)-Number(b.held)||(b.p.chance??-1)-(a.p.chance??-1));
 }
+
 function renderNBAResearch() {
- const status=document.getElementById("researchStatus"), list=document.getElementById("researchRows");
+ const status = document.getElementById("researchStatus"), list = document.getElementById("researchRows");
  list.replaceChildren();
- const val=id=>document.getElementById(id).value;
- const rows=buildNBAResearch(latestBoard,latestModel,Date.now()).filter(({p,held})=>
-  modelPlayerKey(p.player).includes(modelPlayerKey(val("researchPlayer"))) &&
-  p.market.toLowerCase().includes(val("researchMarket").trim().toLowerCase()) &&
-  (val("researchSide")==="all"||p.side===val("researchSide")) &&
-  p.books>=Number(val("researchBooks")||0) &&
-  (val("researchAvailability")==="all"||held===(val("researchAvailability")==="held")));
- status.textContent=rows.length+" matches; showing up to 20. Cached data only. NBA full-game supported markets only. Opponent rankings unavailable. "+(!latestBoard?.sportsbook?.length?"Book coverage unavailable. ":"")+(!latestModel?"Saved box scores unavailable. ":"");
- const price=x=>x?x.book+" "+(x.odds>0?"+":"")+x.odds:"unavailable";
- const date=x=>Number.isFinite(Date.parse(x))?new Date(x).toLocaleString():"unavailable";
- for(const r of rows.slice(0,20)){
-  const {p,model,held,reason,injury,windows,minutes,opponent,more,less}=r;
-  const li=document.createElement("li"), title=document.createElement("strong"), detail=document.createElement("p");
-  title.textContent=p.player+" · "+p.market+" · "+p.side+" "+p.line+" · "+(p.tier||"Tier unavailable");
-  detail.textContent=[held?"HELD: "+reason:"QUALIFIED: "+reason,"Tipoff "+date(p.eventStart),"Board quote "+date(p.observedAt),p.books+" fresh two-sided books","Market probability "+(p.chance==null?"unavailable":formatPickEstimate(p.chance)),"Projected probability "+(model?formatPickEstimate(model.chance):"unavailable"),"Historical exact-line results: "+windows.map(w=>"L"+w.limit+" "+w.hits+"/"+w.count+" hits, "+w.pushes+" pushes"+(w.count?" ("+formatPickEstimate(w.hits/w.count)+")":" (unavailable)")).join("; "),"Best MORE "+price(more)+"; LESS "+price(less), "Book quote times "+(p.estimates.map(b=>b.bookmaker+" "+new Date(b.updated).toLocaleString()).join("; ")||"unavailable"),"Opening line "+(Number.isFinite(p.openingLine)?p.openingLine+" → "+p.line:"unavailable"),"Opponent "+(p.opponent||"unavailable")+(opponent?.count?" · "+opponent.hits+"/"+opponent.count+" hits, "+opponent.pushes+" pushes":" · history unavailable"),minutes?formatMinutesChange(minutes):"Minutes trend unavailable",injury?"Injury report "+injury.status+" · "+date(injury.updatedAt):"Injury status unverified"].join(" | ");
-  li.append(title,detail);list.append(li);
+ const val = id=>document.getElementById(id).value;
+ const player = modelPlayerKey(val("researchPlayer"));
+ const market = val("researchMarket").trim().toLowerCase();
+ const side = val("researchSide");
+ const line = val("researchLine");
+ const tier = val("researchTier");
+ const minBooks = Number(val("researchBooks"));
+ const availability = val("researchAvailability");
+ const research = buildNBAResearch(latestBoard,latestModel,Date.now());
+ const rows = research.filter(({p,held})=>
+  modelPlayerKey(p.player).includes(player) && p.market.toLowerCase().includes(market) &&
+  (side==="all" || p.side===side) && (line==="" || p.line===Number(line)) &&
+  (tier==="all" || p.tier?.trim().toLowerCase()===tier) && p.books>=minBooks &&
+  (availability==="all" || held===(availability==="held")));
+ const notes = [rows.length+" matches. Showing up to 20.", "Uses data already loaded by LPPE."];
+ if (!latestBoard?.prizePicks?.lines?.length) notes.push("PrizePicks board data is unavailable.");
+ else if (latestBoard.prizePicks.savedBoard) notes.push("Showing a saved PrizePicks board. Current prices and projections are unavailable.");
+ else if (!research.some(({p})=>p.books)) notes.push("Fresh exact-line sportsbook quotes are unavailable.");
+ if (!latestModel?.players?.length) notes.push("Saved box scores are unavailable.");
+ else if (latestModel.partial) notes.push("Saved box score coverage is partial.");
+ status.textContent = notes.join(" ");
+
+ const price = x=>x ? x.book+" "+(x.odds>0?"+":"")+x.odds : "unavailable";
+ const date = x=>Number.isFinite(new Date(x ?? NaN).getTime()) ? new Date(x).toLocaleString() : "unavailable";
+ const hitRate = ({limit,count,hits,pushes})=>{
+  if (!count) return "L"+limit+" unavailable";
+  const window = "L"+limit+" ("+count+" games available)";
+  return window+" "+hits+"/"+count+" hits, "+pushes+" pushes ("+formatPickEstimate(hits/count)+")";
+ };
+ for (const {p,model,held,reason,injury,windows,minutes,opponent,more,less} of rows.slice(0,20)) {
+  const li = document.createElement("li"), title = document.createElement("strong"), detail = document.createElement("p");
+  title.textContent = p.player+" · "+p.market+" · "+p.side+" "+p.line+" · "+(p.tier||"Tier unavailable");
+  const conditional = Number.isInteger(p.line) ? " if no tie" : "";
+  detail.textContent = [
+   (held ? "Held · " : "Qualified · ")+reason,
+   "Tipoff "+date(p.eventStart), "Board quote "+date(p.observedAt), p.books+" fresh two-sided books",
+   "Market probability "+(p.chance==null ? "unavailable" : formatPickEstimate(p.chance)+conditional),
+   "Projected probability "+(model ? formatPickEstimate(model.chance)+conditional : "unavailable"),
+   "Historical results at this line · "+windows.map(hitRate).join(" · "),
+   "Best MORE "+price(more)+" · Best LESS "+price(less),
+   "Book quote times · "+(p.estimates.map(b=>b.bookmaker+" "+date(b.updated)).join(" · ")||"unavailable"),
+   "Opening line "+(Number.isFinite(p.openingLine) ? p.openingLine+" → "+p.line : "unavailable"),
+   "Opponent "+(p.opponent||"unavailable")+(opponent.count ?
+    " · "+opponent.hits+"/"+opponent.count+" hits, "+opponent.pushes+" pushes" : " · matchup history unavailable"),
+   minutes ? formatMinutesChange(minutes) : "Minutes trend unavailable",
+   injury ? "Injury report "+injury.status+" · "+date(injury.updatedAt) : "Injury status unverified"
+  ].join(" | ");
+  li.append(title,detail);
+  list.append(li);
  }
 }
 
@@ -1265,7 +1317,8 @@ function renderSportsbookOpportunities() {
   middle:"Both sides can win between the displayed lines. Outside that range, the displayed return applies."
  };
  status.textContent = rows.length ? rows.length+" found. Showing up to 20. "+descriptions[view] :
-  "No qualifying opportunities in the current NBA quotes. "+descriptions[view];
+  (indexMarketQuotes(quotes,now).size ? "No qualifying opportunities in the current NBA quotes. " :
+   "Fresh NBA sportsbook quotes are unavailable. ")+descriptions[view];
  const price = offer=>offer.side+" "+offer.line+" at "+
   (offer.odds>0 ? "+" : "")+offer.odds+" ("+offer.bookmaker+")";
  for (const row of rows.slice(0,20)) {
@@ -3422,7 +3475,10 @@ const outsideRefresh = document.getElementById("outsideRefresh");
 outsideRefresh.addEventListener("click",scanAndRankProps);
 
 document.getElementById("marketToolView").addEventListener("change",renderSportsbookOpportunities);
-for (const id of ["researchPlayer","researchMarket","researchSide","researchBooks","researchAvailability"]) document.getElementById(id).addEventListener("input",renderNBAResearch);
+document.getElementById("nbaResearch").addEventListener("toggle",renderNBAResearch);
+for (const id of ["researchPlayer","researchMarket","researchSide","researchLine","researchTier","researchBooks","researchAvailability"]) {
+ document.getElementById(id).addEventListener("input",renderNBAResearch);
+}
 
 function useLatestBoard() {
  renderNBAResearch();
@@ -3477,9 +3533,9 @@ async function scanAndRankProps() {
  refreshEntryCandidates([]);
  renderSizeComparison();
  latestBoard = null;
+ latestModel = null;
  renderNBAResearch();
  renderSportsbookOpportunities();
- latestModel = null;
  renderWatchlist();
  clearTimeout(todayPicksExpiry);
  document.getElementById("todayPicksCards").replaceChildren();
