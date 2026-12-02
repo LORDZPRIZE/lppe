@@ -532,3 +532,26 @@ test("sportsbook opportunities require fresh matching markets and independent pr
  assert.equal(analyze(pair("A",20.5,120,120),now).arb.length,0);
  assert.equal(analyze([...lines,...pair("Conflicting game",20.5,300,-350,{eventId:"different"})],now).arb.length,0);
 });
+
+test("research windows disclose missing history and pushes", async () => {
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const start=html.indexOf("function recentPropResearch(");
+ const end=html.indexOf("function recentMinutesChange(",start);
+ const research=vm.runInNewContext(html.slice(start,end)+"\nrecentPropResearch");
+ const rows=research([{value:20},{value:21},{value:19},{value:null}],"MORE",20);
+ assert.equal(rows.length,4);
+ for(const row of rows){assert.equal(row.count,3);assert.equal(row.hits,1);assert.equal(row.pushes,1);}
+ assert.ok(research([],"LESS",20).every(row=>row.count===0 && row.hits===0));
+});
+test("NBA research view has no added provider requests", async () => {
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const source=html.slice(html.indexOf("function buildNBAResearch("),html.indexOf("let marketToolExpiry;"));
+ assert.ok(source.includes("function renderNBAResearch("));
+ assert.doesNotMatch(source,/\b(fetch|XMLHttpRequest|WebSocket|setInterval|setTimeout)\s*\(/);
+ let requests=0;
+ const build=vm.runInNewContext(source+"\nbuildNBAResearch",{
+  rankMarketProps:()=>[],fetch:()=>{requests++;throw Error("unexpected request");}
+ });
+ assert.equal(build(null,null,0).length,0);
+ assert.equal(requests,0);
+});
