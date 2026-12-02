@@ -120,7 +120,11 @@
         }
       ],
       "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external"
+      "verification": "external",
+      "recentResults": {
+        "hits": 8,
+        "games": 10
+      }
     },
     {
       "player": "Donovan Clingan",
@@ -139,7 +143,11 @@
         }
       ],
       "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external"
+      "verification": "external",
+      "recentResults": {
+        "hits": 9,
+        "games": 10
+      }
     },
     {
       "player": "Jonathan Kuminga",
@@ -188,7 +196,11 @@
         }
       ],
       "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external"
+      "verification": "external",
+      "recentResults": {
+        "hits": 8,
+        "games": 10
+      }
     },
     {
       "player": "Rudy Gobert",
@@ -203,7 +215,13 @@
         }
       ],
       "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external"
+      "verification": "external",
+      "recentResults": {
+        "hits": 7,
+        "games": 10
+      },
+      "hitProbability": 0.5407914020517831,
+      "probabilityBasis": "GameDay exact-line market, vig removed"
     },
     {
       "player": "Sidy Cissoko",
@@ -222,7 +240,11 @@
         }
       ],
       "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external"
+      "verification": "external",
+      "recentResults": {
+        "hits": 7,
+        "games": 10
+      }
     },
     {
       "player": "Toumani Camara",
@@ -241,7 +263,11 @@
         }
       ],
       "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external"
+      "verification": "external",
+      "recentResults": {
+        "hits": 7,
+        "games": 10
+      }
     },
     {
       "player": "Ja Morant",
@@ -256,7 +282,11 @@
         }
       ],
       "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external"
+      "verification": "external",
+      "recentResults": {
+        "hits": 7,
+        "games": 10
+      }
     },
     {
       "player": "Terrence Shannon Jr.",
@@ -271,7 +301,11 @@
         }
       ],
       "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external"
+      "verification": "external",
+      "recentResults": {
+        "hits": 6,
+        "games": 10
+      }
     },
     {
       "player": "Jonathan Kuminga",
@@ -290,7 +324,11 @@
         }
       ],
       "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external"
+      "verification": "external",
+      "recentResults": {
+        "hits": 6,
+        "games": 10
+      }
     },
     {
       "player": "Donovan Clingan",
@@ -324,7 +362,11 @@
         }
       ],
       "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external"
+      "verification": "external",
+      "recentResults": {
+        "hits": 8,
+        "games": 10
+      }
     },
     {
       "player": "Deni Avdija",
@@ -343,7 +385,11 @@
         }
       ],
       "startAt": "2026-12-02T04:00:00Z",
-      "verification": "external"
+      "verification": "external",
+      "recentResults": {
+        "hits": 8,
+        "games": 10
+      }
     }
   ]
 }
