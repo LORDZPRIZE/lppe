@@ -1,4 +1,4 @@
-import { liveRefreshSeconds, importPlayers, matchName, profiles, salaryCap, teamCode, unavailable } from "../../../fanduel-optimizer.js";
+import { availabilityHold, liveRefreshSeconds, importPlayers, matchName, nameVariant, samePlayerName, profiles, salaryCap, teamCode, unavailable } from "../../../fanduel-optimizer.js";
 
 const source = "https://www.dailyfantasyfuel.com/nba/projections/fanduel/";
 const scoreboards = {
@@ -223,34 +223,39 @@ export function addNBAProjections(pool,{rows,updatedAt},now) {
   if (!(age >= -120000 && age <= 2*60*60000) || !Array.isArray(rows) ||
       (Number.isFinite(pool.lockAt) && (now >= pool.lockAt || Date.parse(updatedAt) >= pool.lockAt))) return pool;
 
-  const key = (name,team,salary) => JSON.stringify([matchName(name),teamCode(team),Number(salary)]);
-  const slateTeams = new Set(pool.players.map(player => player.team));
+  const key = (name,team) => JSON.stringify([nameVariant(name),teamCode(team)]);
+  const slateTeams = new Set(pool.players.map(player => teamCode(player.team)));
   const projections = new Map();
   for (const row of rows) {
-    if (row.date !== pool.date || !row.name || !row.team || !row.opponent ||
-        !slateTeams.has(teamCode(row.team)) || !slateTeams.has(teamCode(row.opponent)) ||
-        teamCode(row.team) === teamCode(row.opponent)) continue;
+    const team = teamCode(row.team);
+    const opponent = teamCode(row.opponent);
+    if (row.date !== pool.date || !row.name || !slateTeams.has(team) ||
+        !slateTeams.has(opponent) || team === opponent) continue;
     const points = String(row.points ?? "").trim() ? Number(row.points) : NaN;
     if (!Number.isFinite(points) || points < 0) continue;
-    const identity = key(row.name,row.team,row.salary);
-    // An ambiguous identity is safer to leave on the salary feed's baseline.
-    projections.set(identity,projections.has(identity) ? null : {points,positions:String(row.positions ?? "").toUpperCase().split(/[\s/,;|-]+/),game:[teamCode(row.team),teamCode(row.opponent)].sort().join("/")});
+    const identity = key(row.name,team);
+    const positions = String(row.positions ?? "").toUpperCase().split(/[\s/,;|-]+/);
+    const game = [team,opponent].sort().join("/");
+    projections.set(identity,projections.has(identity) ? null : {...row,points,positions,game});
   }
 
-  const eligible = pool.players.filter(player => player.selection !== "exclude").length;
+  const canProject = player => player.selection !== "exclude" && !availabilityHold(player.status);
+  const eligible = pool.players.filter(canProject).length;
   const counts = new Map();
   for (const player of pool.players) {
-    const identity = key(player.name,player.team,player.salary);
+    const identity = key(player.name,player.team);
     counts.set(identity,(counts.get(identity) || 0)+1);
   }
   let matched = 0;
   const players = pool.players.map(player => {
-    if (player.selection === "exclude" || unavailable(player.status)) return player;
-    const identity = key(player.name,player.team,player.salary);
+    if (!canProject(player)) return player;
+    const identity = key(player.name,player.team);
     const projection = projections.get(identity);
-    if (counts.get(identity) !== 1 || !projection ||
-        (player.game?.includes("/") && player.game !== projection.game) ||
+    if (counts.get(identity) !== 1 || !projection || !samePlayerName(player.name,projection.name) ||
         !player.positions.some(position => projection.positions.includes(position))) return player;
+    const verifiedGame = player.game?.includes("/");
+    if (verifiedGame ? player.game !== projection.game :
+        matchName(player.name) !== matchName(projection.name) || player.salary !== Number(projection.salary)) return player;
     matched++;
     return {...player,points:projection.points,source:"Daily Fantasy Fuel",projectionUpdatedAt:new Date(updatedAt).toISOString(),
       ceiling:undefined};

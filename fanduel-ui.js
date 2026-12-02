@@ -3,7 +3,7 @@ import {initializeContestResultsHistory} from "./fanduel-results-history.js";
 import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-cfb-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
-import { availabilityHold, automaticSlateChoice, cfbMatchupIssue, matchName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
+import { availabilityHold, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
@@ -303,6 +303,19 @@ function injuryBlocked(error) {
   byId("fdBuildStatus").textContent="Build/export blocked: "+error.message;
 }
 
+function removeIneligibleLineups() {
+  const eligible = new Set(poolForBuild().filter(player=>player.selection!=="exclude").map(player=>player.id));
+  const valid = lineups.filter(lineup=>lineup.picks.every(({player})=>eligible.has(player.id)));
+  const removed = lineups.length-valid.length;
+  if (!removed) return false;
+  const highCeiling = valid.some(lineup=>Number.isFinite(lineup.ceiling));
+  byId("fdResults").replaceChildren();
+  renderLineups({lineups:valid},valid.length,highCeiling);
+  byId("fdBuildStatus").textContent = "Availability changed. Removed "+removed+" affected lineups and kept "+
+    valid.length+" eligible lineups. Rebuild to replace the removed lineups.";
+  return true;
+}
+
 function checkSlate(pool, profile, selectedSport) {
   const eligible = pool.filter(player => player.selection !== "exclude" && Number.isFinite(player.points));
   const games = [...new Set(pool.map(player => player.game).filter(Boolean))].sort();
@@ -405,13 +418,18 @@ function renderPlayerRows() {
     const meta = document.createElement("small");
     meta.className = "player-mobile-meta";
     const injury = availabilityLabel(player);
-    meta.textContent = [player.positions.join("/"),player.team,injury,player.source || "Missing projection"]
+    const projectionAt = Date.parse(player.projectionUpdatedAt);
+    const projectionAge = Date.now() - projectionAt;
+    const projectionSource = player.source ? player.source + (Number.isFinite(projectionAt) ?
+      " · "+new Date(projectionAt).toLocaleString()+(projectionAge > 7200000 ? " · stale" : "") :
+      player.source === "FanDuel FPPG" ? " · historical average" : " · update time unknown") : "Missing projection";
+    meta.textContent = [player.positions.join("/"),player.team,injury,projectionSource]
       .filter(Boolean).join(" · ");
     nameCell.append(meta);
     for (const [value,desktopOnly] of [
       [player.positions.join("/"),true],[player.team,true],[dollars.format(player.salary),false],
       [Number.isFinite(player.points) ? player.points.toFixed(1) : "—",false],
-      [player.source || "Missing",true],[injury || "—",true]
+      [projectionSource,true],[injury,true]
     ]) {
       const cell = row.insertCell();
       cell.textContent = value;
@@ -1524,7 +1542,9 @@ bulkButton.addEventListener("click",async()=>{
     if (Number.isFinite(slateLockAt) && slateLockAt<=Date.now()) throw new Error("This slate has locked.");
     const eligible=new Set(poolForBuild().filter(player=>player.selection!=="exclude").map(player=>player.id));
     if (selected.some(lineup=>lineup.picks.some(({player})=>!eligible.has(player.id)))) {
-      throw new Error("A checked lineup contains a player now held out. Rebuild before exporting.");
+      removeIneligibleLineups();
+      message = "A checked lineup was held out. Review the remaining checked lineups and export again.";
+      return;
     }
     downloadCSV(result.csv,result.filename);
     downloaded=true;
@@ -1547,22 +1567,22 @@ bulkButton.addEventListener("click",async()=>{
 });
 
 exportButton.addEventListener("click",async () => {
+  const built = lineups;
   if (sport.value==="NFL") {
     exportButton.disabled=true;
     try {
       await verifyNFLInjuries();
-      const eligible = new Set(poolForBuild().filter(p=>p.selection!=="exclude").map(p=>p.id));
-      if (lineups.some(l=>l.picks.some(({player})=>!eligible.has(player.id)))) throw new Error("A lineup contains a player now held out. Rebuild.");
-    } catch(error) { injuryBlocked(error); return; }
-    finally { exportButton.disabled=!lineups.length; }
+    } catch(error) {
+      if (built === lineups) byId("fdBuildStatus").textContent = "Review export blocked. "+error.message;
+      return;
+    } finally { exportButton.disabled=!lineups.length; }
   }
-  if (!lineups.length) return;
+  if (built !== lineups || !lineups.length) return;
   if (slateLockAt && slateLockAt <= Date.now()) {
     byId("fdBuildStatus").textContent = "Review export blocked because this slate has locked.";
     return;
   }
-  const eligible = new Set(poolForBuild().filter(p=>p.selection!=="exclude").map(p=>p.id));
-  if (lineups.some(l=>l.picks.some(({player})=>!eligible.has(player.id)))) { injuryBlocked(new Error("A lineup contains a player now held out. Rebuild.")); return; }
+  if (removeIneligibleLineups()) return;
   downloadCSV(reviewCSV(lineups,sport.value),"fanduel-"+sport.value.toLowerCase()+"-lineups-review.csv");
 });
 
@@ -1741,6 +1761,7 @@ async function checkNBAChanges() {
   const before=nbaRoleProjections(players).map(p=>({id:p.id,minutes:p.minutes}));
   if (await refreshNBAContext(slate,false,changes) && loadedLiveSlate===slate && !autoRequest && Date.now()<slateLockAt) {
     renderPlayers();
+    if (removeIneligibleLineups()) return;
     const previous=new Map(before.map(p=>[p.id,p.minutes]));
     const teams=new Set(changes.map(c=>c.team));
     const minutes=nbaRoleProjections(players).filter(p=>teams.has(p.team) && !unavailable(p.status) &&
@@ -1872,11 +1893,12 @@ async function refreshNBAContext(slate,initial,changes=[]) {
     }
     for (const team of starters.value?.teams || []) {
       if (Date.parse(team.start)<slateLockAt || new Date(team.start).toLocaleDateString("en-CA",{timeZone:"America/New_York"})!==slate.date) continue;
-      const names=new Set(team.starters.map(matchName));
-      const teammates=players.filter(p=>p.team===teamCode(team.team));
-      if (teammates.filter(p=>names.has(matchName(p.name))).length!==5) continue;
+      const names=new Map(team.starters.map(name=>[nameVariant(name),name]));
+      const teammates=players.filter(p=>teamCode(p.team)===teamCode(team.team));
+      const starters=teammates.filter(p=>samePlayerName(p.name,names.get(nameVariant(p.name))));
+      if (names.size!==5 || starters.length!==5 || new Set(starters.map(p=>nameVariant(p.name))).size!==5) continue;
       for (const p of teammates) {
-        const starting=names.has(matchName(p.name));
+        const starting=starters.includes(p);
         if (p.confirmedStarter!==starting) {
           if (!initial && (starting || p.confirmedStarter===true)) changes.push({id:p.id,name:p.name,team:p.team,status:starting?"confirmed starter":"confirmed bench",at:Date.now(),timeLabel:"observed"});
           p.confirmedStarter=starting;changed=true;
@@ -1884,19 +1906,21 @@ async function refreshNBAContext(slate,initial,changes=[]) {
       }
     }
     let excluded=0;
-    const reports=health.value?.reports || [];
     const now=Date.now();
+    const checkedAt=Date.parse(health.value?.checkedAt);
+    const freshHealth = checkedAt >= now-600000 && checkedAt <= now+30000 && Array.isArray(health.value?.reports);
+    const reports=freshHealth ? health.value.reports : [];
     const latest=new Map();
     for (const report of reports) {
       const when=Date.parse(report.updatedAt);
       if (!(when<=now && now-when<=72*3600000)) continue;
-      const id=teamCode(report.team)+":"+matchName(report.player);
+      const id=teamCode(report.team)+":"+nameVariant(report.player);
       if (!latest.has(id) || when>latest.get(id).when) latest.set(id,{...report,when});
     }
-    const ids=players.map(p=>p.team+":"+matchName(p.name));
+    const ids=players.map(p=>teamCode(p.team)+":"+nameVariant(p.name));
     for (const [i,p] of players.entries()) {
       const report=latest.get(ids[i]);
-      if (!report || ids.indexOf(ids[i])!==ids.lastIndexOf(ids[i]) ||
+      if (!report || !samePlayerName(p.name,report.player) || ids.indexOf(ids[i])!==ids.lastIndexOf(ids[i]) ||
           report.when<=(p.newsAt ?? 0)) continue;
       const returnDay=String(report.returnDate||"").slice(0,10);
       if (availabilityHold(report.status) && (!returnDay || returnDay>=slate.date || new Date(report.when).toLocaleDateString("en-CA",{timeZone:"America/New_York"})===slate.date)) {
@@ -1913,7 +1937,7 @@ async function refreshNBAContext(slate,initial,changes=[]) {
       }
     }
     byId("fdNewsStatus").textContent="Public NBA rotation history matched "+players.filter(p=>p.rotation).length+
-      " players · "+players.filter(p=>p.confirmedStarter===true).length+" confirmed starters. "+(health.status==="fulfilled" ? "Availability checked "+new Date().toLocaleTimeString()+"." : "Availability feed unavailable.")+
+      " players · "+players.filter(p=>p.confirmedStarter===true).length+" confirmed starters. "+(freshHealth ? "Injury report checked "+new Date(checkedAt).toLocaleTimeString()+"." : "Injury report unavailable or stale.")+
       (excluded ? " Newly ruled out: "+excluded+"." : "");
     return changed;
   } finally { slate.checking=false; }
@@ -2049,9 +2073,10 @@ setInterval(async () => {
   if (sport.value!=="NFL" || document.hidden || !lineups.length || optimizer) return;
   try {
     await verifyNFLInjuries();
-    const eligible = new Set(poolForBuild().filter(p=>p.selection!=="exclude").map(p=>p.id));
-    if (lineups.some(l=>l.picks.some(({player})=>!eligible.has(player.id)))) injuryBlocked(new Error("Injury status changed. Rebuild lineups."));
-  } catch(error) { injuryBlocked(error); }
+    removeIneligibleLineups();
+  } catch(error) {
+    byId("fdNewsStatus").textContent = error.message+" Fresh availability is required before export.";
+  }
 },300000);
 
 const benchmarkPanel = byId("fdBenchmark");
