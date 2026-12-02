@@ -14,7 +14,8 @@ self.addEventListener("message",({data}) => {
     const {players,count,difference,sport,options,highCeiling} = data;
     const searchLimit = data.deep ? 1000000 : 160000;
     if (data.tournament && sport === "NBA") {
-      self.postMessage(buildNBATournament(players,count,difference,searchLimit,options));
+      self.postMessage(buildNBATournament(players,count,difference,searchLimit,{...options,bounded:true,
+        onPhase:phase=>self.postMessage({phase})}));
       return;
     }
     if (data.tournament && ["NFL","CFB"].includes(sport)) {
@@ -24,7 +25,7 @@ self.addEventListener("message",({data}) => {
     const pool = highCeiling ? players.map(player => ({
       ...player,
       points:Number.isFinite(player.points) ? player.ceiling : NaN
-    })) : sport==="NBA" && options?.exactFirst ? nbaRoleProjections(players) : players;
+    })) : sport==="NBA" && (options?.exactFirst || options?.roleAdjusted) ? nbaRoleProjections(players) : players;
     const originals = highCeiling ? new Map(players.map(player => [player.id,player])) : null;
     function displayLineup(lineup) {
       if (!originals) return lineup;

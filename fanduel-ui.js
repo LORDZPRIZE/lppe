@@ -3,7 +3,7 @@ import {initializeContestResultsHistory} from "./fanduel-results-history.js";
 import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-cfb-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
-import { automaticSlateChoice, cfbMatchupIssue, matchName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
+import { availabilityHold, automaticSlateChoice, cfbMatchupIssue, matchName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
@@ -42,7 +42,6 @@ const stack = byId("fdStack");
 const depth = byId("fdSearchDepth");
 const refine = byId("fdRefine");
 const avoidQuestionable = byId("fdAvoidQuestionable");
-const uncertainAvailability = status => /^(q|questionable|gtd|game[ -]time decision|day[ -]to[ -]day|dtd)$/i.test(status || "");
 const objective = byId("fdObjective");
 const mode = byId("fdMode");
 const build = byId("fdBuild");
@@ -244,7 +243,10 @@ byId("fdUndoRemoval").addEventListener("click",() => {
 function clearLineups() {
   optimizer?.terminate();
   optimizer = undefined;
+  clearInterval(buildProgress?.clock);
+  clearTimeout(buildProgress?.deadline);
   buildProgress = undefined;
+  byId("fdBuildElapsed").hidden = true;
   byId("fdCancel").hidden = true;
   refine.hidden = true;
   build.disabled = false;
@@ -260,13 +262,26 @@ function clearLineups() {
   byId("fdResultsPanel").hidden = true;
 }
 
-const mandatoryInjuryHold = status => unavailable(String(status||"").trim()) || /^(PUP|NFI|RESERVE[ /-].*|PHYSICALLY UNABLE TO PERFORM|INJURED[ -]RESERVE)$/i.test(String(status||"").trim()) || /\b(injured reserve|out for season|ruled out|inactive|suspended|doubtful|questionable|non-football injury)\b/i.test(String(status||""));
 let nflInjuryHolds = new Set();
+function heldByAvailability(player) {
+  return availabilityHold(player.status) || (sport.value === "NFL" && nflInjuryHolds.has(player.id));
+}
 function poolForBuild() {
-  return players.map(player => mandatoryInjuryHold(player.status) ||
-    (sport.value==="NFL" && (nflInjuryHolds.has(player.id) || /^(jalen hurts|tyquan thornton|joshua palmer|josh palmer)$/i.test(player.name.trim()))) ||
-    uncertainAvailability(String(player.status||"").trim()) ?
-    {...player,selection:"exclude"} : player);
+  return players.map(player => heldByAvailability(player) ? {...player,selection:"exclude"} : player);
+}
+function availabilityLabel(player) {
+  if (sport.value === "NFL" && nflInjuryHolds.has(player.id)) return "Held by NFL injury report";
+  const status = String(player.status ?? "").trim();
+  if (heldByAvailability(player)) return player.injurySource ? status+" ("+player.injurySource+")" : status;
+  if (player.confirmedStarter === true) return "Confirmed starter";
+  const checked = player.newsAt ?? Date.parse(loadedLiveSlate?.updatedAt);
+  const age = Date.now() - checked;
+  if (/^(active|available|healthy|playing|probable)$/i.test(status)) {
+    if (!Number.isFinite(age)) return status+" · time unverified";
+    if (age < -120000 || age > 3600000) return status+" · stale status";
+    return status;
+  }
+  return status ? status+" · availability unverified" : "Availability unverified";
 }
 async function verifyNFLInjuries() {
   const pool = players;
@@ -278,7 +293,7 @@ async function verifyNFLInjuries() {
   if (pool!==players || sport.value!=="NFL") throw new Error("Player pool changed; retry.");
   const teams = new Set(data.teams);
   if (pool.some(p=>p.selection!=="exclude" && Number.isFinite(p.points) && !teams.has(teamCode(p.team,"NFL")))) throw new Error("NFL injury coverage is missing a slate team.");
-  const held = new Set(data.reports.filter(r=>mandatoryInjuryHold(r.status)||uncertainAvailability(r.status)||/^(injured|reserve|non-football injury)$/i.test(r.status)).map(r=>teamCode(r.team,"NFL")+":"+matchName(r.name)));
+  const held = new Set(data.reports.filter(r=>availabilityHold(r.status)).map(r=>teamCode(r.team,"NFL")+":"+matchName(r.name)));
   nflInjuryHolds = new Set(pool.filter(p=>held.has(teamCode(p.team,"NFL")+":"+matchName(p.name))).map(p=>p.id));
   byId("fdNewsStatus").textContent="NFL injury feed checked "+new Date().toLocaleTimeString()+" · "+nflInjuryHolds.size+" players held out.";
 }
@@ -389,7 +404,7 @@ function renderPlayerRows() {
     nameCell.textContent = player.name;
     const meta = document.createElement("small");
     meta.className = "player-mobile-meta";
-    const injury = player.injurySource ? player.status+" ("+player.injurySource+")" : player.status;
+    const injury = availabilityLabel(player);
     meta.textContent = [player.positions.join("/"),player.team,injury,player.source || "Missing projection"]
       .filter(Boolean).join(" · ");
     nameCell.append(meta);
@@ -411,12 +426,12 @@ function renderPlayerRows() {
       const option = document.createElement("option");
       option.value = value;
       option.textContent = label;
-      const blockedByStatus = Boolean(loadedLiveSlate && unavailable(player.status));
+      const blockedByStatus = heldByAvailability(player);
       option.disabled = (value !== "exclude" && blockedByStatus) ||
         (value === "lock" && !Number.isFinite(player.points));
       selection.append(option);
     }
-    selection.value = player.selection;
+    selection.value = heldByAvailability(player) ? "exclude" : player.selection;
     selection.addEventListener("change",() => {
       if (selection.value === "exclude") {
         removePlayer(player.id);
@@ -776,7 +791,7 @@ function renderLineups(result,requested,highCeiling) {
     meta.className = "lineup-meta";
     meta.textContent = dollars.format(lineup.salary)+" used · "+dollars.format(profiles[sport.value].salaryCap-lineup.salary)+" remaining";
     const historical = lineup.picks.filter(({player}) => player.source === "FanDuel FPPG").length;
-    const uncertain = lineup.picks.filter(({player}) => uncertainAvailability(player.status));
+    const uncertain = lineup.picks.filter(({player}) => /unverified|stale status/i.test(availabilityLabel(player)));
     if (historical) meta.append(" · "+historical+" using historical FPPG");
     if (uncertain.length) meta.append(" · Status to check: "+uncertain.map(({player}) => player.name).join(", "));
     if (highCeiling) meta.append(" · "+lineup.ceiling.toFixed(2)+" summed ceiling FPTS");
@@ -958,6 +973,8 @@ function buildVerifiedLineups(news=null) {
   const finish = () => {
     optimizer?.terminate();
     optimizer = undefined;
+    clearInterval(buildProgress?.clock);
+    clearTimeout(buildProgress?.deadline);
     byId("fdCancel").hidden = true;
     build.disabled = false;
   };
@@ -980,33 +997,62 @@ function buildVerifiedLineups(news=null) {
     byId("fdBuildStatus").textContent = "High Ceiling needs a numeric Ceiling column matched to players in this slate.";
     return finish();
   }
-  const activeWorker = new Worker("/fanduel-worker.js",{type:"module"});
-  optimizer = activeWorker;
   const options = {target:byId("fdTarget").value,fieldSize:Number(byId("fdFieldSize").value),exactFirst:objective.value === "projection",
     exposure:gpp ? exposure.valueAsNumber : 100,stack:byId("fdFootballStack").hidden ? 0 : Number(stack.value)};
   if (news && tournament && sport.value==="NBA") options.originalIds=news.original.lineups.map(roster=>roster.map(p=>p.id));
-  buildProgress = {lineups:[],limited:false,requested,highCeiling,tournament,exactFirst:options.exactFirst};
-  byId("fdCancel").hidden = false;
-  activeWorker.addEventListener("message",({data}) => {
-    if (optimizer !== activeWorker) return;
-    if (data.progress) {
-      buildProgress.lineups.push(data.progress);
-      buildProgress.limited = data.limited;
-      const completed = buildProgress.lineups.length;
-      byId("fdBuildStatus").textContent = completed === requested && tournament ?
-        "Ranking the completed lineups against modeled opponents…" :
-        "Building lineups… "+completed+" of "+requested+" complete.";
+  const pool = gpp ? candidates : candidates.map(player => ({...player,maxExposure:100}));
+  const payload={players:pool,highCeiling,tournament,count:requested,difference:gpp ? difference.valueAsNumber : 1,
+    sport:sport.value,deep:gpp && depth.value === "deep",options};
+  const cfbCapture=tournament && payload.sport==="CFB" && loadedLiveSlate && Number.isFinite(slateLockAt) ? {
+    startedAt:Date.now(),lockAt:slateLockAt,slateId:String(loadedLiveSlate.id),slate:loadedLiveSlate.name,
+    excluded:poolForBuild().filter(player=>player.selection==="exclude")
+  } : null;
+  const started = performance.now();
+  const elapsed = byId("fdBuildElapsed");
+  const status = byId("fdBuildStatus");
+  function startSearch(search, fallback = "") {
+    const isSimulation = search.tournament;
+    const searchSeconds = isSimulation ? 45 : search.deep ? 30 : 15;
+    const remaining = slateLockAt ? Math.min(searchSeconds * 1000, slateLockAt - Date.now()) : searchSeconds * 1000;
+    if (remaining <= 0) {
+      status.textContent = "The slate reached its first game start during the search.";
       return;
     }
-    finish();
-    buildProgress = undefined;
-    if (slateLockAt && slateLockAt <= Date.now()) {
-      byId("fdBuildStatus").textContent = "The slate reached its first game start during the search.";
-    } else if (data.error) byId("fdBuildStatus").textContent = data.error;
-    else {
+    const prefix = fallback ? "Projected points fallback · " : "";
+    const progress = {lineups:[],limited:false,requested,highCeiling,tournament:isSimulation,fallback};
+    buildProgress = progress;
+    build.disabled = true;
+    byId("fdCancel").hidden = false;
+    elapsed.hidden = false;
+    const updateElapsed = () => {
+      elapsed.textContent = Math.floor((performance.now() - started) / 1000) + " seconds elapsed";
+    };
+    updateElapsed();
+    progress.clock = setInterval(updateElapsed, 1000);
+    status.textContent = prefix + (isSimulation ? "Building candidates for tournament simulation…" : "Searching for valid lineups…");
+
+    function finishSearch(message, data) {
+      if (buildProgress !== progress) return;
+      updateElapsed();
+      finish();
+      buildProgress = undefined;
+      if (slateLockAt && slateLockAt <= Date.now()) {
+        status.textContent = "The slate reached its first game start during the search.";
+        return;
+      }
+      if (isSimulation && !data?.simulation) {
+        startSearch({...search,tournament:false,deep:false,options:{...options,exactFirst:false,roleAdjusted:true}},
+          message || "Tournament simulation produced no ranked lineups.");
+        return;
+      }
+      if (message && !data?.lineups.length) {
+        status.textContent = prefix + [fallback,message].filter(Boolean).join(" ");
+        return;
+      }
       renderLineups(data,requested,highCeiling);
+      status.textContent = prefix + [fallback,message,status.textContent].filter(Boolean).join(" ");
       if (loadedLiveSlate && lineups.length && slateLockAt > Date.now()) saveBuildHistory(data.baseline,data.ownershipForecast,data.simulation?.comparison,news,data.simulation?.newsComparison);
-      if (cfbCapture && lineups.length===requested && data.lineups.length===requested && data.baseline?.length===requested) {
+      if (cfbCapture && data.simulation && lineups.length===requested && data.lineups.length===requested && data.baseline?.length===requested) {
         try {
           const snapshot=makeCfbSnapshot(cfbCapture,payload,data,Date.now());
           saveCfbSnapshot(localStorage,snapshot);
@@ -1018,21 +1064,37 @@ function buildVerifiedLineups(news=null) {
       }
       if (news) showNewsComparison(news,data.simulation?.newsComparison);
     }
-  });
-  activeWorker.addEventListener("error",() => {
-    if (optimizer !== activeWorker) return;
-    finish();
-    buildProgress = undefined;
-    byId("fdBuildStatus").textContent = "The lineup builder could not start.";
-  });
-  const pool = gpp ? candidates : candidates.map(player => ({...player,maxExposure:100}));
-  const payload={players:pool,highCeiling,tournament,count:requested,difference:gpp ? difference.valueAsNumber : 1,
-    sport:sport.value,deep:gpp && depth.value === "deep",options};
-  const cfbCapture=tournament && payload.sport==="CFB" && loadedLiveSlate && Number.isFinite(slateLockAt) ? {
-    startedAt:Date.now(),lockAt:slateLockAt,slateId:String(loadedLiveSlate.id),slate:loadedLiveSlate.name,
-    excluded:poolForBuild().filter(player=>player.selection==="exclude")
-  } : null;
-  activeWorker.postMessage(payload);
+
+    let activeWorker;
+    try {
+      activeWorker = new Worker("/fanduel-worker.js",{type:"module"});
+    } catch {
+      finishSearch("The lineup builder could not start.");
+      return;
+    }
+    optimizer = activeWorker;
+    progress.deadline = setTimeout(() => {
+      finishSearch(isSimulation ? "Tournament simulation reached its time limit." : "The build reached its time limit.",
+        progress.lineups.length ? {...progress,limited:true} : undefined);
+    }, remaining);
+    activeWorker.addEventListener("message",({data}) => {
+      if (optimizer !== activeWorker) return;
+      if (data.phase) {
+        status.textContent = data.phase;
+      } else if (data.progress) {
+        progress.lineups.push(data.progress);
+        progress.limited = data.limited;
+        status.textContent = prefix + "Building lineups… " + progress.lineups.length + " of " + requested + " complete.";
+      } else {
+        finishSearch(data.error,data.error ? undefined : data);
+      }
+    });
+    activeWorker.addEventListener("error",() => {
+      finishSearch("The lineup builder could not complete.");
+    });
+    activeWorker.postMessage(search);
+  }
+  startSearch(payload);
 }
 refine.addEventListener("click",() => {
   depth.value = "deep";
@@ -1046,8 +1108,7 @@ byId("fdCancel").addEventListener("click",() => {
   const status = byId("fdBuildStatus");
   if (completed?.lineups.length && !(slateLockAt && slateLockAt <= Date.now())) {
     renderLineups(completed,completed.requested,completed.highCeiling);
-    status.textContent = "Build canceled. "+status.textContent+
-      (completed.tournament ? " Tournament simulation stopped before ranking." : "");
+    status.textContent = "Build canceled. "+(completed.fallback ? "Projected points fallback. "+completed.fallback+" " : "")+status.textContent;
     exportButton.focus();
   } else {
     status.textContent = "Build canceled. Your slate and player selections are ready for another build.";
@@ -1496,6 +1557,10 @@ exportButton.addEventListener("click",async () => {
     finally { exportButton.disabled=!lineups.length; }
   }
   if (!lineups.length) return;
+  if (slateLockAt && slateLockAt <= Date.now()) {
+    byId("fdBuildStatus").textContent = "Review export blocked because this slate has locked.";
+    return;
+  }
   const eligible = new Set(poolForBuild().filter(p=>p.selection!=="exclude").map(p=>p.id));
   if (lineups.some(l=>l.picks.some(({player})=>!eligible.has(player.id)))) { injuryBlocked(new Error("A lineup contains a player now held out. Rebuild.")); return; }
   downloadCSV(reviewCSV(lineups,sport.value),"fanduel-"+sport.value.toLowerCase()+"-lineups-review.csv");
@@ -1832,16 +1897,19 @@ async function refreshNBAContext(slate,initial,changes=[]) {
     for (const [i,p] of players.entries()) {
       const report=latest.get(ids[i]);
       if (!report || ids.indexOf(ids[i])!==ids.lastIndexOf(ids[i]) ||
-          report.when<=(p.newsAt??(Date.parse(slate.updatedAt)||0))) continue;
+          report.when<=(p.newsAt ?? 0)) continue;
       const returnDay=String(report.returnDate||"").slice(0,10);
-      if ((mandatoryInjuryHold(report.status) || uncertainAvailability(report.status)) && (!returnDay || returnDay>=slate.date || new Date(report.when).toLocaleDateString("en-CA",{timeZone:"America/New_York"})===slate.date)) {
+      if (availabilityHold(report.status) && (!returnDay || returnDay>=slate.date || new Date(report.when).toLocaleDateString("en-CA",{timeZone:"America/New_York"})===slate.date)) {
         changes.push({id:p.id,name:p.name,team:p.team,status:report.status,at:report.when,timeLabel:"reported",locked:p.selection==="lock"});
-        p.priorStatus=p.status;
-        p.priorSelection=p.selection==="lock"?"available":p.selection;
+        if (!p.newsAt || !Object.hasOwn(p,"priorSelection")) {
+          p.priorStatus=p.status;
+          p.priorSelection=p.selection==="lock"?"available":p.selection;
+        }
         p.status=report.status;p.selection="exclude";p.newsAt=report.when;changed=true;excluded++;
-      } else if (p.newsAt && /^(active|available)$/i.test(report.status)) {
+      } else if (Object.hasOwn(p,"priorSelection") && /^(active|available)$/i.test(report.status)) {
         changes.push({id:p.id,name:p.name,team:p.team,status:"available",at:report.when,timeLabel:"reported"});
-        p.status=p.priorStatus;p.selection=p.priorSelection;p.newsAt=report.when;changed=true;
+        p.status=availabilityHold(p.priorStatus) ? p.priorStatus : report.status;
+        p.selection=p.priorSelection;p.newsAt=report.when;changed=true;
       }
     }
     byId("fdNewsStatus").textContent="Public NBA rotation history matched "+players.filter(p=>p.rotation).length+

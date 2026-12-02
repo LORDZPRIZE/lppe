@@ -222,7 +222,8 @@ export function buildNBATournament(raw,count,difference,limit,options={}) {
   if (target === "top3" && !top3Places) throw new Error("A top-3% target needs at least 34 total entries.");
   const players=nbaRoleProjections(raw).sort((a,b)=>a.id.localeCompare(b.id));
   const rotations=teamRotations(players);
-  const baseline=buildLineups(raw,count,difference,limit,"NBA",{...options,exactFirst:true});
+  const searchOptions={...options,exactFirst:!options.bounded};
+  const baseline=buildLineups(raw,count,difference,limit,"NBA",searchOptions);
   if (!baseline.lineups.length) return baseline;
   const index=new Map(players.map((p,i)=>[p.id,i]));
   const candidates=new Map();
@@ -232,7 +233,7 @@ export function buildNBATournament(raw,count,difference,limit,options={}) {
   };
   baseline.lineups.forEach(add);
   const adjusted = players.some(p=>p.rotation?.length && p.source==="FanDuel FPPG");
-  const projected = adjusted ? buildLineups(players,count,difference,limit,"NBA",{...options,exactFirst:true}) : baseline;
+  const projected = adjusted ? buildLineups(players,count,difference,limit,"NBA",searchOptions) : baseline;
   projected.lineups.forEach(add);
   let limited=baseline.limited || projected.limited;
   const random=generator(seedFor(77419));
@@ -252,6 +253,7 @@ export function buildNBATournament(raw,count,difference,limit,options={}) {
     limited ||= varied.limited;
     varied.lineups.forEach(add);
   }
+  options.onPhase?.("Modeling opponent lineups…");
   let factors=ownershipFit(players);
   const size=entries-count;
   let field=opponentField(players,size,generator(seedFor(67211)),factors);
@@ -260,6 +262,7 @@ export function buildNBATournament(raw,count,difference,limit,options={}) {
     field=opponentField(players,size,generator(seedFor(67211)));
   }
   if (field.length<size) throw new Error("Insufficient eligible players to model the requested NBA field.");
+  options.onPhase?.("Simulating finishes and ranking lineups…");
   const counts = new Uint32Array(players.length);
   const freq=new Map();
   for(const lineup of field) {
