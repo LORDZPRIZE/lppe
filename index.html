@@ -356,6 +356,11 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    </div>
   </div>
   <div id="todayPicksCards" class="pick-grid"></div>
+  <details class="section" open>
+   <summary>Daily NBA Prop Research</summary>
+   <p id="dailyPropStatus" class="sub" role="status">Loading today’s watchlist…</p>
+   <ol id="dailyPropRows"></ol>
+  </details>
   <section id="todayReview" aria-labelledby="todayReviewHeading" hidden>
    <h3 id="todayReviewHeading">MORE and LESS to review</h3>
    <p class="sub">Research only. Each line shows the estimate and why it missed automatic approval.</p>
@@ -3499,6 +3504,64 @@ function refreshVisibleBoard() {
      sizeComparison.some(row=>row.inputs.some(({input})=>!input.disabled && input.value !== input.defaultValue))) return;
  scanAndRankProps();
 }
+async function loadDailyPropResearch() {
+ const status = document.getElementById("dailyPropStatus");
+ const rows = document.getElementById("dailyPropRows");
+ try {
+  const response = await fetch("/data/daily-nba-props.json",{cache:"no-store",signal:AbortSignal.timeout(8000)});
+  if (response.status === 404) {
+   status.textContent = "Today’s research has not been posted yet.";
+   return;
+  }
+  if (!response.ok) throw new Error("Research feed unavailable");
+  const report = await response.json();
+  const now = Date.now();
+  const researchedAt = Date.parse(report.researchedAt);
+  if (!Number.isFinite(researchedAt) || researchedAt > now || !Array.isArray(report.props)) throw new Error("Invalid research report");
+  if (pacificDay.format(researchedAt) !== pacificDay.format(now)) {
+   status.textContent = "Today’s research has not been posted yet.";
+   return;
+  }
+  const props = report.props.filter(prop => prop && Date.parse(prop.startAt)>now &&
+   pacificDay.format(Date.parse(prop.startAt)) === pacificDay.format(now) &&
+   typeof prop.player === "string" && typeof prop.market === "string" &&
+   Number.isFinite(prop.line) && ["MORE","LESS","PASS"].includes(prop.side) &&
+   ["live","public","external"].includes(prop.verification) && typeof prop.reason === "string"
+  ).slice(0,20);
+  const checked = new Intl.DateTimeFormat("en-US",{
+   timeZone:"America/Los_Angeles",hour:"numeric",minute:"2-digit",timeZoneName:"short"
+  }).format(researchedAt);
+  status.textContent = props.length ?
+   props.length + " upcoming research leads · Checked " + checked + ". Recheck the exact line and player status before using a lead." :
+   "No upcoming research leads available · Checked " + checked + ".";
+  for (const prop of props) {
+   const item = document.createElement("li");
+   const title = document.createElement("strong");
+   title.textContent = prop.player + " · " + prop.side + " " + prop.line + " " + prop.market;
+   const label = {live:"Live board at time of research",public:"Public PrizePicks line",external:"External line — verify in PrizePicks"}[prop.verification];
+   item.append(title,document.createTextNode(" · " + label + " · " + prop.reason));
+   for (const source of Array.isArray(prop.sources) ? prop.sources.slice(0,3) : []) {
+    if (typeof source?.label !== "string" || typeof source.url !== "string" || !source.url.startsWith("https://")) continue;
+    const link = document.createElement("a");
+    link.href = source.url;
+    link.textContent = source.label;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    item.append(document.createTextNode(" · "),link);
+   }
+   rows.append(item);
+  }
+  if (props.length) setTimeout(() => {
+   rows.replaceChildren();
+   loadDailyPropResearch();
+  },Math.max(1,Math.min(...props.map(prop=>Date.parse(prop.startAt)))-Date.now()));
+ } catch {
+  status.textContent = "Daily prop research is temporarily unavailable.";
+ }
+}
+
+loadDailyPropResearch();
+
 setInterval(refreshVisibleBoard,scanInterval);
 document.addEventListener("visibilitychange",refreshVisibleBoard);
 window.addEventListener("pageshow",refreshVisibleBoard);
