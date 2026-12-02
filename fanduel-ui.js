@@ -265,7 +265,7 @@ let nflInjuryHolds = new Set();
 function poolForBuild() {
   return players.map(player => mandatoryInjuryHold(player.status) ||
     (sport.value==="NFL" && (nflInjuryHolds.has(player.id) || /^(jalen hurts|tyquan thornton|joshua palmer|josh palmer)$/i.test(player.name.trim()))) ||
-    ((sport.value==="NFL" || avoidQuestionable.checked) && uncertainAvailability(player.status)) ?
+    uncertainAvailability(String(player.status||"").trim()) ?
     {...player,selection:"exclude"} : player);
 }
 async function verifyNFLInjuries() {
@@ -1496,6 +1496,8 @@ exportButton.addEventListener("click",async () => {
     finally { exportButton.disabled=!lineups.length; }
   }
   if (!lineups.length) return;
+  const eligible = new Set(poolForBuild().filter(p=>p.selection!=="exclude").map(p=>p.id));
+  if (lineups.some(l=>l.picks.some(({player})=>!eligible.has(player.id)))) { injuryBlocked(new Error("A lineup contains a player now held out. Rebuild.")); return; }
   downloadCSV(reviewCSV(lineups,sport.value),"fanduel-"+sport.value.toLowerCase()+"-lineups-review.csv");
 });
 
@@ -1832,11 +1834,11 @@ async function refreshNBAContext(slate,initial,changes=[]) {
       if (!report || ids.indexOf(ids[i])!==ids.lastIndexOf(ids[i]) ||
           report.when<=(p.newsAt??(Date.parse(slate.updatedAt)||0))) continue;
       const returnDay=String(report.returnDate||"").slice(0,10);
-      if (report.status==="Out" && ((/^\d{4}-\d{2}-\d{2}$/.test(returnDay) && returnDay>slate.date) || (!returnDay && new Date(report.when).toLocaleDateString("en-CA",{timeZone:"America/New_York"})===slate.date)) && !unavailable(p.status)) {
-        changes.push({id:p.id,name:p.name,team:p.team,status:"ruled out",at:report.when,timeLabel:"reported",locked:p.selection==="lock"});
+      if ((mandatoryInjuryHold(report.status) || uncertainAvailability(report.status)) && (!returnDay || returnDay>=slate.date || new Date(report.when).toLocaleDateString("en-CA",{timeZone:"America/New_York"})===slate.date)) {
+        changes.push({id:p.id,name:p.name,team:p.team,status:report.status,at:report.when,timeLabel:"reported",locked:p.selection==="lock"});
         p.priorStatus=p.status;
         p.priorSelection=p.selection==="lock"?"available":p.selection;
-        p.status="Out";p.selection="exclude";p.newsAt=report.when;changed=true;excluded++;
+        p.status=report.status;p.selection="exclude";p.newsAt=report.when;changed=true;excluded++;
       } else if (p.newsAt && /^(active|available)$/i.test(report.status)) {
         changes.push({id:p.id,name:p.name,team:p.team,status:"available",at:report.when,timeLabel:"reported"});
         p.status=p.priorStatus;p.selection=p.priorSelection;p.newsAt=report.when;changed=true;
