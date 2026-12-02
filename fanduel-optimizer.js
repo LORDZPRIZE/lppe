@@ -176,6 +176,13 @@ function recordNameVariant(groups,name,team) {
 }
 export const unavailable = status => /^(O|OUT|IR|INACTIVE|SUSPENDED|SUSP|DOUBTFUL|D|INJURED RESERVE|NOT WITH TEAM|G LEAGUE|G-LEAGUE)$/i.test(status || "");
 
+export function availabilityHold(status) {
+  const value = String(status ?? "").trim();
+  return unavailable(value) ||
+    /^(Q|GTD|DTD|PUP|NFI|IL(?:-?(?:10|15|60))?|(?:10|15|60)[ -]day IL|injured|day[ -]to[ -]day|game[ -]time decision|reserve|physically unable to perform|not playing|unavailable)$/i.test(value) ||
+    /^(?:reserve[ /-].*|questionable\b|doubtful\b|inactive\b|out\b|suspended\b)|\b(?:injured[ -]reserve|injured list|ruled out|non[ -]football injury)\b/i.test(value);
+}
+
 const isCheatsheet = rows => rows.length > 0 &&
   ["ppgprojection","slate","gamedate","opp"].every(key => key in rows[0]);
 const cheatsheetKey = row => JSON.stringify([row.slate,row.gamedate]);
@@ -343,7 +350,7 @@ export function importPlayers(salaryCSV, projectionCSV = "", sport = "NBA", {ins
         existing.points=points;
         existing.source=source;
       }
-      if (unavailable(status)) {
+      if (availabilityHold(status)) {
         existing.status = status;
         existing.selection = "exclude";
       } else if (!existing.status) {
@@ -352,7 +359,7 @@ export function importPlayers(salaryCSV, projectionCSV = "", sport = "NBA", {ins
       continue;
     }
     players.set(id,{id,name,positions,salary,team,points,gameDate:row.gamedate || undefined,confirmedStarter:/^(1|true|yes)$/i.test(row.starter) ? true : /^(0|false|no)$/i.test(row.starter) ? false : undefined,ceiling:readCeiling(row),ownership:readOwnership(row),source,projectionUpdatedAt:Number.isFinite(provided) ? projectionTime(row) : null,status,game,
-      selection:unavailable(status) ? "exclude" : "available"});
+      selection:availabilityHold(status) ? "exclude" : "available"});
   }
   if (!players.size) throw new Error("No compatible " + profile.name + " players found. Upload a CSV with ID, Name or Nickname, Position, Salary, and Team.");
   return {...applyPlayerProjections([...players.values()],projectionCSV,sport,{selectedSlate}),skipped,preview};
@@ -402,8 +409,9 @@ export function buildLineups(players, count, difference, searchLimit = 160000, s
       !Number.isInteger(difference) || difference < 1 || difference > roster.length) {
     throw new Error("Choose 1–20 lineups and a minimum difference of 1–" + roster.length + " players.");
   }
-  const eligible = players.filter(player => player.selection !== "exclude" && Number.isFinite(player.points));
-  const locked = players.filter(player => player.selection === "lock");
+  const available = players.filter(player => player.selection !== "exclude" && !availabilityHold(player.status));
+  const eligible = available.filter(player => Number.isFinite(player.points));
+  const locked = available.filter(player => player.selection === "lock");
   if (locked.some(player => !Number.isFinite(player.points))) throw new Error("A locked player is missing a projection.");
   const reservedSlots = fixedSlots.size ? 0 : requiredLockSlots(locked,profile);
   if (new Set(eligible.map(player => player.team)).size < 3) return {lineups:[],limited:false};

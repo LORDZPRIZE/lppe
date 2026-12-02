@@ -770,3 +770,44 @@ test("NFL simulations validate budgets and compare equal portfolios on fresh sha
   assert.throws(()=>compareNFLPortfolios(pool,a,b,{...options,opponentCount:5}),/modeled opponents/);
   assert.throws(()=>rankNFLTournament([...pool,pool[0]],a),/Duplicate NFL player ID/);
 });
+
+test("interactive NBA worker builds a valid portfolio from a 316-player slate with mandatory injury exclusions", async t => {
+  const positions = ["PG","SG","SF","PF","C"];
+  const held = ["Out","Q","Doubtful","Inactive","Suspended","10-day IL"];
+  const players = Array.from({length:316},(_,i) => ({
+    id:"fixture-"+i,
+    name:"Fixture "+i,
+    positions:[positions[i%5]],
+    team:"T"+(i%18),
+    game:"G"+Math.floor((i%18)/2),
+    salary:3900+(i*809)%5300,
+    points:i%43<held.length ? 200 : 13+(i*31)%420/10,
+    status:held[i%43] ?? "Active",
+    selection:i%43<held.length ? "lock" : "available"
+  }));
+  let onMessage;
+  const messages=[];
+  globalThis.self = {
+    addEventListener(type,handler) { onMessage=handler; },
+    postMessage(message) { messages.push(message); }
+  };
+  t.after(() => { delete globalThis.self; });
+  await import("../fanduel-worker.js");
+  onMessage({data:{players,count:20,difference:2,sport:"NBA",options:{exactFirst:true}}});
+  const result = messages.at(-1);
+  assert.equal(result.lineups.length,20);
+  assert.equal(result.exactFirst,false);
+  assert.equal(messages.filter(message=>message.progress).length,20);
+  for (const [index,lineup] of result.lineups.entries()) {
+    assert.equal(lineup.ids.size,9);
+    assert.ok(lineup.salary<=profiles.NBA.salaryCap);
+    const teams = new Map();
+    for (const {player,slot} of lineup.picks) {
+      assert.equal(player.status,"Active");
+      assert.ok(profiles.NBA.roster[slot][1].includes(player.positions[0]));
+      teams.set(player.team,(teams.get(player.team) ?? 0)+1);
+    }
+    assert.ok(teams.size>=3 && Math.max(...teams.values())<=profiles.NBA.maxTeam);
+    assert.ok(result.lineups.slice(0,index).every(other=>[...lineup.ids].filter(id=>other.ids.has(id)).length<=7));
+  }
+});
