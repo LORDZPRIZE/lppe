@@ -34,11 +34,12 @@ self.addEventListener("message",({data}) => {
     }
     const result = buildLineups(pool,count,difference,searchLimit,sport,{
       ...options,
+      exactFirst: sport === "NBA" ? false : options?.exactFirst,
       onLineup(lineup,limited) {
         self.postMessage({progress:displayLineup(lineup),limited});
       }
     });
-    result.exactFirst = Boolean(options?.exactFirst && result.lineups.length);
+    result.exactFirst = Boolean(options?.exactFirst && sport !== "NBA" && result.lineups.length && !result.limited);
     if (highCeiling) result.lineups = result.lineups.map(displayLineup);
     self.postMessage(result);
   } catch (error) {
