@@ -208,7 +208,7 @@ test("today ranks up to ten distinct upcoming props without automatic approval",
   });
   const build = vm.runInNewContext(
     source("function pickResearchCandidates","function automaticEvidence")+
-    source("function dailyPropCandidates","function dailyBuilderButton")+"\ndailyPropCandidates",{
+    source("function dailySportsbookResearch","function dailyBuilderButton")+"\ndailyPropCandidates",{
       pacificDay:new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles"}),
       supportedMarkets:new Map([["points","points"]]),
       rankMarketProps:lines=>lines,
@@ -597,4 +597,47 @@ test("research retains 20 verified game dates from existing scans without counti
  assert.equal(second["123"][0].values[0],22);
  assert.equal(second["123"][19].date,games[19].date);
  assert.equal(new Set(second["123"].map(game=>game.date)).size,20);
+});
+
+test("read-only sportsbook research never calls a paid feed and expires cached data",async t=>{
+  const store = mockKV();
+  const env = {PRIZEPICKS_BOARD:store,THE_ODDS_API_KEY:"test-key"};
+  t.mock.method(Date,"now",()=>now);
+  const upstream = t.mock.method(globalThis,"fetch",()=>assert.fail("Cache lookup called an upstream provider"));
+  const request = new Request("https://worker.example/api/lines/cached");
+  const get = async()=> (await worker.fetch(request,env)).json();
+  assert.deepEqual((await get()).lines,[]);
+  const line = {homeTeam:"Cleveland Cavaliers",awayTeam:"Chicago Bulls"};
+  await store.put("prop-evidence/odds-v2",JSON.stringify({connected:true,observedAt:now-10000,lines:[line]}));
+  assert.deepEqual((await get()).lines,[{...line,teams:["CLE","CHI"]}]);
+  await store.put("prop-evidence/odds-v2",JSON.stringify({connected:true,observedAt:now-30*60000,lines:[line]}));
+  assert.deepEqual((await get()).lines,[]);
+  assert.equal(upstream.mock.callCount(),0);
+});
+
+test("cached sportsbook leads require two exact-line books and a matching upcoming game",async ()=>{
+  const html = await readFile(new URL("../index.html",import.meta.url),"utf8");
+  const source = (from,to) => html.slice(html.indexOf(from),html.indexOf(to));
+  const build = vm.runInNewContext(
+    source("const modelPlayerKey","const modelTeamKey")+
+    source("const supportedMarkets","function rankMarketProps")+
+    source("function dailySportsbookResearch","function dailyPropCandidates")+"\ndailySportsbookResearch",
+    {modelTeamKey:team=>team}
+  );
+  const quote = (bookmaker,side,americanOdds,extra={})=>({
+    player:"Jose Smith",bookmaker,side,americanOdds,eventStart,eventId:"game",
+    updatedAt:observedAt,market:"Points",line:20.5,teams:["BOS","NYK"],...extra
+  });
+  const book = name=>[quote(name,"MORE",-160),quote(name,"LESS",130)];
+  const quotes = [...book("A"),...book("B")];
+  const model = {schedule:[{start:eventStart,teams:["NYK","BOS"]}],
+    players:[{player:"José Smith",team:"BOS"}]};
+  const upcoming = start=>Date.parse(start)>now;
+  const [result] = build(quotes,model,now,upcoming);
+  assert.equal(result.pick.side,"MORE");
+  assert.equal(result.pick.team,"BOS");
+  assert.ok(result.saved);
+  assert.equal(build(book("A"),model,now,upcoming).length,0);
+  assert.equal(build(quotes,{...model,schedule:[{start:eventStart,teams:["CHI","BOS"]}]},now,upcoming).length,0);
+  assert.equal(build(quotes,model,now+30*60000,upcoming).length,0);
 });

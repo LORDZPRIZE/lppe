@@ -556,6 +556,14 @@ export default {
       return response;
     }
     if (path === "/api/prizepicks") return prizePicksLines(env);
+    if (path === "/api/lines/cached") {
+      const cached = await env.PRIZEPICKS_BOARD?.get(oddsArchiveKey,"json");
+      const age = Date.now()-cached?.observedAt;
+      return json(cached?.connected && Array.isArray(cached.lines) && age>=0 && age<30*60000 ?
+        {...cached,lines:cached.lines.map(quote=>({...quote,
+          teams:[nbaTeamCode(quote.homeTeam),nbaTeamCode(quote.awayTeam)]
+        }))} : {connected:false,source:"cache",lines:[]});
+    }
     if (path === "/api/lines") {
       // Cache successful results for 15 minutes to reduce paid provider requests.
       const cache = caches.default;

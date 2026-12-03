@@ -2645,7 +2645,33 @@ function rankedPassReasons(counts) {
  return Object.entries(counts ?? {}).sort(([left,a],[right,b])=>b-a || left.localeCompare(right));
 }
 
-function dailyPropCandidates(board,sportsbook,modelData,report,now) {
+function dailySportsbookResearch(sportsbook,modelData,now,isUpcoming) {
+ const schedule = modelData?.schedule ?? [];
+ if (!schedule.length || !sportsbook?.length) return [];
+ const picks = [];
+ for (const quotes of indexMarketQuotes(sportsbook,now).values()) {
+  const [{player,market,line,eventStart,teams}] = quotes;
+  const start = Date.parse(eventStart);
+  if (!isUpcoming(eventStart) || line%1!==.5 || teams?.length!==2 || teams[0]===teams[1]) continue;
+  const games = schedule.filter(game=>Math.abs(Date.parse(game.start)-start)<=maxTipoffDifference &&
+   game.teams.length===2 && teams.every(team=>game.teams.some(code=>modelTeamKey(code)===team)));
+  if (games.length!==1) continue;
+  const match = (modelData.players || []).filter(row=>modelPlayerKey(row.player)===modelPlayerKey(player) &&
+   teams.includes(modelTeamKey(row.team)));
+  if (match.length!==1) continue;
+  const {more,estimates,expiresAt} = compareExactMarketQuotes(quotes,start);
+  if (!Number.isFinite(more) || more===.5) continue;
+  const side = more>.5 ? "MORE" : "LESS";
+  picks.push({
+   pick:{player,market,line,eventStart,side,team:match[0].team,chance:Math.max(more,1-more),expiresAt},
+   source:estimates.length+" sportsbooks · confirm PrizePicks line",
+   saved:true
+  });
+ }
+ return picks.sort((a,b)=>b.pick.chance-a.pick.chance);
+}
+
+function dailyPropCandidates(board,sportsbook,modelData,report,now,researchQuotes = []) {
  const today = pacificDay.format(now);
  const isUpcoming = date => {
   const time = Date.parse(date);
@@ -2674,7 +2700,8 @@ function dailyPropCandidates(board,sportsbook,modelData,report,now) {
  const checked = Date.parse(report?.researchedAt);
  const reported = checked <= now && pacificDay.format(checked)===today ? report.props.flatMap(prop=>{
   if (!prop || !isUpcoming(prop.startAt) || typeof prop.player!=="string" || typeof prop.market!=="string" ||
-      !Number.isFinite(prop.line) || !["MORE","LESS"].includes(prop.side) ||
+      !supportedMarkets.has(prop.market.trim().toLowerCase()) ||
+      !Number.isFinite(prop.line) || prop.line<0 || !["MORE","LESS"].includes(prop.side) ||
       !["live","public","external"].includes(prop.verification)) return [];
   const chance = Number.isFinite(prop.hitProbability) && prop.hitProbability>.5 && prop.hitProbability<1 &&
    typeof prop.probabilityBasis==="string" && prop.probabilityBasis.trim() ? prop.hitProbability : null;
@@ -2685,7 +2712,8 @@ function dailyPropCandidates(board,sportsbook,modelData,report,now) {
  const sorted = rows=>rows.filter(({pick})=>pick.chance>.5).sort((a,b)=>b.pick.chance-a.pick.chance);
  const seen = new Set();
  const picks = [];
- for (const row of [...sorted(ranked),...sorted(saved),...reported]) {
+ for (const row of [...sorted(ranked),...sorted(saved),
+   ...dailySportsbookResearch(researchQuotes,modelData,now,isUpcoming),...reported]) {
   const {pick} = row;
   const player = modelPlayerKey(pick.player);
   const market = supportedMarkets.get(pick.market.trim().toLowerCase()) || pick.market.trim().toLowerCase();
@@ -2746,18 +2774,24 @@ function renderTodayPicks() {
  const list = document.getElementById("todayPicksCards");
  const board = latestBoard?.prizePicks;
  const now = Date.now();
- const rows = dailyPropCandidates(board,latestBoard?.sportsbook,latestModel,dailyResearch,now);
+ const rows = dailyPropCandidates(board,latestBoard?.sportsbook,latestModel,dailyResearch,now,latestBoard?.researchQuotes);
  list.replaceChildren();
  timing.hidden = true;
  if (!rows.length) {
-  status.textContent = "No supported props for upcoming NBA games are available yet.";
+  const hasUpcoming = latestModel?.schedule?.some(game=>Date.parse(game.start)>now &&
+   pacificDay.format(Date.parse(game.start))===pacificDay.format(now));
+  status.textContent = hasUpcoming
+   ? "NBA games are scheduled today. Waiting for fresh PrizePicks lines or usable sportsbook research."
+   : "No supported props for upcoming NBA games are available yet.";
   showNextPrizePicksSnapshot(timing,now);
   return;
  }
  const live = rows.filter(row=>!row.saved).length;
  status.textContent = live===rows.length ? rows.length+" picks from the current PrizePicks board." :
   live ? live+" current-board picks and "+(rows.length-live)+" saved research leads." :
-   "Showing "+rows.length+" saved research leads. Confirm exact lines before using them.";
+   (board?.lines?.some(prop=>!board.savedBoard && !comparisonIssue(prop,now,pacificDay.format(now)))
+    ? "Showing "+rows.length+" research leads. Confirm the exact lines in PrizePicks."
+    : "No fresh PrizePicks lines. Showing "+rows.length+" research leads. Confirm the exact lines in PrizePicks.");
  const expiries = [];
  for (const {pick,source,saved,report} of rows) {
   const item = document.createElement("li");
@@ -2806,7 +2840,7 @@ function renderTodayPicks() {
    expiries.push(Date.parse(pick.observedAt)+maxQuoteAge,pick.expiresAt ?? Infinity);
   }
   if (details.childElementCount>1) item.append(details);
-  expiries.push(Date.parse(pick.eventStart));
+  expiries.push(Date.parse(pick.eventStart),pick.expiresAt ?? Infinity);
   list.append(item);
  }
  const expires = Math.min(...expiries.filter(time=>time>now));
@@ -3170,7 +3204,7 @@ function useLatestBoard() {
  renderOutsideOptimizer();
  renderTodayPicks();
  renderWatchlist();
- if (latestBoard) renderMarketBoard(latestBoard.prizePicks,latestBoard.sportsbook,latestBoard.needsOdds);
+ if (latestBoard?.prizePicks) renderMarketBoard(latestBoard.prizePicks,latestBoard.sportsbook,latestBoard.needsOdds);
  if (latestModel) renderNBAModel(latestBoard?.prizePicks,{
   tier:document.getElementById("rankTier").value,side:document.getElementById("rankSide").value
  });
@@ -3179,11 +3213,22 @@ for (const id of ["rankTier","rankSide","minBooks"]) {
  document.getElementById(id).addEventListener("change",useLatestBoard);
 }
 document.getElementById("liveBoardPlayer").addEventListener("input",() => {
- if (latestBoard) renderMarketBoard(latestBoard.prizePicks,latestBoard.sportsbook,latestBoard.needsOdds,{searchOnly:true});
+ if (latestBoard?.prizePicks) renderMarketBoard(latestBoard.prizePicks,latestBoard.sportsbook,latestBoard.needsOdds,{searchOnly:true});
 });
-findEntries.addEventListener("click",() => latestBoard ? useLatestBoard() : scanAndRankProps());
+findEntries.addEventListener("click",() => latestBoard?.prizePicks ? useLatestBoard() : scanAndRankProps());
 entrySize.addEventListener("change",renderSuggestions);
 generateDifferent.addEventListener("click",showSuggestionBatch);
+
+async function loadCachedSportsbookResearch() {
+ try {
+  const response = await fetch(API_URL+"/api/lines/cached",{signal:AbortSignal.timeout(5500)});
+  if (!response.ok) return [];
+  const data = await response.json();
+  return data.connected && Array.isArray(data.lines) ? data.lines : [];
+ } catch {
+  return [];
+ }
+}
 
 async function scanAndRankProps() {
  if (rankButton.disabled) return false;
@@ -3213,6 +3258,7 @@ async function scanAndRankProps() {
  estimateSource.disabled = true;
  const modelRequest = loadNBAModel();
  const availabilityRequest = loadNBAAvailability();
+ const researchRequest = loadCachedSportsbookResearch();
  try {
   const prizePicks = await loadPrizePicksLines(true);
   if (!prizePicks) status.textContent = document.getElementById("prizePicksStatus").textContent;
@@ -3228,7 +3274,7 @@ async function scanAndRankProps() {
   if (needsOdds) status.textContent = "Checking sportsbook quotes…";
   const sportsbook = needsOdds ? await loadSportsbookLines() : undefined;
   nbaAvailability = await availabilityRequest;
-  if (prizePicks) latestBoard = {prizePicks,sportsbook,needsOdds};
+  latestBoard = {prizePicks,sportsbook,needsOdds,researchQuotes:await researchRequest};
   useLatestBoard();
   updatePrizePicksHealth(prizePicks);
   return true;
