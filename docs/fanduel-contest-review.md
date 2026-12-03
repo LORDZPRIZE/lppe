@@ -14,3 +14,30 @@ The leaderboard provides gross payouts but does not itself establish contest ent
 ## Saved results history
 
 When a user reviews a leaderboard, LPPE saves one contest summary in that browser's local storage. The history panel also accepts several prior leaderboard CSVs in one batch. Re-uploading the same contest entries updates that record instead of counting them twice. The summary reports entry fees, gross prizes, net return, ROI, cash rate, best rank, and entry IDs. Attach the LPPE lineup review CSV to keep its projection source and timestamp coverage with the contest record. Use **Export history JSON** and **Restore history** to back up or move the history to another browser. This client-side history does not upload user data or change projection weights; use settled contests and pre-lock inputs for separate, validated model calibration.
+
+## Private Historical Vault database
+
+For permanent storage, run the SQLite importer with Python 3.9 or newer. Pass only
+FanDuel leaderboard exports named `<slate-id>-<contest-id>.csv` or
+`leaderboard_<slate-id>-<contest-id>.csv`. The IDs come from the filename.
+Sport comes from the CSV sport field or a recognized token in the contest name.
+The start time is stored as written by FanDuel.
+
+```bash
+python3 scripts/fanduel_history_vault.py vault.sqlite3 leaderboard_137125-281697798.csv \
+  --username STAYONTHESIDELINEZ --export-history lppe-fanduel-contest-history.json
+```
+
+Keep the database private. It contains the full field, including entry names and
+raw exports. Each import is atomic. Matching source SHA-256 values are skipped,
+and a different export for an existing contest is reported for reconciliation
+before it can replace any results. The `sources` table retains gzip-compressed,
+byte-for-byte originals. `entries` retains FanDuel roster slots and player IDs
+as JSON, and `players` retains salary, ownership and actual points. Missing
+lineups or values stay null.
+
+Query `verified_contest_roi` for contest returns and `cumulative_roi` for
+cost-weighted totals, using the lowercase FanDuel handle. Money columns use
+integer cents. Missing fees or unsettled results are excluded from verified ROI.
+The JSON export includes only the selected user's entries. Load it in
+**Historical Vault → Restore history** on the FanDuel dashboard.

@@ -415,8 +415,8 @@ textarea {
   </form>
   <p id="fdContestResult" role="status"></p>
   <details id="fdContestHistoryPanel" open>
-   <summary>Saved contest learning history</summary>
-   <p>Each reviewed contest is saved in this browser and deduplicated by its entries. Attach the LPPE review CSV to retain projection source and timestamp coverage.</p>
+   <summary>Historical Vault</summary>
+   <p>Review contest results saved in this browser. Restore a Historical Vault JSON export to view imported results, or attach an LPPE review CSV to retain its projection source and timestamps.</p>
    <p>For older results, enter your username above and select multiple leaderboard CSVs here.</p>
    <form id="fdContestHistoryImport" class="controls">
     <label>Past FanDuel leaderboard CSVs <input id="fdContestHistoryFiles" type="file" accept=".csv,text/csv" multiple required></label>
@@ -433,7 +433,7 @@ textarea {
  </section>
 </main>
 <script type="module">
-import("/fanduel-ui.js?release=slate-recovery").catch(() => {
+import("/fanduel-ui.js?release=historical-vault").catch(() => {
   document.getElementById("fdStatus").textContent =
     "The optimizer could not start. Reload the page and try again.";
 });
