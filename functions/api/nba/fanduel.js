@@ -15,7 +15,7 @@ function reply(data,status = 200) {
   return Response.json(data,{status,headers:noStore});
 }
 
-function easternDay(timestamp) {
+export function easternDay(timestamp) {
   const parts = Object.fromEntries(eastern.formatToParts(timestamp).map(({type,value}) => [type,value]));
   return parts.year + "-" + parts.month + "-" + parts.day;
 }
@@ -43,7 +43,7 @@ export async function readPublicSlate(response) {
 const pairing = (team,opponent) => [teamCode(team),teamCode(opponent)].sort().join(":");
 const csvCell = value => '"' + String(value).replaceAll('"','""') + '"';
 
-export function normalizePublicSlate({rows,updatedAt},events,now) {
+export function normalizePublicSlate({rows,updatedAt},events,now,{requireBuildable = true} = {}) {
   const dates = new Set(rows.map(row => row.date));
   const [date] = dates;
   const age = now-Date.parse(updatedAt);
@@ -73,7 +73,7 @@ export function normalizePublicSlate({rows,updatedAt},events,now) {
   const usable = players.filter(player => player.selection !== "exclude" && Number.isFinite(player.points));
   if (usable.length < 9 || usedGames.size < 2) return {error:"The public pool does not have enough eligible players."};
   const cheapest = usable.map(player=>player.salary).sort((a,b)=>a-b).slice(0,9);
-  if (cheapest.reduce((total,salary)=>total+salary,0) > salaryCap) {
+  if (requireBuildable && cheapest.reduce((total,salary)=>total+salary,0) > salaryCap) {
     return {error:"The public preview omits the lower-salary players needed to build under $60,000. Connect the salary API or import your contest CSV."};
   }
   for (const player of players) if (player.source) {
@@ -313,7 +313,7 @@ async function currentNBAInjuries() {
   }
 }
 
-async function currentNBAProjections() {
+export async function currentNBAProjections() {
   try {
     const response = await fetch(source,{signal:AbortSignal.timeout(3500)});
     return response.ok ? await readPublicSlate(response) : null;
@@ -322,7 +322,7 @@ async function currentNBAProjections() {
   }
 }
 
-async function readSchedule(sport,date,timeout = 3500) {
+export async function readSchedule(sport,date,timeout = 3500) {
   const params = sport==="CFB" ? "&groups=80&limit=300" : "";
   const schedule = await fetch(scoreboards[sport]+date.replaceAll("-","")+params,{signal:AbortSignal.timeout(timeout)});
   if (!schedule.ok) throw new Error(sport+" schedule unavailable");

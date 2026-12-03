@@ -41,3 +41,26 @@ cost-weighted totals, using the lowercase FanDuel handle. Money columns use
 integer cents. Missing fees or unsettled results are excluded from verified ROI.
 The JSON export includes only the selected user's entries. Load it in
 **Historical Vault → Restore history** on the FanDuel dashboard.
+
+## Automatic NBA projection archive
+
+The scheduled LPPE Worker checks the existing public Daily Fantasy Fuel NBA
+projection source every 15 minutes from 9 a.m. Eastern. It saves snapshots
+within four hours of a verified upcoming lock, with the source update time,
+capture time and slate lock time. The source update must be at most two hours
+old. Repeated downloads of the same source version for a slate reuse its
+existing archive record.
+
+A verified FanDuel Main snapshot uses official player IDs from the existing
+salary cache. The public preview uses the projection feed's IDs and its
+ESPN-confirmed upcoming games. Use official-ID snapshots for direct FanDuel
+contest replay. Treat preview snapshots as coverage for player-level research
+until their IDs and slate are reconciled. The scheduled job uses the public
+projection and schedule sources plus the cache-only salary recovery route.
+Missing projections stay null. No final scores enter this archive.
+
+Find saved JSON under **FanDuel → Review → Historical Vault → Archived NBA
+pre-lock projections**. The date uses Eastern time, and the snapshot labels
+display in the browser's time zone. Automatic capture starts at deployment and
+covers NBA. Previously closed contests require separate, timestamped originals
+for replay.

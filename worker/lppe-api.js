@@ -1,3 +1,4 @@
+import {archivedNBAProjections,captureNBAPrelock,validArchiveDate} from "./nba-prelock.js";
 import {captureOffers,updateScorecard,market as nbaPropMarket,team as nbaTeamCode} from "./prop-evidence.js";
 import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
 // LPPE Cloudflare Worker — deploy this separately to lppe-api after configuring secrets.
@@ -475,7 +476,11 @@ export class PrizePicksRefresh {
 }
 
 export default {
-  async scheduled(controller,env) {
+  async scheduled(controller,env,ctx) {
+    if (ctx && env.PRIZEPICKS_BOARD) {
+      ctx.waitUntil(captureNBAPrelock(env.PRIZEPICKS_BOARD,ORIGIN)
+        .catch(() => console.log("NBA pre-lock archive capture failed")));
+    }
     if(env.DFS_ARCHIVE && env.DFS_BENCHMARK_URL) {
       const sport = BENCHMARK_SPORTS[Math.floor(controller.scheduledTime/900000)%BENCHMARK_SPORTS.length];
       try { await refreshBenchmark(env,sport); } catch { console.log("DFS benchmark archive refresh failed"); }
@@ -506,6 +511,16 @@ export default {
     const path = new URL(request.url).pathname;
     if (path === "/" || path === "/health") return json({
       app:"LPPE",status:"online",version:"0.7",revision:env.LPPE_VERSION?.id ?? null,tag:env.LPPE_VERSION?.tag ?? null,message:"LPPE API is running"});
+    if (path === "/api/dfs/prelock/nba") {
+      if (!env.PRIZEPICKS_BOARD) return json({error:"Projection archive storage unavailable."},503);
+      const {searchParams} = new URL(request.url);
+      const date = searchParams.get("date");
+      if (!validArchiveDate(date)) return json({error:"Choose a valid date (YYYY-MM-DD Eastern)."},400);
+      const key = searchParams.get("snapshot");
+      const result = await archivedNBAProjections(env.PRIZEPICKS_BOARD,date,key);
+      if (!result) return json({error:"Snapshot not found."},404);
+      return key === null ? json({date,snapshots:result}) : json(result);
+    }
     if (path === "/api/dfs/benchmark") {
       if (!env.DFS_ARCHIVE || !env.DFS_BENCHMARK_URL) return json({
         configured:false,reason:env.DFS_ARCHIVE ? "missing_feed" : "missing_storage",sports:BENCHMARK_SPORTS

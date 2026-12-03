@@ -417,6 +417,15 @@ textarea {
   <details id="fdContestHistoryPanel" open>
    <summary>Historical Vault</summary>
    <p>Review contest results saved in this browser. Restore a Historical Vault JSON export to view imported results, or attach an LPPE review CSV to retain its projection source and timestamps.</p>
+   <details>
+    <summary>Archived NBA pre-lock projections</summary>
+    <form id="fdPrelockArchive" class="controls">
+     <label>Slate date (Eastern) <input type="date" name="date" required></label>
+     <button type="submit">Find snapshots</button>
+    </form>
+    <p id="fdPrelockArchiveStatus" role="status"></p>
+    <ul id="fdPrelockArchiveResults"></ul>
+   </details>
    <p>For older results, enter your username above and select multiple leaderboard CSVs here.</p>
    <form id="fdContestHistoryImport" class="controls">
     <label>Past FanDuel leaderboard CSVs <input id="fdContestHistoryFiles" type="file" accept=".csv,text/csv" multiple required></label>
@@ -433,7 +442,7 @@ textarea {
  </section>
 </main>
 <script type="module">
-import("/fanduel-ui.js?release=historical-vault").catch(() => {
+import("/fanduel-ui.js?release=nba-prelock-archive").catch(() => {
   document.getElementById("fdStatus").textContent =
     "The optimizer could not start. Reload the page and try again.";
 });

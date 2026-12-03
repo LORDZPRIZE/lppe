@@ -1,6 +1,6 @@
 import { attachSlateGames } from "./fanduel.js";
 
-function verifiedMain(pool,date,now) {
+export function verifiedMain(pool,date,now) {
   if (pool?.poolType !== "salary feed" || pool.date !== date || !(pool.lockAt > now) ||
       !Number.isInteger(pool.gameCount) || pool.gameCount < 2 ||
       !Array.isArray(pool.players) || pool.players.length < 9 ||
