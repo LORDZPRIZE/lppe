@@ -46,7 +46,7 @@ The JSON export includes only the selected user's entries. Load it in
 
 The scheduled LPPE Worker checks the existing public Daily Fantasy Fuel NBA
 projection source every 15 minutes from 9 a.m. Eastern. It saves snapshots
-within four hours of a verified upcoming lock, with the source update time,
+before a verified slate lock, with the source update time,
 capture time and slate lock time. The source update must be at most two hours
 old. Repeated downloads of the same source version for a slate reuse its
 existing archive record.

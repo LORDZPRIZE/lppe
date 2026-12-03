@@ -7,7 +7,6 @@ import {verifiedMain} from "../functions/api/nba/saved-main.js";
 const prefix = "dfs/prelock/nba/v1/";
 const hour = 3600000;
 const freshness = 2*hour;
-const captureWindow = 4*hour;
 const easternHour = new Intl.DateTimeFormat("en-US",{
   timeZone:"America/New_York",hour:"numeric",hourCycle:"h23"
 });
@@ -64,7 +63,7 @@ export async function captureNBAPrelock(storage,origin,{
   const slateId = scope === "verified-fanduel-main" ? verifiedSlateId : null;
   const capturedAt = now();
   if (!(updatedAt <= capturedAt && capturedAt < pool.lockAt &&
-      pool.lockAt-capturedAt <= captureWindow && capturedAt-updatedAt <= freshness)) return;
+      capturedAt-updatedAt <= freshness)) return;
 
   const players = pool.players.map(player => {
     const projected = player.source === "Daily Fantasy Fuel" &&
