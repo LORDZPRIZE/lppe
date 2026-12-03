@@ -6,7 +6,7 @@ const currency = new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}
 const percent = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
 const money = value => {
   const text=String(value ?? "").trim();
-  if (!text) return null;
+  if (!text || text.toLowerCase()==="null") return null;
   const number=Number(text.replace(/[$,]/g,""));
   return Number.isFinite(number) ? number : null;
 };
@@ -60,6 +60,8 @@ function makeRecord(rows, reviewRows, username, leaderboardFile, reviewFile) {
   const ids=own.map(row=>String(row.entryid).trim()).sort();
   if (new Set(ids).size!==ids.length) throw new Error("The leaderboard repeats one of your entry IDs.");
   const contestName=String(rows.find(row=>row.contestinfo==="Contest Name")?.contestvalue || leaderboardFile.name).trim();
+  const identity=/^(?:leaderboard_)?(\d+)-(\d+)\.csv$/i.exec(leaderboardFile.name);
+  const metadata=Object.fromEntries(rows.filter(row=>row.contestinfo).map(row=>[row.contestinfo,row.contestvalue]));
   const feeRows=rows.filter(row=>row.contestinfo==="Entry Fee").map(row=>money(row.contestvalue)).filter(Number.isFinite);
   const fee=feeRows.length && feeRows.every(value=>value===feeRows[0]) ? feeRows[0] : null;
   const entryResults=own.map(row=>({
@@ -80,7 +82,9 @@ function makeRecord(rows, reviewRows, username, leaderboardFile, reviewFile) {
   const fieldSize=money(seatRow?.contestvalue);
   const rankValues=entryResults.map(row=>row.rank).filter(Number.isFinite);
   return {
-    key,contestName,username,leaderboardFile:leaderboardFile.name,reviewFile:reviewFile?.name || null,
+    key,contestName,username,contestId:identity?.[2] || null,slateId:identity?.[1] || null,
+    sport:metadata.Sport || /\b(NBA|WNBA|NFL|CFB|CBB|MLB|NHL|PGA|NASCAR|MMA|UFC|MLS|EPL)\b/i.exec(contestName)?.[1]?.toUpperCase() || null,
+    slate:metadata.Slate || null,startsAt:metadata["Start Time"] || null,leaderboardFile:leaderboardFile.name,reviewFile:reviewFile?.name || null,
     importedAt:new Date().toISOString(),entryIds:ids,entries:entryResults,
     fieldSize:fieldSize ?? entries.length,userEntries:own.length,entryFee:fee,entryFeeSource:fee===null ? null : "FanDuel leaderboard metadata",
     totalEntryFees:entryFees,grossWinnings:gross,net,roi:net!==null && entryFees>0 ? net/entryFees : null,
@@ -89,14 +93,29 @@ function makeRecord(rows, reviewRows, username, leaderboardFile, reviewFile) {
   };
 }
 
-function saveRecord(record) {
-  const history=readHistory();
-  const existing=history.find(item=>item.key===record.key);
-  if (!record.projectionReview && existing?.projectionReview) {
-    record.projectionReview=existing.projectionReview;
-    record.reviewFile=existing.reviewFile;
+function mergeRecord(history, record) {
+  const matches=history.filter(row=>row.key===record.key ||
+    (record.contestId && row.contestId===record.contestId &&
+      normalizeHandle(row.username)===normalizeHandle(record.username)));
+  const previous=matches[0];
+  if (previous) {
+    for (const field of ["contestId","slateId","sport","slate","startsAt"]) {
+      record[field] ??= previous[field];
+    }
+    if (!record.projectionReview) {
+      record.projectionReview=previous.projectionReview;
+      record.reviewFile=previous.reviewFile;
+    }
+    const priorEntries=new Map(previous.entries.map(entry=>[entry.entryId,entry]));
+    record.entries=record.entries.map(entry=>({
+      ...entry,lineup:entry.lineup ?? priorEntries.get(entry.entryId)?.lineup ?? null
+    }));
   }
-  localStorage.setItem(STORAGE_KEY,JSON.stringify([record,...history.filter(item=>item.key!==record.key)].slice(0,MAX_HISTORY)));
+  return [record,...history.filter(row=>!matches.includes(row))];
+}
+
+function saveRecord(record) {
+  localStorage.setItem(STORAGE_KEY,JSON.stringify(mergeRecord(readHistory(),record).slice(0,MAX_HISTORY)));
 }
 
 async function saveLeaderboard(file, reviewFile, username) {
@@ -110,7 +129,7 @@ async function saveLeaderboard(file, reviewFile, username) {
 function renderHistory(container, exportButton, status) {
   const history=readHistory();
   container.replaceChildren();
-  const settled=history.filter(row=>row.settled && Number.isFinite(row.totalEntryFees) && row.totalEntryFees>0 &&
+  const settled=history.filter(row=>row.settled && Number.isFinite(row.totalEntryFees) && row.totalEntryFees>=0 &&
     Number.isFinite(row.grossWinnings));
   if (!history.length) {
     container.textContent="No contest results saved yet. Review a finalized leaderboard to start the history.";
@@ -121,13 +140,14 @@ function renderHistory(container, exportButton, status) {
   const fees=settled.reduce((sum,row)=>sum+row.totalEntryFees,0);
   const winnings=settled.reduce((sum,row)=>sum+row.grossWinnings,0);
   const totals=document.createElement("p");
-  totals.textContent=settled.length+" settled contests · "+currency.format(fees)+" fees · "+
-    currency.format(winnings)+" prizes · "+currency.format(winnings-fees)+" net"+
+  totals.textContent=settled.length+" of "+history.length+" contests with verified fees and payouts"+
+    (settled.length ? " · "+currency.format(fees)+" fees · "+currency.format(winnings)+" prizes · "+
+      currency.format(winnings-fees)+" net" : "")+
     (fees>0 ? " · "+percent.format((winnings-fees)/fees)+" ROI" : "");
   container.append(totals);
   const table=document.createElement("table");
   const header=table.createTHead().insertRow();
-  for (const label of ["Contest","Entries","Fees","Prizes","Net","ROI","Projection source and time"]) {
+  for (const label of ["Contest","Slate and start","Entries","Best rank","Fees","Prizes","Net","ROI","Projection source and time"]) {
     const cell=document.createElement("th");cell.scope="col";cell.textContent=label;header.append(cell);
   }
   const body=table.createTBody();
@@ -140,7 +160,9 @@ function renderHistory(container, exportButton, status) {
       "Review CSV not attached";
     const values=[
       row.contestName+(row.settled ? "" : " · results pending"),
+      [row.sport,row.slate,row.startsAt].filter(Boolean).join(" · ") || "—",
       String(row.userEntries),
+      row.bestRank == null ? "—" : String(row.bestRank),
       row.totalEntryFees===null ? "Unknown" : currency.format(row.totalEntryFees),
       row.grossWinnings===null ? "Pending" : currency.format(row.grossWinnings),
       row.net===null ? "Pending" : currency.format(row.net),
@@ -208,16 +230,8 @@ export function initializeContestResultsHistory() {
         typeof row.contestName==="string" && typeof row.username==="string" &&
         Number.isInteger(row.userEntries) && Array.isArray(row.entryIds) && Array.isArray(row.entries));
       if (!valid.length) throw new Error("The history file contains no valid contest records.");
-      const merged=new Map(readHistory().map(row=>[row.key,row]));
-      for (const row of valid) {
-        const existing=merged.get(row.key);
-        if (!row.projectionReview && existing?.projectionReview) {
-          row.projectionReview=existing.projectionReview;
-          row.reviewFile=existing.reviewFile;
-        }
-        merged.set(row.key,row);
-      }
-      const history=[...merged.values()].sort((a,b)=>String(b.importedAt).localeCompare(String(a.importedAt))).slice(0,MAX_HISTORY);
+      const history=valid.reduce(mergeRecord,readHistory())
+        .sort((a,b)=>String(b.importedAt).localeCompare(String(a.importedAt))).slice(0,MAX_HISTORY);
       localStorage.setItem(STORAGE_KEY,JSON.stringify(history));
       renderHistory(container,exportButton,status);
       status.textContent="Restored "+valid.length+" contest record"+(valid.length===1?"":"s")+" into this browser.";
