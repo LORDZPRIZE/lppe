@@ -1904,6 +1904,49 @@ byId("fdBuildHistory").addEventListener("click",() => {
   } catch { byId("fdHistoryStatus").textContent = "Saved builds could not be downloaded."; }
 });
 
+const prelockArchive = byId("fdPrelockArchive");
+if (prelockArchive) {
+  prelockArchive.elements.date.value = new Intl.DateTimeFormat("sv-SE",{
+    timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"
+  }).format();
+  prelockArchive.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const date = prelockArchive.elements.date.value;
+    const button = prelockArchive.querySelector("button");
+    const status = byId("fdPrelockArchiveStatus");
+    const list = byId("fdPrelockArchiveResults");
+    const url = new URL("https://lppe-api.lord-joseph.workers.dev/api/dfs/prelock/nba");
+    url.searchParams.set("date",date);
+    button.disabled=true;
+    status.textContent="Checking the projection archive…";
+    list.replaceChildren();
+    try {
+      const response = await fetch(url,{signal:AbortSignal.timeout(8000)});
+      if (!response.ok) throw new Error("Archive unavailable");
+      const {snapshots} = await response.json();
+      for (const {id,scope,capturedAt,projectedCount} of snapshots) {
+        const item = document.createElement("li");
+        const link = document.createElement("a");
+        const snapshotUrl = new URL(url);
+        snapshotUrl.searchParams.set("snapshot",id);
+        link.href=snapshotUrl.href;
+        link.textContent=new Date(capturedAt).toLocaleString()+" · "+
+          (scope==="verified-fanduel-main" ? "Verified FanDuel Main" : "Public preview")+" · "+
+          projectedCount+" player projections (JSON)";
+        item.append(link);
+        list.append(item);
+      }
+      status.textContent=snapshots.length
+        ? snapshots.length+" pre-lock snapshot"+(snapshots.length===1 ? "" : "s")+"."
+        : "No pre-lock projections were captured for "+date+".";
+    } catch {
+      status.textContent="The projection archive could not be loaded. Try again.";
+    } finally {
+      button.disabled=false;
+    }
+  });
+}
+
 async function refreshNBAContext(slate,initial,changes=[]) {
   if (slate.checking) return false;
   slate.checking=true;
