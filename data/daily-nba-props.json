@@ -1,289 +1,285 @@
 {
-  "researchedAt": "2026-12-02T18:40:00Z",
+  "researchedAt": "2026-12-03T17:51:19Z",
   "props": [
     {
-      "player": "VJ Edgecombe",
-      "team": "PHI",
+      "player": "Alex Sarr",
+      "team": "WAS",
+      "market": "3-pointers made",
+      "side": "MORE",
+      "line": 0.5,
+      "startAt": "2026-12-04T00:30:00Z",
+      "verification": "external",
+      "reason": "This side cleared the same threshold in 10 of the last 10 games. Confirm the available line and price.",
+      "recentResults": {
+        "hits": 10,
+        "games": 10
+      },
+      "sources": [
+        {
+          "label": "Sportsbook lines and recent results",
+          "url": "https://www.haterpicks.app/us/nba/player-props"
+        },
+        {
+          "label": "Consensus sportsbook lines",
+          "url": "https://www.gapodds.com/nba/player-props"
+        },
+        {
+          "label": "NBA injury report (12:30 p.m. Eastern)",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
+        }
+      ]
+    },
+    {
+      "player": "Donovan Mitchell",
+      "team": "CLE",
+      "market": "rebounds",
+      "side": "LESS",
+      "line": 4.5,
+      "startAt": "2026-12-04T01:00:00Z",
+      "verification": "external",
+      "reason": "This side cleared the same threshold in 9 of the last 10 games. Confirm the available line and price.",
+      "recentResults": {
+        "hits": 9,
+        "games": 10
+      },
+      "sources": [
+        {
+          "label": "Sportsbook lines and recent results",
+          "url": "https://www.haterpicks.app/us/nba/player-props"
+        },
+        {
+          "label": "Consensus sportsbook lines",
+          "url": "https://www.gapodds.com/nba/player-props"
+        },
+        {
+          "label": "NBA injury report (12:30 p.m. Eastern)",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
+        }
+      ]
+    },
+    {
+      "player": "Davion Mitchell",
+      "team": "MIA",
       "market": "points",
+      "side": "MORE",
+      "line": 13.5,
+      "startAt": "2026-12-04T00:30:00Z",
+      "verification": "external",
+      "reason": "This side cleared the same threshold in 9 of the last 10 games. Confirm the available line and price.",
+      "recentResults": {
+        "hits": 9,
+        "games": 10
+      },
+      "sources": [
+        {
+          "label": "Sportsbook lines and recent results",
+          "url": "https://www.haterpicks.app/us/nba/player-props"
+        },
+        {
+          "label": "Consensus sportsbook lines",
+          "url": "https://www.gapodds.com/nba/player-props"
+        },
+        {
+          "label": "NBA injury report (12:30 p.m. Eastern)",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
+        }
+      ]
+    },
+    {
+      "player": "Bam Adebayo",
+      "team": "MIA",
+      "market": "points + rebounds + assists",
+      "side": "LESS",
+      "line": 32.5,
+      "startAt": "2026-12-04T00:30:00Z",
+      "verification": "external",
+      "reason": "This side cleared the same threshold in 8 of the last 10 games. Confirm the available line and price.",
+      "recentResults": {
+        "hits": 8,
+        "games": 10
+      },
+      "sources": [
+        {
+          "label": "Sportsbook lines and recent results",
+          "url": "https://www.haterpicks.app/us/nba/player-props"
+        },
+        {
+          "label": "Consensus sportsbook lines",
+          "url": "https://www.gapodds.com/nba/player-props"
+        },
+        {
+          "label": "NBA injury report (12:30 p.m. Eastern)",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
+        }
+      ]
+    },
+    {
+      "player": "Isaac Okoro",
+      "team": "CHI",
+      "market": "rebounds",
+      "side": "MORE",
+      "line": 2.5,
+      "startAt": "2026-12-04T01:00:00Z",
+      "verification": "external",
+      "reason": "This side cleared the same threshold in 8 of the last 10 games. Confirm the available line and price.",
+      "recentResults": {
+        "hits": 8,
+        "games": 10
+      },
+      "sources": [
+        {
+          "label": "Sportsbook lines and recent results",
+          "url": "https://www.haterpicks.app/us/nba/player-props"
+        },
+        {
+          "label": "Consensus sportsbook lines",
+          "url": "https://www.gapodds.com/nba/player-props"
+        },
+        {
+          "label": "NBA injury report (12:30 p.m. Eastern)",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
+        }
+      ]
+    },
+    {
+      "player": "Jarrett Allen",
+      "team": "CLE",
+      "market": "points + assists",
       "side": "LESS",
       "line": 17.5,
-      "reason": "Averaged 12.8 points across his last five games and cleared this side in 4 of them.",
+      "startAt": "2026-12-04T01:00:00Z",
+      "verification": "external",
+      "reason": "This side cleared the same threshold in 8 of the last 10 games. Confirm the available line and price.",
       "recentResults": {
-        "hits": 4,
-        "games": 5
+        "hits": 8,
+        "games": 10
       },
       "sources": [
         {
-          "label": "December 2 sportsbook lines and recent results",
-          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
+          "label": "Sportsbook lines and recent results",
+          "url": "https://www.haterpicks.app/us/nba/player-props"
         },
         {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
+          "label": "Consensus sportsbook lines",
+          "url": "https://www.gapodds.com/nba/player-props"
+        },
+        {
+          "label": "NBA injury report (12:30 p.m. Eastern)",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
         }
-      ],
-      "startAt": "2026-12-03T00:00:00Z",
-      "verification": "external"
+      ]
     },
     {
-      "player": "Saddiq Bey",
-      "team": "NOP",
-      "market": "points",
+      "player": "Deni Avdija",
+      "team": "POR",
+      "market": "points + assists",
+      "side": "MORE",
+      "line": 29.5,
+      "startAt": "2026-12-04T03:00:00Z",
+      "verification": "external",
+      "reason": "This side cleared the same threshold in 7 of the last 10 games. Confirm the available line and price.",
+      "recentResults": {
+        "hits": 7,
+        "games": 10
+      },
+      "sources": [
+        {
+          "label": "Sportsbook lines and recent results",
+          "url": "https://www.haterpicks.app/us/nba/player-props"
+        },
+        {
+          "label": "Consensus sportsbook lines",
+          "url": "https://www.gapodds.com/nba/player-props"
+        },
+        {
+          "label": "NBA injury report (12:30 p.m. Eastern)",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
+        }
+      ]
+    },
+    {
+      "player": "Donovan Clingan",
+      "team": "POR",
+      "market": "rebounds",
+      "side": "MORE",
+      "line": 11.5,
+      "startAt": "2026-12-04T03:00:00Z",
+      "verification": "external",
+      "reason": "This side cleared the same threshold in 7 of the last 10 games. Confirm the available line and price.",
+      "recentResults": {
+        "hits": 7,
+        "games": 10
+      },
+      "sources": [
+        {
+          "label": "Sportsbook lines and recent results",
+          "url": "https://www.haterpicks.app/us/nba/player-props"
+        },
+        {
+          "label": "Consensus sportsbook lines",
+          "url": "https://www.gapodds.com/nba/player-props"
+        },
+        {
+          "label": "NBA injury report (12:30 p.m. Eastern)",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
+        }
+      ]
+    },
+    {
+      "player": "Brice Sensabaugh",
+      "team": "UTA",
+      "market": "points + rebounds + assists",
       "side": "LESS",
-      "line": 14.5,
-      "reason": "Averaged 9.8 points across his last five games and cleared this side in 4 of them.",
+      "line": 22.5,
+      "startAt": "2026-12-04T03:00:00Z",
+      "verification": "external",
+      "reason": "This side cleared the same threshold in 7 of the last 10 games. Confirm the available line and price.",
       "recentResults": {
-        "hits": 4,
-        "games": 5
+        "hits": 7,
+        "games": 10
       },
       "sources": [
         {
-          "label": "December 2 sportsbook lines and recent results",
-          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
+          "label": "Sportsbook lines and recent results",
+          "url": "https://www.haterpicks.app/us/nba/player-props"
         },
         {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
-        }
-      ],
-      "startAt": "2026-12-03T01:00:00Z",
-      "verification": "external"
-    },
-    {
-      "player": "Cam Spencer",
-      "team": "MEM",
-      "market": "points",
-      "side": "MORE",
-      "line": 10.5,
-      "reason": "Averaged 16.6 points across his last five games and cleared this side in 4 of them.",
-      "recentResults": {
-        "hits": 4,
-        "games": 5
-      },
-      "sources": [
-        {
-          "label": "December 2 sportsbook lines and recent results",
-          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
+          "label": "Consensus sportsbook lines",
+          "url": "https://www.gapodds.com/nba/player-props"
         },
         {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
+          "label": "NBA injury report (12:30 p.m. Eastern)",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
         }
-      ],
-      "startAt": "2026-12-03T00:00:00Z",
-      "verification": "external"
+      ]
     },
     {
-      "player": "John Collins",
-      "team": "DET",
-      "market": "points",
-      "side": "MORE",
-      "line": 10.5,
-      "reason": "Averaged 16 points across his last five games and cleared this side in 4 of them.",
-      "recentResults": {
-        "hits": 4,
-        "games": 5
-      },
-      "sources": [
-        {
-          "label": "December 2 sportsbook lines and recent results",
-          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
-        }
-      ],
-      "startAt": "2026-12-03T00:00:00Z",
-      "verification": "external"
-    },
-    {
-      "player": "Cedric Coward",
-      "team": "MEM",
-      "market": "points",
-      "side": "MORE",
-      "line": 15.5,
-      "reason": "Averaged 18.4 points across his last five games and cleared this side in 4 of them.",
-      "recentResults": {
-        "hits": 4,
-        "games": 5
-      },
-      "sources": [
-        {
-          "label": "December 2 sportsbook lines and recent results",
-          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
-        }
-      ],
-      "startAt": "2026-12-03T00:00:00Z",
-      "verification": "external"
-    },
-    {
-      "player": "Neemias Queta",
-      "team": "BOS",
-      "market": "points",
-      "side": "MORE",
-      "line": 9.5,
-      "reason": "Averaged 12.4 points across his last five games and cleared this side in 4 of them.",
-      "recentResults": {
-        "hits": 4,
-        "games": 5
-      },
-      "sources": [
-        {
-          "label": "December 2 sportsbook lines and recent results",
-          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
-        }
-      ],
-      "startAt": "2026-12-03T00:30:00Z",
-      "verification": "external"
-    },
-    {
-      "player": "Naz Reid",
-      "team": "CHA",
-      "market": "points",
-      "side": "MORE",
-      "line": 15.5,
-      "reason": "Averaged 19.4 points across his last five games and cleared this side in 4 of them.",
-      "recentResults": {
-        "hits": 4,
-        "games": 5
-      },
-      "sources": [
-        {
-          "label": "December 2 sportsbook lines and recent results",
-          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
-        }
-      ],
-      "startAt": "2026-12-03T00:30:00Z",
-      "verification": "external"
-    },
-    {
-      "player": "Brandon Miller",
-      "team": "CHA",
-      "market": "points",
-      "side": "MORE",
-      "line": 18.5,
-      "reason": "Averaged 20.4 points across his last five games and cleared this side in 4 of them.",
-      "recentResults": {
-        "hits": 4,
-        "games": 5
-      },
-      "sources": [
-        {
-          "label": "December 2 sportsbook lines and recent results",
-          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
-        }
-      ],
-      "startAt": "2026-12-03T00:30:00Z",
-      "verification": "external"
-    },
-    {
-      "player": "Tyrese Maxey",
-      "team": "PHI",
-      "market": "points",
+      "player": "Jalen Smith",
+      "team": "CHI",
+      "market": "rebounds",
       "side": "LESS",
-      "line": 27.5,
-      "reason": "Averaged 22.4 points across his last five games and cleared this side in 3 of them.",
+      "line": 8.5,
+      "startAt": "2026-12-04T01:00:00Z",
+      "verification": "external",
+      "reason": "This side cleared the same threshold in 7 of the last 10 games. Confirm the available line and price.",
       "recentResults": {
-        "hits": 3,
-        "games": 5
+        "hits": 7,
+        "games": 10
       },
       "sources": [
         {
-          "label": "December 2 sportsbook lines and recent results",
-          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
+          "label": "Sportsbook lines and recent results",
+          "url": "https://www.haterpicks.app/us/nba/player-props"
         },
         {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
-        }
-      ],
-      "startAt": "2026-12-03T00:00:00Z",
-      "verification": "external"
-    },
-    {
-      "player": "Kyrie Irving",
-      "team": "DAL",
-      "market": "points",
-      "side": "LESS",
-      "line": 21.5,
-      "reason": "Averaged 16.8 points across his last five appearances, compared with the published 21.5 line.",
-      "sources": [
-        {
-          "label": "December 2 sportsbook lines and recent results",
-          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
+          "label": "Consensus sportsbook lines",
+          "url": "https://www.gapodds.com/nba/player-props"
         },
         {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
+          "label": "NBA injury report (12:30 p.m. Eastern)",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
         }
-      ],
-      "startAt": "2026-12-03T01:00:00Z",
-      "verification": "external"
-    },
-    {
-      "player": "Coby White",
-      "team": "CHA",
-      "market": "points",
-      "side": "MORE",
-      "line": 16.5,
-      "reason": "Averaged 22.4 points across his last five games and cleared this side in 3 of them.",
-      "recentResults": {
-        "hits": 3,
-        "games": 5
-      },
-      "sources": [
-        {
-          "label": "December 2 sportsbook lines and recent results",
-          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
-        }
-      ],
-      "startAt": "2026-12-03T00:30:00Z",
-      "verification": "external"
-    },
-    {
-      "player": "Payton Pritchard",
-      "team": "BOS",
-      "market": "points",
-      "side": "LESS",
-      "line": 13.5,
-      "reason": "Averaged 11 points across his last five games and cleared this side in 3 of them.",
-      "recentResults": {
-        "hits": 3,
-        "games": 5
-      },
-      "sources": [
-        {
-          "label": "December 2 sportsbook lines and recent results",
-          "url": "https://www.shoulditaketheover.com/nba/player-props-today/"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-02_12_30PM.pdf"
-        }
-      ],
-      "startAt": "2026-12-03T00:30:00Z",
-      "verification": "external"
+      ]
     }
   ]
 }
