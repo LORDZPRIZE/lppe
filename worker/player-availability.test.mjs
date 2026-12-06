@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AVAILABILITY_LEAGUES, classifyAvailabilityStatus, normalizeInjuryPayload, normalizeNflverseInjuryCSV, parseCSVRows, csvCell, syncPlayerAvailability, handleAvailabilityRequest } from "./player-availability.js";
+import { AVAILABILITY_LEAGUES, PROPLINE_SPORTS, classifyAvailabilityStatus, normalizeInjuryPayload, normalizePropLineInjuries, normalizeNflverseInjuryCSV, parseCSVRows, csvCell, syncPlayerAvailability, handleAvailabilityRequest } from "./player-availability.js";
 
 test("supports major North American leagues, college sports, and soccer", () => {
   assert.ok(Object.keys(AVAILABILITY_LEAGUES).length >= 10);
@@ -35,6 +35,21 @@ test("deduplicates provider rows by league and athlete id", () => {
     { athlete, status: "Questionable", details: "Knee" }
   ] }, "nhl");
   assert.equal(result.length, 1);
+});
+
+
+test("normalizes PropLine injury rows and maps provider statuses", () => {
+  const rows = normalizePropLineInjuries({count:2,players:[
+    {player_name:"Jordan Example",player_id:"espn:123",team_abbr:"KC",position:"QB",status:"Out",status_code:"out",injury_type:"Knee",body_part:"Knee",expected_return:"2026-12-20"},
+    {player_name:"Casey Example",player_id:"espn:456",team_abbr:"BOS",status:"Game Time Decision",status_code:"game_time_decision"}
+  ]},"nfl","2026-12-06T12:00:00.000Z");
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].athleteId,"espn:123");
+  assert.equal(rows[0].statusCategory,"out");
+  assert.match(rows[0].details,/Expected return/);
+  assert.equal(rows[1].statusCategory,"questionable");
+  assert.equal(rows[1].sourceUrl,"https://api.prop-line.com/v1/sports/football_nfl/injuries");
+  assert.equal(PROPLINE_SPORTS.cfb,"football_ncaaf");
 });
 
 test("CSV cells escape delimiters, quotes, and newlines", () => {
@@ -93,52 +108,40 @@ test("normalizes the current nflverse CSV schema without per-row timestamps", ()
   assert.ok(rows.every(row=>row.observedAt==="2026-12-06T07:01:07.000Z"));
 });
 
-test("daily sync stores the latest nflverse report in D1 and does not refetch that day", async context => {
-  const commands = [], batches = [];
-  let latestRun = null, fetchCalls = 0;
+test("scheduled sync reads PropLine injury feeds for all supported leagues and stores D1 snapshots", async context => {
+  const batches = [], runs = [], updates = [], urls = [], authHeaders = [];
   const db = {
     prepare(sql) {
-      return {
-        async first() { return latestRun; },
-        bind(...values) {
-          return {
-            sql,values,
-            async run() {
-              commands.push({sql,values});
-              if (sql.startsWith("INSERT INTO availability_sync_runs")) latestRun = {status:values[5],completedAt:values[8]};
-              return {success:true};
-            }
-          };
+      return { bind(...values) { return { sql,values,
+        async first() { return null; },
+        async run() {
+          if (sql.startsWith("INSERT INTO availability_sync_runs")) runs.push({sql,values});
+          if (sql.startsWith("UPDATE player_availability_current")) updates.push({sql,values});
+          return {success:true};
         }
-      };
+      }; } };
     },
-    async batch(statements) { batches.push(statements.map(statement => ({sql:statement.sql,values:statement.values}))); return []; }
+    async batch(statements) { batches.push(statements); return []; }
   };
-  const report = [
-    "season,season_type,week,gsis_id,full_name,team,position,report_primary_injury,report_secondary_injury,report_status,practice_primary_injury,practice_secondary_injury,practice_status,date_modified",
-    "2026,REG,14,player-1,Jordan Example,KC,RB,Knee,,Out,Knee,,DNP,2026-12-05T15:00:00Z"
-  ].join("\r\n");
   const previousFetch = globalThis.fetch;
   context.after(() => { globalThis.fetch = previousFetch; });
-  globalThis.fetch = async input => {
-    fetchCalls++;
-    assert.equal(String(input),"https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries_2026.csv");
-    return new Response(report,{status:200,headers:{"last-modified":"Sun, 06 Dec 2026 07:01:00 GMT"}});
+  globalThis.fetch = async (input, options) => {
+    urls.push(String(input)); authHeaders.push(options.headers);
+    return new Response(JSON.stringify({count:1,players:[{
+      player_name:"Jordan Example",player_id:"id-1",team_abbr:"KC",status:"Out",status_code:"out"
+    }]}),{status:200});
   };
-  const scheduledAt = Date.parse("2026-12-06T12:00:00Z");
-  const result = await syncPlayerAvailability({AVAILABILITY_DB:db},scheduledAt);
-  assert.equal(result.source,"nflverse");
-  assert.equal(result.recordCount,1);
-  assert.equal(batches.length,1);
-  assert.equal(batches[0].length,2);
-  assert.ok(batches[0].every(statement => statement.values.length === 2));
-  assert.ok(batches[0].every(statement => statement.sql.includes("json_each(?)")));
-  assert.deepEqual(JSON.parse(batches[0][0].values[1]).map(row => row.athleteId),["player-1"]);
-  assert.ok(commands.some(command => command.sql.startsWith("UPDATE player_availability_current")));
-  assert.ok(commands.some(command => command.sql.startsWith("INSERT INTO availability_sync_runs")));
-  const second = await syncPlayerAvailability({AVAILABILITY_DB:db},scheduledAt);
-  assert.equal(second.reason,"already_synced_today");
-  assert.equal(fetchCalls,1);
+  const result = await syncPlayerAvailability({AVAILABILITY_DB:db,PROPLINE_API_KEY:"test-secret"},Date.parse("2026-12-06T12:00:00Z"));
+  assert.equal(result.status,"ok");
+  assert.equal(result.configuredLeagues.length,8);
+  assert.equal(result.leagues.filter(item=>item.status==="ok").length,8);
+  assert.equal(urls.length,8);
+  assert.ok(urls.every(url=>!url.includes("test-secret")));
+  assert.ok(authHeaders.every(headers=>headers["X-API-Key"]==="test-secret"));
+  assert.equal(batches.length,8);
+  assert.equal(updates.length,8);
+  assert.equal(runs.length,8);
+  assert.ok(batches.flat().every(statement=>statement.sql.includes("json_each(?)")));
 });
 
 test("availability API orders retries by completion time rather than source snapshot time", async () => {
@@ -158,7 +161,7 @@ test("availability API orders retries by completion time rather than source snap
   );
   assert.equal(response.status,200);
   const data = await response.json();
-  assert.equal(data.source,"nflverse");
+  assert.equal(data.source,"PropLine API");
   const syncQuery = queries.find(sql => sql.includes("FROM availability_sync_runs"));
   assert.match(syncQuery,/ORDER BY completed_at DESC/);
 });
@@ -166,18 +169,16 @@ test("availability API orders retries by completion time rather than source snap
 test("failed source checks retry after a short cooldown", async () => {
   let fetchCalled = false;
   const scheduledAt = Date.parse("2026-12-06T12:00:00Z");
-  const db = {prepare() { return {async first() {
+  const db = {prepare() { return {bind() { return {async first() {
     return {status:"error",completedAt:new Date(scheduledAt-5*60*1000).toISOString()};
-  }}; }};
+  }}; }}; }};
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async () => { fetchCalled=true; throw new Error("Should remain in cooldown"); };
   try {
-    const result = await syncPlayerAvailability({AVAILABILITY_DB:db},scheduledAt);
-    assert.equal(result.reason,"retry_backoff");
+    const result = await syncPlayerAvailability({AVAILABILITY_DB:db,PROPLINE_API_KEY:"test"},scheduledAt);
+    assert.ok(result.leagues.every(item=>item.reason==="retry_backoff"));
     assert.equal(fetchCalled,false);
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
+  } finally { globalThis.fetch=previousFetch; }
 });
 
 test("automatic sync requires the existing D1 binding and makes no provider request without it", async () => {
@@ -185,7 +186,7 @@ test("automatic sync requires the existing D1 binding and makes no provider requ
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async () => { fetchCalled = true; throw new Error("Unexpected fetch"); };
   try {
-    const result = await syncPlayerAvailability({},Date.parse("2026-12-06T12:00:00Z"));
+    const result = await syncPlayerAvailability({PROPLINE_API_KEY:"test"},Date.parse("2026-12-06T12:00:00Z"));
     assert.equal(result.configured,false);
     assert.equal(result.sourceConfigured,true);
     assert.equal(result.reason,"missing_d1_binding");

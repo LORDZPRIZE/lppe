@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { automaticSlateChoice, liveRefreshSeconds, applyPlayerProjections, buildLineups, importPlayers, inspectSalaryCSV, profiles } from "../fanduel-optimizer.js";
+import { automaticSlateChoice, liveRefreshSeconds, availabilityHold, availabilityHoldIds, applyPlayerProjections, buildLineups, importPlayers, inspectSalaryCSV, profiles } from "../fanduel-optimizer.js";
 import { addNBAProjections, applyNBAInjuryReport, attachSlateGames, normalizeProviderPlayers, onRequestGet } from "../functions/api/nba/fanduel.js";
 import { buildNFLTournament, rankNFLTournament, compareNFLPortfolios } from "../fanduel-nfl-tournament.js";
 
@@ -39,6 +39,26 @@ test("does not apply a missing suffix when two players share a name and team", (
 
   assert.equal(matched,1);
   assert.deepEqual(players.map(player => player.points),[20,17,16]);
+});
+
+test("matches normalized PropLine availability reports to FanDuel players by league, team, and name", () => {
+  const players = [
+    {id:"nba-1",name:"Jayson Tatum",team:"BOS"},
+    {id:"nba-2",name:"Jalen Brunson",team:"NYK"},
+    {id:"mlb-1",name:"Aaron Judge",team:"NYY"},
+    {id:"nfl-1",name:"Patrick Mahomes",team:"KC"}
+  ];
+  const records = [
+    {leagueKey:"nba",athlete:"Jayson Tatum",team:"BOS",statusCategory:"out"},
+    {leagueKey:"nba",athlete:"Jalen Brunson",team:"NYK",statusCategory:"available"},
+    {leagueKey:"mlb",athlete:"Aaron Judge",team:"NYY",statusCategory:"injured_list"},
+    {leagueKey:"nfl",athlete:"Patrick Mahomes",team:"KC",statusCategory:"questionable"}
+  ];
+  assert.deepEqual([...availabilityHoldIds(players,records,"NBA")],["nba-1"]);
+  assert.deepEqual([...availabilityHoldIds(players,records,"MLB")],["mlb-1"]);
+  assert.deepEqual([...availabilityHoldIds(players,records,"NFL")],["nfl-1"]);
+  assert.equal(availabilityHold("day_to_day"),true);
+  assert.equal(availabilityHold("injured_reserve"),true);
 });
 
 function sampleNFLPool() {
