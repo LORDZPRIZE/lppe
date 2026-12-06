@@ -1,6 +1,5 @@
 const ORIGIN = "https://lppe.pages.dev";
 const SLOT_MS = 60 * 60 * 1000;
-const NFLVERSE_RELEASE = "https://api.github.com/repos/nflverse/nflverse-data/releases/tags/injuries";
 const NFLVERSE_RELEASE_PAGE = "https://github.com/nflverse/nflverse-data/releases/tag/injuries";
 const NFLVERSE_LICENSE = "https://creativecommons.org/licenses/by-sa/4.0/";
 const NFLVERSE_ATTRIBUTION = "NFL injury data © FTN Data via nflverse; licensed under CC BY-SA 4.0.";
@@ -210,25 +209,25 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
     return {configured:true,sourceConfigured:true,skipped:true,reason:"retry_backoff",observedAt:hourSlot(lastAt)};
   }
   try {
-    const metadataResponse = await fetch(NFLVERSE_RELEASE, {
-      headers:{Accept:"application/vnd.github+json","User-Agent":"LPPE-player-availability"},
-      signal:AbortSignal.timeout(12000)
-    });
-    if (!metadataResponse.ok) throw new Error("nflverse release metadata HTTP " + metadataResponse.status);
-    const release = await metadataResponse.json();
     const season = utc.getUTCFullYear();
-    const asset = Array.isArray(release.assets) ? release.assets.find(item => item.name === "injuries_" + season + ".csv") : null;
-    if (!asset?.browser_download_url) throw new Error("The current-season nflverse injury CSV is not published yet.");
-    const releaseTime = Date.parse(asset.updated_at);
-    if (!Number.isFinite(releaseTime) || now-releaseTime > 36*60*60*1000 || releaseTime > now+10*60*1000) {
-      throw new Error("The nflverse injury CSV is stale or has an invalid publication time.");
-    }
-    const response = await fetch(asset.browser_download_url, {headers:{Accept:"text/csv"},signal:AbortSignal.timeout(20000)});
+    const sourceUrl = "https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries_" + season + ".csv";
+    const response = await fetch(sourceUrl, {
+      headers:{Accept:"text/csv","Cache-Control":"no-cache"},
+      cache:"no-store",
+      signal:AbortSignal.timeout(20000)
+    });
     if (!response.ok) throw new Error("nflverse injury CSV HTTP " + response.status);
+    const modified = response.headers.get("last-modified") || response.headers.get("x-ms-blob-last-modified");
+    const releaseTime = Date.parse(modified || "");
+    if (!Number.isFinite(releaseTime) || now-releaseTime > 36*60*60*1000 || releaseTime > now+10*60*1000) {
+      throw new Error("The nflverse injury CSV is stale or has an invalid Last-Modified time.");
+    }
     const bytes = await response.arrayBuffer();
     if (bytes.byteLength > 5*1024*1024) throw new Error("The nflverse injury CSV exceeded the 5 MB safety limit.");
     const source = new TextDecoder().decode(bytes);
-    const records = normalizeNflverseInjuryCSV(source,{season,observedAt:asset.updated_at,sourceUrl:asset.browser_download_url});
+    const records = normalizeNflverseInjuryCSV(source,{
+      season,observedAt:new Date(releaseTime).toISOString(),sourceUrl
+    });
     if (!records.length) throw new Error("The current nflverse report did not contain fresh player records.");
     const snapshotHour = hourSlot(releaseTime);
     const insertSnapshot = db.prepare("INSERT INTO player_availability_snapshots (snapshot_hour,sport,league_key,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_hour,league_key,athlete_id) DO UPDATE SET athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at");
