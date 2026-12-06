@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AVAILABILITY_LEAGUES, classifyAvailabilityStatus, normalizeInjuryPayload, normalizeNflverseInjuryCSV, parseCSVRows, csvCell, syncPlayerAvailability } from "./player-availability.js";
+import { AVAILABILITY_LEAGUES, classifyAvailabilityStatus, normalizeInjuryPayload, normalizeNflverseInjuryCSV, parseCSVRows, csvCell, syncPlayerAvailability, handleAvailabilityRequest } from "./player-availability.js";
 
 test("supports major North American leagues, college sports, and soccer", () => {
   assert.ok(Object.keys(AVAILABILITY_LEAGUES).length >= 10);
@@ -122,6 +122,28 @@ test("daily sync stores the latest nflverse report in D1 and does not refetch th
   const second = await syncPlayerAvailability({AVAILABILITY_DB:db},scheduledAt);
   assert.equal(second.reason,"already_synced_today");
   assert.equal(fetchCalls,2);
+});
+
+test("availability API orders retries by completion time rather than source snapshot time", async () => {
+  const queries = [];
+  const db = {
+    prepare(sql) {
+      queries.push(sql);
+      return {
+        bind() { return {async all() { return {results:[]}; }}; },
+        async all() { return {results:[]}; }
+      };
+    }
+  };
+  const response = await handleAvailabilityRequest(
+    new Request("https://lppe-api.lord-joseph.workers.dev/api/availability"),
+    {AVAILABILITY_DB:db}
+  );
+  assert.equal(response.status,200);
+  const data = await response.json();
+  assert.equal(data.source,"nflverse");
+  const syncQuery = queries.find(sql => sql.includes("FROM availability_sync_runs"));
+  assert.match(syncQuery,/ORDER BY completed_at DESC/);
 });
 
 test("automatic sync requires the existing D1 binding and makes no provider request without it", async () => {
