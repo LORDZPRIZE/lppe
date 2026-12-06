@@ -146,14 +146,20 @@ export function normalizeNflverseInjuryCSV(source, {season,observedAt,sourceUrl 
   const input = parseCSVRows(source).filter(row => Number(row.season) === season &&
     ["REG","POST"].includes(String(row.season_type ?? "").toUpperCase()));
   if (!input.length) throw new Error("The nflverse release has no regular or postseason rows for the active season.");
-  const latestWeek = Math.max(...input.map(row => Number(row.week)).filter(Number.isFinite));
-  if (!Number.isFinite(latestWeek)) throw new Error("The nflverse injury report has no valid week.");
   const earliestFresh = releaseTime - 10 * 24 * 60 * 60 * 1000;
+  const freshRows = input.filter(row => {
+    const modified = Date.parse(row.date_modified);
+    return Number.isFinite(modified) && modified <= releaseTime + 24*60*60*1000 && modified >= earliestFresh;
+  });
+  if (!freshRows.length) return [];
+  const latest = freshRows.reduce((best,row) => Date.parse(row.date_modified) > Date.parse(best.date_modified) ? row : best);
+  const currentPhase = String(latest.season_type).toUpperCase();
+  const currentWeek = Number(latest.week);
   const records = new Map();
-  for (const row of input) {
+  for (const row of freshRows) {
     const week = Number(row.week);
     const modified = Date.parse(row.date_modified);
-    if (week !== latestWeek || !Number.isFinite(modified) || modified > releaseTime + 24*60*60*1000 || modified < earliestFresh) continue;
+    if (String(row.season_type).toUpperCase() !== currentPhase || week !== currentWeek) continue;
     const team = cleanText(row.team, 12).toUpperCase();
     const athlete = cleanText(row.full_name, 160);
     const athleteId = cleanText(row.gsis_id, 80) || (team && athlete ? team + ":" + athlete.toLowerCase() : "");
@@ -274,7 +280,7 @@ export async function handleAvailabilityRequest(request, env) {
       clauses.push("status_category = ?"); params.push(status);
     }
     const { results = [] } = await db.prepare(
-      "SELECT sport,league,athlete_id AS athleteId,athlete,team,position,status,status_category AS statusCategory,details,observed_at AS observedAt,source_url AS sourceUrl FROM player_availability_current WHERE " +
+      "SELECT league_key AS leagueKey,sport,league,athlete_id AS athleteId,athlete,team,position,status,status_category AS statusCategory,details,observed_at AS observedAt,source_url AS sourceUrl FROM player_availability_current WHERE " +
       clauses.join(" AND ") + " ORDER BY league,team,athlete"
     ).bind(...params).all();
     const attributed = results.map(row => ({...row,...(row.leagueKey === "nfl" ? {sourceAttribution:NFLVERSE_ATTRIBUTION,sourceLicense:NFLVERSE_LICENSE} : {})}));
