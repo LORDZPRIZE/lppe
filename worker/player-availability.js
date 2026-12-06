@@ -233,9 +233,9 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
     const snapshotHour = hourSlot(releaseTime);
     const insertSnapshot = db.prepare("INSERT INTO player_availability_snapshots (snapshot_hour,sport,league_key,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_hour,league_key,athlete_id) DO UPDATE SET athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at");
     const upsertCurrent = db.prepare("INSERT INTO player_availability_current (league_key,sport,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at,last_seen_slot,is_current) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(league_key,athlete_id) DO UPDATE SET sport=excluded.sport,league=excluded.league,athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at,last_seen_slot=excluded.last_seen_slot,is_current=1");
-    for (let start=0; start<records.length; start+=75) {
+    for (let start=0; start<records.length; start+=40) {
       const statements=[];
-      for (const row of records.slice(start,start+75)) {
+      for (const row of records.slice(start,start+40)) {
         statements.push(insertSnapshot.bind(snapshotHour,row.sport,row.leagueKey,row.league,row.athleteId,row.athlete,
           row.teamId,row.team,row.position,row.status,row.statusCategory,row.details,row.sourceUrl,row.observedAt));
         statements.push(upsertCurrent.bind(row.leagueKey,row.sport,row.league,row.athleteId,row.athlete,row.teamId,
@@ -304,7 +304,7 @@ export async function handleAvailabilityRequest(request, env) {
   const [current, runs] = await Promise.all([
     db.prepare("SELECT league_key AS leagueKey,sport,league,athlete_id AS athleteId,athlete,team,position,status,status_category AS statusCategory,details,source_url AS sourceUrl,observed_at AS observedAt,last_seen_slot AS lastSeenSlot FROM player_availability_current WHERE " +
       clauses.join(" AND ") + " ORDER BY league,team,athlete LIMIT 1000").bind(...params).all(),
-    db.prepare("SELECT league_key AS leagueKey,league,label,source_url AS sourceUrl,status,record_count AS recordCount,error,snapshot_hour AS observedAt,completed_at AS completedAt FROM availability_sync_runs ORDER BY snapshot_hour DESC,league_key LIMIT 100").all()
+    db.prepare("SELECT league_key AS leagueKey,league,label,source_url AS sourceUrl,status,record_count AS recordCount,error,snapshot_hour AS observedAt,completed_at AS completedAt FROM availability_sync_runs ORDER BY completed_at DESC,league_key LIMIT 100").all()
   ]);
   if (url.pathname.endsWith("/history")) {
     const leagueKey = url.searchParams.get("league");
