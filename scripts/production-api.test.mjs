@@ -75,6 +75,52 @@ test("Availability handles unknown routes, invalid filters, and D1 outages", asy
   assert.deepEqual(await broken.json(), {configured:true,reason:"availability_storage_unavailable"});
 });
 
+test("Availability cursor reads past the legacy cap without dropping tied names or IDs across leagues", async context => {
+  const db = databaseFor(context);
+  const time = new Date(scheduledAt).toISOString();
+  const players = Array.from({length:1033},(_,index) => ({
+    league: index < 1018 ? "nba" : "nfl",
+    id: String(index % 1018),
+    status: index % 2 ? "out" : "questionable"
+  }));
+  await db.prepare(`
+    INSERT INTO player_availability_current (
+      league_key, sport, league, athlete_id, athlete, team, status, status_category,
+      source_url, observed_at, last_seen_slot
+    )
+    SELECT json_extract(value,'$.league'), 'example', json_extract(value,'$.league'),
+      json_extract(value,'$.id'), 'Shared Name', 'Team', 'Example', json_extract(value,'$.status'), '', ?, ?
+    FROM json_each(?)
+  `).bind(time,time,JSON.stringify(players)).run();
+  const env = {AVAILABILITY_DB:db};
+  const legacy = await (await request("/api/availability",env)).json();
+  assert.equal(legacy.records.length,1000);
+  assert.equal(legacy.truncated,true);
+  assert.equal(legacy.nextCursor,undefined);
+  assert.equal((await request("/api/availability?cursor=invalid",env)).status,400);
+
+  for (const filters of [{}, {league:"nba",status:"out"}]) {
+    const expected = players.filter(row => !filters.league || row.league === filters.league && row.status === filters.status);
+    const seen = [];
+    const sizes = [];
+    let cursor = "";
+    do {
+      assert.ok(sizes.length < 5,"The cursor must advance");
+      const query = new URLSearchParams({...filters,cursor});
+      const response = await request("/api/availability?" + query,env);
+      assert.equal(response.status,200);
+      const page = await response.json();
+      cursor = page.nextCursor;
+      sizes.push(page.records.length);
+      assert.equal(page.truncated,Boolean(cursor));
+      seen.push(...page.records.map(record => record.leagueKey + "/" + record.athleteId));
+    } while (cursor);
+    assert.equal(seen.length,expected.length);
+    assert.equal(sizes[0],300);
+    assert.deepEqual(new Set(seen),new Set(expected.map(row => row.league + "/" + row.id)));
+  }
+});
+
 test("Availability sync, filtered reads, exports, history, and recovery work against the SQL migration", async context => {
   const env = {AVAILABILITY_DB:databaseFor(context), PROPLINE_API_KEY:"test-only"};
   const player = {player_name:"Smith, Jr.", espn_athlete_id:1234, team_abbr:"KC", status:"Out",
