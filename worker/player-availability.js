@@ -1,6 +1,4 @@
 const ORIGIN = "https://lppe.pages.dev";
-const API_ROOT = "https://site.api.espn.com/apis/site/v2/sports";
-const FETCH_TIMEOUT_MS = 12000;
 const SLOT_MS = 60 * 60 * 1000;
 
 export const AVAILABILITY_LEAGUES = Object.freeze({
@@ -83,7 +81,7 @@ export function normalizeInjuryPayload(payload, leagueKey, observedAt = new Date
             status: statusText || "Reported injury",
             statusCategory: classifyAvailabilityStatus(statusText),
             details,
-            sourceUrl: "https://www.espn.com/" + league.sport + "/" + league.league + "/injuries",
+            sourceUrl: "",
             observedAt
           });
         }
@@ -108,77 +106,17 @@ function csv(rows) {
   return [columns.join(","), ...rows.map(row => columns.map(key => csvCell(row[key])).join(","))].join("\r\n") + "\r\n";
 }
 
-async function fetchLeague(leagueKey, observedAt) {
-  const league = AVAILABILITY_LEAGUES[leagueKey];
-  const url = API_ROOT + "/" + league.sport + "/" + league.league + "/injuries";
-  const response = await fetch(url, {
-    headers: { Accept: "application/json", "User-Agent": "LPPE player availability dashboard" },
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-  });
-  if (!response.ok) throw new Error("Source returned HTTP " + response.status);
-  const payload = await response.json();
-  const rows = normalizeInjuryPayload(payload, leagueKey, observedAt);
-  if (!payload || typeof payload !== "object") throw new Error("Source response was not JSON data");
-  return { rows, url };
-}
-
 function hourSlot(time) {
   return new Date(Math.floor(time / SLOT_MS) * SLOT_MS).toISOString();
 }
 
 export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
-  const db = env.AVAILABILITY_DB;
-  if (!db) return { configured: false, reason: "missing_d1_binding" };
-  const observedAt = hourSlot(Number(scheduledTime));
-  const results = await Promise.all(Object.keys(AVAILABILITY_LEAGUES).map(async leagueKey => {
-    const league = AVAILABILITY_LEAGUES[leagueKey];
-    try {
-      const { rows, url } = await fetchLeague(leagueKey, observedAt);
-      const work = [
-        db.prepare("UPDATE player_availability_current SET is_current = 0 WHERE league_key = ?").bind(leagueKey)
-      ];
-      for (const row of rows) {
-        work.push(db.prepare(`INSERT INTO player_availability_snapshots
-          (snapshot_hour,sport,league_key,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-          ON CONFLICT(snapshot_hour,league_key,athlete_id) DO UPDATE SET
-          status=excluded.status,status_category=excluded.status_category,details=excluded.details,
-          team=excluded.team,team_id=excluded.team_id,position=excluded.position,observed_at=excluded.observed_at`)
-          .bind(observedAt,row.sport,row.leagueKey,row.league,row.athleteId,row.athlete,row.teamId,row.team,
-            row.position,row.status,row.statusCategory,row.details,row.sourceUrl,row.observedAt));
-        work.push(db.prepare(`INSERT INTO player_availability_current
-          (league_key,sport,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at,last_seen_slot,is_current)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)
-          ON CONFLICT(league_key,athlete_id) DO UPDATE SET
-          sport=excluded.sport,league=excluded.league,athlete=excluded.athlete,team_id=excluded.team_id,
-          team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,
-          details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at,
-          last_seen_slot=excluded.last_seen_slot,is_current=1`)
-          .bind(row.leagueKey,row.sport,row.league,row.athleteId,row.athlete,row.teamId,row.team,row.position,
-            row.status,row.statusCategory,row.details,row.sourceUrl,row.observedAt,observedAt));
-      }
-      for (let start = 0; start < work.length; start += 80) await db.batch(work.slice(start,start + 80));
-      await db.prepare(`INSERT INTO availability_sync_runs
-        (snapshot_hour,league_key,league,label,source_url,status,record_count,error,completed_at)
-        VALUES (?,?,?,?,?,'ok',?,'',?)
-        ON CONFLICT(snapshot_hour,league_key) DO UPDATE SET status='ok',record_count=excluded.record_count,
-        error='',completed_at=excluded.completed_at,source_url=excluded.source_url`)
-        .bind(observedAt,leagueKey,league.league,league.label,url,rows.length,new Date().toISOString()).run();
-      return { leagueKey, status: "ok", recordCount: rows.length, observedAt };
-    } catch (error) {
-      const message = cleanText(error?.message ?? "Source request failed", 250);
-      await db.prepare(`INSERT INTO availability_sync_runs
-        (snapshot_hour,league_key,league,label,source_url,status,record_count,error,completed_at)
-        VALUES (?,?,?,?,?,'error',0,?,?)
-        ON CONFLICT(snapshot_hour,league_key) DO UPDATE SET status='error',error=excluded.error,
-        completed_at=excluded.completed_at`)
-        .bind(observedAt,leagueKey,league.league,league.label,
-          "https://www.espn.com/" + league.sport + "/" + league.league + "/injuries",
-          message,new Date().toISOString()).run();
-      return { leagueKey, status: "error", error: message, observedAt };
-    }
-  }));
-  return { configured: true, source: "ESPN public injuries feed", observedAt, results };
+  return {
+    configured: Boolean(env.AVAILABILITY_DB),
+    sourceConfigured: false,
+    reason: "no_authorized_provider_configured",
+    observedAt: hourSlot(Number(scheduledTime))
+  };
 }
 
 async function jsonResponse(data, status = 200, headers = {}) {
@@ -244,8 +182,9 @@ export async function handleAvailabilityRequest(request, env) {
   }
   return jsonResponse({
     configured: true,
-    source: "ESPN public injuries feed",
-    attribution: "Source links are included with each report. Reported injury information only; absence from this feed is not confirmation that a player is active or healthy.",
+    source: null,
+    sourceConfigured: false,
+    attribution: "No live provider is enabled. Connect a data source with explicit reuse rights before importing player availability. Missing players are not confirmed active or healthy.",
     supportedLeagues: Object.entries(AVAILABILITY_LEAGUES).map(([key,value]) => ({ key,label:value.label })),
     records: current.results ?? [],
     syncRuns: runs.results ?? []

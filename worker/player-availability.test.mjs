@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AVAILABILITY_LEAGUES, classifyAvailabilityStatus, normalizeInjuryPayload, csvCell } from "./player-availability.js";
+import { AVAILABILITY_LEAGUES, classifyAvailabilityStatus, normalizeInjuryPayload, csvCell, syncPlayerAvailability } from "./player-availability.js";
 
 test("supports major North American leagues, college sports, and soccer", () => {
   assert.ok(Object.keys(AVAILABILITY_LEAGUES).length >= 10);
@@ -39,4 +39,18 @@ test("deduplicates provider rows by league and athlete id", () => {
 
 test("CSV cells escape delimiters, quotes, and newlines", () => {
   assert.equal(csvCell('Smith, "Jr."\nActive'), '"Smith, ""Jr.""\nActive"');
+});
+
+test("automatic ingestion stays disabled until an authorized source is configured", async () => {
+  let fetchCalled = false;
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () => { fetchCalled = true; throw new Error("Unexpected fetch"); };
+  try {
+    const result = await syncPlayerAvailability({ AVAILABILITY_DB: {} }, Date.parse("2026-12-06T12:00:00Z"));
+    assert.equal(result.sourceConfigured, false);
+    assert.equal(result.reason, "no_authorized_provider_configured");
+    assert.equal(fetchCalled, false);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 });

@@ -1,5 +1,5 @@
 import {archivedNBAProjections,captureNBAPrelock,validArchiveDate} from "./nba-prelock.js";
-import {handleAvailabilityRequest,syncPlayerAvailability} from "./player-availability.js";
+import {handleAvailabilityRequest} from "./player-availability.js";
 import {captureOffers,updateScorecard,market as nbaPropMarket,team as nbaTeamCode} from "./prop-evidence.js";
 import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
 // LPPE Cloudflare Worker — deploy this separately to lppe-api after configuring secrets.
@@ -481,12 +481,6 @@ export default {
     if (ctx && env.PRIZEPICKS_BOARD) {
       ctx.waitUntil(captureNBAPrelock(env.PRIZEPICKS_BOARD,ORIGIN)
         .catch(() => console.log("NBA pre-lock archive capture failed")));
-    }
-    if (env.AVAILABILITY_DB && new Date(controller.scheduledTime).getUTCMinutes() === 0) {
-      const task = syncPlayerAvailability(env,controller.scheduledTime)
-        .then(result => console.log(JSON.stringify({event:"player_availability_sync",...result})))
-        .catch(error => console.log("Player availability sync failed",String(error?.message ?? error)));
-      if (ctx?.waitUntil) ctx.waitUntil(task); else await task;
     }
     if(env.DFS_ARCHIVE && env.DFS_BENCHMARK_URL) {
       const sport = BENCHMARK_SPORTS[Math.floor(controller.scheduledTime/900000)%BENCHMARK_SPORTS.length];
