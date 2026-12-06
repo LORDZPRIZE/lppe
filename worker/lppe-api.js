@@ -213,8 +213,9 @@ async function refreshPrizePicksBoard(env, saved) {
   try {
     const cooldown = await env.PRIZEPICKS_BOARD.get("cooldown", "json");
     if (cooldown && Date.parse(cooldown.retryAt) > Date.now()) return limited(cooldown,saved);
-    // Request at most one 100-row credit unit per scheduled refresh.
-    const url = "https://prizepicksapi.com/api/v1/projections?league=NBA&status=active&view=compact&limit=100";
+    // The provider supports up to 1,000 compact rows per request. Keep one request per scheduled refresh
+    // while avoiding the incomplete 100-row board that can hide current props.
+    const url = "https://prizepicksapi.com/api/v1/projections?league=NBA&status=active&view=compact&limit=1000";
     const headers = {Authorization: `Bearer ${env.PRIZEPICKS_API_KEY}`, Accept:"application/json",
       "X-User-Request":"Load NBA PrizePicks lines for LPPE"};
     if (saved?.etag) headers["If-None-Match"] = saved.etag;
