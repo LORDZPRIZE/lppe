@@ -75,6 +75,24 @@ test("normalizes only fresh rows from the current NFL week and prefers the lates
   assert.deepEqual(playoffs.map(row => row.athleteId),["post-player"]);
 });
 
+
+test("normalizes the current nflverse CSV schema without per-row timestamps", () => {
+  const csv = [
+    "season,season_type,game_type,team,week,gsis_id,position,full_name,report_primary_injury,report_status,practice_status",
+    "2026,REG,REG,SEA,12,old-player,RB,Old Player,Knee,Out,Did Not Participate In Practice",
+    "2026,REG,REG,KC,13,current-player,RB,Current Player,Ankle,Out,Did Not Participate In Practice",
+    "2026,REG,REG,KC,13,practice-only,WR,Practice Only,, ,Full Participation in Practice"
+  ].join("\r\n");
+  const rows = normalizeNflverseInjuryCSV(csv,{
+    season:2026,observedAt:"2026-12-06T07:01:07Z",sourceUrl:"https://example.test/injuries_2026.csv"
+  });
+  assert.equal(rows.length,2);
+  assert.deepEqual(rows.map(row=>row.athleteId).sort(),["current-player","practice-only"]);
+  assert.equal(rows.find(row=>row.athleteId==="current-player").statusCategory,"out");
+  assert.equal(rows.find(row=>row.athleteId==="practice-only").statusCategory,"unknown");
+  assert.ok(rows.every(row=>row.observedAt==="2026-12-06T07:01:07.000Z"));
+});
+
 test("daily sync stores the latest nflverse report in D1 and does not refetch that day", async context => {
   const commands = [], batches = [];
   let latestRun = null, fetchCalls = 0;

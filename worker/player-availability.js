@@ -145,20 +145,37 @@ export function normalizeNflverseInjuryCSV(source, {season,observedAt,sourceUrl 
   const input = parseCSVRows(source).filter(row => Number(row.season) === season &&
     ["REG","POST"].includes(String(row.season_type ?? "").toUpperCase()));
   if (!input.length) throw new Error("The nflverse release has no regular or postseason rows for the active season.");
+
+  // Current nflverse CSVs publish the asset-level Last-Modified time but no per-row
+  // date_modified column. Keep row timestamps when a release provides them; otherwise
+  // use the release time and select the latest week present in the current-season file.
+  const rowTimes = input.map(row => Date.parse(row.date_modified));
+  const hasRowTimes = rowTimes.some(Number.isFinite);
   const earliestFresh = releaseTime - 10 * 24 * 60 * 60 * 1000;
-  const freshRows = input.filter(row => {
+  const freshRows = hasRowTimes ? input.filter(row => {
     const modified = Date.parse(row.date_modified);
     return Number.isFinite(modified) && modified <= releaseTime + 24*60*60*1000 && modified >= earliestFresh;
-  });
+  }) : input;
   if (!freshRows.length) return [];
-  const latest = freshRows.reduce((best,row) => Date.parse(row.date_modified) > Date.parse(best.date_modified) ? row : best);
-  const currentPhase = String(latest.season_type).toUpperCase();
-  const currentWeek = Number(latest.week);
+
+  const currentPhase = freshRows.some(row => String(row.season_type).toUpperCase() === "POST") ? "POST" : "REG";
+  const phaseRows = freshRows.filter(row => String(row.season_type).toUpperCase() === currentPhase);
+  let currentWeek;
+  if (hasRowTimes) {
+    const latest = phaseRows.reduce((best,row) =>
+      Date.parse(row.date_modified) > Date.parse(best.date_modified) ? row : best);
+    currentWeek = Number(latest.week);
+  } else {
+    currentWeek = Math.max(...phaseRows.map(row => Number(row.week)).filter(Number.isFinite));
+  }
+  if (!Number.isFinite(currentWeek)) return [];
+
   const records = new Map();
-  for (const row of freshRows) {
+  for (const row of phaseRows) {
     const week = Number(row.week);
     const modified = Date.parse(row.date_modified);
-    if (String(row.season_type).toUpperCase() !== currentPhase || week !== currentWeek) continue;
+    const observed = Number.isFinite(modified) ? modified : releaseTime;
+    if (week !== currentWeek) continue;
     const team = cleanText(row.team, 12).toUpperCase();
     const athlete = cleanText(row.full_name, 160);
     const athleteId = cleanText(row.gsis_id, 80) || (team && athlete ? team + ":" + athlete.toLowerCase() : "");
@@ -177,7 +194,7 @@ export function normalizeNflverseInjuryCSV(source, {season,observedAt,sourceUrl 
       sport:"football",league:"nfl",leagueKey:"nfl",leagueLabel:"NFL",
       athleteId,athlete,teamId:team,team,position:cleanText(row.position,40),
       status,statusCategory:classifyAvailabilityStatus(reportStatus),
-      details:details.slice(0,500),sourceUrl,observedAt:new Date(modified).toISOString()
+      details:details.slice(0,500),sourceUrl,observedAt:new Date(observed).toISOString()
     };
     const previous = records.get(athleteId);
     if (!previous || Date.parse(record.observedAt) > Date.parse(previous.observedAt)) records.set(athleteId,record);
