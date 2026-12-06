@@ -131,6 +131,8 @@ test("daily sync stores the latest nflverse report in D1 and does not refetch th
   assert.equal(result.recordCount,1);
   assert.equal(batches.length,1);
   assert.equal(batches[0].length,2);
+  assert.ok(batches[0].every(statement=>statement.values.length===2));
+  assert.ok(batches[0].every(statement=>statement.sql.includes("json_each")));
   assert.ok(commands.some(command => command.sql.startsWith("UPDATE player_availability_current")));
   assert.ok(commands.some(command => command.sql.startsWith("INSERT INTO availability_sync_runs")));
   const second = await syncPlayerAvailability({AVAILABILITY_DB:db},scheduledAt);
