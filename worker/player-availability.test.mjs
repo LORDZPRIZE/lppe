@@ -75,6 +75,16 @@ test("normalizes only fresh rows from the current NFL week and prefers the lates
   assert.deepEqual(playoffs.map(row => row.athleteId),["post-player"]);
 });
 
+test("stale nflverse rows report date diagnostics instead of silently appearing empty", () => {
+  const csv = [
+    "season,season_type,week,gsis_id,full_name,team,position,report_primary_injury,report_secondary_injury,report_status,practice_primary_injury,practice_secondary_injury,practice_status,date_modified",
+    "2026,REG,10,player-1,Jordan Example,KC,RB,Knee,,Out,,,DNP,2026-11-01T15:00:00Z"
+  ].join("\\r\\n");
+  assert.throws(() => normalizeNflverseInjuryCSV(csv,{
+    season:2026,observedAt:"2026-12-06T07:01:00Z"
+  }),/No fresh NFL report dates.*newest=/);
+});
+
 test("daily sync stores the latest nflverse report in D1 and does not refetch that day", async context => {
   const commands = [], batches = [];
   let latestRun = null, fetchCalls = 0;
