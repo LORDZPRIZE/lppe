@@ -286,17 +286,23 @@ function availabilityLabel(player) {
 }
 async function verifyNFLInjuries() {
   const pool = players;
-  const response = await fetch("/api/nba/fanduel?sport=NFL&availability=1",{cache:"no-store",signal:AbortSignal.timeout(12000)});
-  if (!response.ok) throw new Error("NFL injury feed unavailable.");
+  const response = await fetch("https://lppe-api.lord-joseph.workers.dev/api/availability?league=nfl",
+    {cache:"no-store",signal:AbortSignal.timeout(12000)});
+  if (!response.ok) throw new Error("Saved NFL injury reports are unavailable.");
   const data = await response.json();
-  const age = Date.now()-Date.parse(data.checkedAt);
-  if (!(age>=-30000 && age<300000) || !Array.isArray(data.reports) || !Array.isArray(data.teams)) throw new Error("NFL injury feed is stale or incomplete.");
+  const latest = data.syncRuns?.find(run => run.leagueKey === "nfl");
+  const observedAt = Date.parse(latest?.observedAt);
+  const age = Date.now()-observedAt;
+  if (latest?.status !== "ok" || !Number.isFinite(observedAt) || age < -30000 || age > 36*60*60*1000 ||
+      !Array.isArray(data.records)) throw new Error("NFL injury report is stale or could not be verified.");
   if (pool!==players || sport.value!=="NFL") throw new Error("Player pool changed; retry.");
-  const teams = new Set(data.teams);
-  if (pool.some(p=>p.selection!=="exclude" && Number.isFinite(p.points) && !teams.has(teamCode(p.team,"NFL")))) throw new Error("NFL injury coverage is missing a slate team.");
-  const held = new Set(data.reports.filter(r=>availabilityHold(r.status)).map(r=>teamCode(r.team,"NFL")+":"+matchName(r.name)));
-  nflInjuryHolds = new Set(pool.filter(p=>held.has(teamCode(p.team,"NFL")+":"+matchName(p.name))).map(p=>p.id));
-  byId("fdNewsStatus").textContent="NFL injury feed checked "+new Date().toLocaleTimeString()+" · "+nflInjuryHolds.size+" players held out.";
+  const reports = data.records.filter(record => record.leagueKey === "nfl" && availabilityHold(record.status));
+  nflInjuryHolds = new Set(pool.filter(player => reports.some(record =>
+    teamCode(player.team,"NFL") === teamCode(record.team,"NFL") && samePlayerName(player.name,record.athlete)
+  )).map(player => player.id));
+  renderPlayers();
+  byId("fdNewsStatus").textContent="nflverse report updated "+new Date(observedAt).toLocaleString()+
+    " · "+nflInjuryHolds.size+" matching unavailable players held out.";
 }
 function injuryBlocked(error) {
   clearLineups();
@@ -1318,7 +1324,7 @@ async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "") 
       data.poolType === "salary feed" ? " Uses historical FPPG." : " Uses the public preview, which may omit players.";
     byId("fdStatus").textContent = data.label+" · "+data.date+" · "+players.length+" players across "+data.gameCount+
       " games · "+data.provider+updated+". First listed game: "+new Date(data.lockAt).toLocaleString()+"."+countSummary+estimateSummary+
-      (injuries ? " ESPN injury updates excluded "+injuries.excluded+" additional players." : "")+
+      (injuries ? " authorized injury reports excluded "+injuries.excluded+" additional players." : "")+
       (removedLocks.length ? " Unlocked after refresh: "+removedLocks.join(", ")+".": "");
     byId("fdStatus").textContent += (savedPool ? " Using a saved snapshot." : "")+
       " Load slate and build refreshes salary and projection data.";

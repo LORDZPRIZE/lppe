@@ -1,5 +1,5 @@
 import {archivedNBAProjections,captureNBAPrelock,validArchiveDate} from "./nba-prelock.js";
-import {handleAvailabilityRequest} from "./player-availability.js";
+import {handleAvailabilityRequest,syncPlayerAvailability} from "./player-availability.js";
 import {captureOffers,updateScorecard,market as nbaPropMarket,team as nbaTeamCode} from "./prop-evidence.js";
 import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
 // LPPE Cloudflare Worker — deploy this separately to lppe-api after configuring secrets.
@@ -478,6 +478,11 @@ export class PrizePicksRefresh {
 
 export default {
   async scheduled(controller,env,ctx) {
+    if (ctx && env.AVAILABILITY_DB) {
+      ctx.waitUntil(syncPlayerAvailability(env,controller.scheduledTime).then(result => {
+        if (result.status === "error") console.log("NFL availability sync failed: " + result.error);
+      }).catch(() => console.log("NFL availability sync failed")));
+    }
     if (ctx && env.PRIZEPICKS_BOARD) {
       ctx.waitUntil(captureNBAPrelock(env.PRIZEPICKS_BOARD,ORIGIN)
         .catch(() => console.log("NBA pre-lock archive capture failed")));
