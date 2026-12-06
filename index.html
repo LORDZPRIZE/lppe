@@ -1639,6 +1639,7 @@ estimateSource.addEventListener("change",() => {
 });
 let latestBoard = null;
 let latestModel = null;
+let nbaModelState = "idle";
 let nbaResearchHistory = {};
 const nbaResearchHistoryKey = "lppe-nba-research-box-scores-v1";
 
@@ -2768,6 +2769,18 @@ function dailyBuilderButton(pick,source) {
  return button;
 }
 
+function todayPropsEmptyMessage({modelState,scheduleKnown,hasUpcoming}) {
+ if (modelState === "idle" || modelState === "loading") {
+  return "Checking today’s NBA schedule and prop data. No picks will be shown until the schedule is verified.";
+ }
+ if (modelState !== "ready" || !scheduleKnown) {
+  return "NBA schedule data is unavailable. No picks are shown; check again to retry.";
+ }
+ return hasUpcoming
+  ? "NBA games are scheduled today. Waiting for fresh PrizePicks lines or usable sportsbook research."
+  : "No NBA games are scheduled today, so there are no props to list.";
+}
+
 let dailyResearch = null;
 function renderTodayPicks() {
  clearTimeout(todayPicksExpiry);
@@ -2781,10 +2794,10 @@ function renderTodayPicks() {
  timing.hidden = true;
  if (!rows.length) {
   const hasUpcoming = latestModel?.schedule?.some(game=>Date.parse(game.start)>now &&
-   pacificDay.format(Date.parse(game.start))===pacificDay.format(now));
-  status.textContent = hasUpcoming
-   ? "NBA games are scheduled today. Waiting for fresh PrizePicks lines or usable sportsbook research."
-   : "No supported props for upcoming NBA games are available yet.";
+   pacificDay.format(Date.parse(game.start))===pacificDay.format(now)) || false;
+  status.textContent = todayPropsEmptyMessage({
+   modelState:nbaModelState,scheduleKnown:Array.isArray(latestModel?.schedule),hasUpcoming
+  });
   showNextPrizePicksSnapshot(timing,now);
   return;
  }
@@ -3258,6 +3271,7 @@ async function scanAndRankProps() {
  renderWatchlist();
 
  estimateSource.disabled = true;
+ nbaModelState = "loading";
  const modelRequest = loadNBAModel();
  const availabilityRequest = loadNBAAvailability();
  const researchRequest = loadCachedSportsbookResearch();
@@ -3284,6 +3298,7 @@ async function scanAndRankProps() {
   status.textContent = error.message || "The prop comparison is temporarily unavailable.";
  } finally {
   latestModel = await modelRequest;
+  nbaModelState = Array.isArray(latestModel?.schedule) ? "ready" : "error";
   retainNBAResearchHistory(latestModel?.players);
   useLatestBoard();
   captureNBAResults(latestBoard?.prizePicks,latestBoard?.sportsbook,latestModel);
