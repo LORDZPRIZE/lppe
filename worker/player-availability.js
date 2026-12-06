@@ -283,7 +283,10 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
       if (bytes.byteLength > 2*1024*1024) throw new Error("PropLine injury response exceeded 2 MB.");
       const payload = JSON.parse(new TextDecoder().decode(bytes));
       const records = normalizePropLineInjuries(payload,leagueKey,completedAt);
-      if (records.length === 0 && Number(payload.count) > 0) throw new Error("PropLine returned no usable injury rows.");
+      const reportCount = Number(payload.count ?? payload.data?.count);
+      if (!Number.isSafeInteger(reportCount) || reportCount < 0 || records.length !== reportCount) {
+        throw new Error("PropLine injury rows did not match the reported record count.");
+      }
       for (let start=0; start<records.length; start+=40) {
         const chunk = records.slice(start,start+40);
         const insertSnapshot = db.prepare("INSERT INTO player_availability_snapshots (snapshot_hour,sport,league_key,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at) SELECT ?,json_extract(value,'$.sport'),json_extract(value,'$.leagueKey'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt') FROM json_each(?) WHERE 1 ON CONFLICT(snapshot_hour,league_key,athlete_id) DO UPDATE SET athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at");
