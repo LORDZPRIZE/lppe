@@ -120,6 +120,38 @@ test("daily sync stores the latest nflverse report in D1 and does not refetch th
   assert.equal(fetchCalls,1);
 });
 
+
+test("availability sync retries promptly after a failed source request", async context => {
+  const batches = [];
+  let fetchCalls = 0;
+  const failure = {status:"error",completedAt:"2026-12-06T08:30:15.000Z"};
+  const db = {
+    prepare(sql) {
+      return {
+        async first() { return failure; },
+        bind(...values) { return {sql,values,async run(){return {success:true};}}; }
+      };
+    },
+    async batch(statements) { batches.push(statements); return []; }
+  };
+  const report = [
+    "season,season_type,week,gsis_id,full_name,team,position,report_primary_injury,report_secondary_injury,report_status,practice_primary_injury,practice_secondary_injury,practice_status,date_modified",
+    "2026,REG,14,player-1,Jordan Example,KC,RB,Knee,,Out,Knee,,DNP,2026-12-05T15:00:00Z"
+  ].join("\r\n");
+  const previousFetch = globalThis.fetch;
+  context.after(() => { globalThis.fetch = previousFetch; });
+  globalThis.fetch = async input => {
+    fetchCalls++;
+    assert.equal(String(input),"https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries_2026.csv");
+    return new Response(report,{status:200,headers:{"last-modified":"Sun, 06 Dec 2026 07:01:00 GMT"}});
+  };
+  const result = await syncPlayerAvailability({AVAILABILITY_DB:db},Date.parse("2026-12-06T08:31:00Z"));
+  assert.equal(result.status,undefined);
+  assert.equal(result.source,"nflverse");
+  assert.equal(fetchCalls,1);
+  assert.equal(batches.length,1);
+});
+
 test("availability API orders retries by completion time rather than source snapshot time", async () => {
   const queries = [];
   const db = {
