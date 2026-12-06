@@ -104,12 +104,8 @@ test("daily sync stores the latest nflverse report in D1 and does not refetch th
   context.after(() => { globalThis.fetch = previousFetch; });
   globalThis.fetch = async input => {
     fetchCalls++;
-    if (String(input).includes("/releases/tags/injuries")) return Response.json({assets:[{
-      name:"injuries_2026.csv",
-      browser_download_url:"https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries_2026.csv",
-      updated_at:"2026-12-06T07:01:00Z"
-    }]});
-    return new Response(report,{status:200});
+    assert.equal(String(input),"https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries_2026.csv");
+    return new Response(report,{status:200,headers:{"last-modified":"Sun, 06 Dec 2026 07:01:00 GMT"}});
   };
   const scheduledAt = Date.parse("2026-12-06T12:00:00Z");
   const result = await syncPlayerAvailability({AVAILABILITY_DB:db},scheduledAt);
@@ -121,7 +117,7 @@ test("daily sync stores the latest nflverse report in D1 and does not refetch th
   assert.ok(commands.some(command => command.sql.startsWith("INSERT INTO availability_sync_runs")));
   const second = await syncPlayerAvailability({AVAILABILITY_DB:db},scheduledAt);
   assert.equal(second.reason,"already_synced_today");
-  assert.equal(fetchCalls,2);
+  assert.equal(fetchCalls,1);
 });
 
 test("automatic sync requires the existing D1 binding and makes no provider request without it", async () => {
