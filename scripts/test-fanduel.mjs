@@ -299,7 +299,8 @@ test("refreshing NBA projections reuses the longer-lived salary cache", async co
   assert.equal((await reply()).status,200);
   assert.equal((await reply()).status,200);
   assert.equal(providerCalls.length,2);
-  assert.equal(publicCalls.length,3);
+  assert.equal(publicCalls.length,2);
+  assert.equal(publicCalls.some(url => url.includes("/injuries")),false);
   for (const [url,response] of responses) {
     if (url.endsWith("/slates") || url.includes("/nba-salaries/")) {
       assert.equal(response.headers.get("cache-control"),"public, max-age=1800");
@@ -310,7 +311,7 @@ test("refreshing NBA projections reuses the longer-lived salary cache", async co
   }
   assert.equal((await reply()).status,200);
   assert.equal(providerCalls.length,2);
-  assert.equal(publicCalls.length,6);
+  assert.equal(publicCalls.length,4);
   // Older response and salary caches predate the provider count check.
   for (const [key,response] of responses) {
     if (!key.includes("/provider/") && !key.includes("/nba-salaries/")) continue;
