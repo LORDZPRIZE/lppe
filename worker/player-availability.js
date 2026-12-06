@@ -1,8 +1,8 @@
 const ORIGIN = "https://lppe.pages.dev";
 const SLOT_MS = 60 * 60 * 1000;
 const NFLVERSE_RELEASE_PAGE = "https://github.com/nflverse/nflverse-data/releases/tag/injuries";
-const NFLVERSE_LICENSE = "https://creativecommons.org/licenses/by-sa/4.0/";
-const NFLVERSE_ATTRIBUTION = "NFL injury data © FTN Data via nflverse; licensed under CC BY-SA 4.0.";
+const NFLVERSE_LICENSE = "https://creativecommons.org/licenses/by/4.0/";
+const NFLVERSE_ATTRIBUTION = "NFL injury data © FTN Data via nflverse; licensed under CC BY 4.0.";
 
 export const AVAILABILITY_LEAGUES = Object.freeze({
   nfl: { sport: "football", league: "nfl", label: "NFL" },
