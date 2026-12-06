@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#171528">
+<title>Player Availability | LPPE</title>
+<style>
+:root{color-scheme:dark;--bg:#141321;--panel:#201f31;--line:#414055;--text:#f4f2fb;--muted:#b7b3c8;--accent:#c5ef81}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:20px 16px 48px}a{color:var(--accent)}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(1.5rem,4vw,2.2rem);margin:.6rem 0}.sub{color:var(--muted);line-height:1.5}
+.controls,.summary,.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0}
+.controls{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.field{display:grid;gap:6px;min-width:160px;flex:1}
+label{font-size:.9rem;color:var(--muted)}select,input,button{font:inherit;color:var(--text);background:#171626;border:1px solid #5a5870;border-radius:8px;padding:10px}
+button,.button{cursor:pointer;background:#c5ef81;color:#171626;font-weight:700;border:0;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;min-height:42px}
+button:disabled{opacity:.6;cursor:wait}.summary{display:flex;gap:24px;flex-wrap:wrap}.metric strong{display:block;font-size:1.25rem}.metric span{color:var(--muted);font-size:.85rem}
+.table-wrap{overflow:auto}.table{width:100%;border-collapse:collapse;min-width:760px}.table th,.table td{text-align:left;padding:11px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+.table th{color:var(--muted);font-size:.86rem}.pill{display:inline-block;padding:3px 8px;border-radius:99px;background:#383249;color:#fff;font-size:.82rem}
+.pill.out,.pill.injured_reserve,.pill.injured_list,.pill.doubtful{background:#623943}.pill.questionable,.pill.day_to_day{background:#6c5328}.pill.available,.pill.active,.pill.probable{background:#33533e}
+.small{font-size:.86rem;color:var(--muted)}.status-error{color:#ffb0aa}.status-ok{color:#b7ef98}.notice{border-left:4px solid var(--accent);padding:10px 12px;background:#1c1b2b;color:var(--muted)}
+@media(max-width:650px){.controls{align-items:stretch}.field{flex-basis:100%}.table{min-width:650px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><a href="/">← LPPE dashboard</a><h1>Player Availability</h1><p class="sub">Current reported injuries and availability notes across supported leagues.</p></div><a class="button" id="export" href="https://lppe-api.lord-joseph.workers.dev/api/availability/export.csv">Download CSV</a></header>
+<div class="notice">Injury reports can change quickly. A player missing from this feed is not confirmation that they are active or healthy. Use the linked source and official team or league updates before submitting lineups.</div>
+<section class="summary" aria-label="Availability sync summary">
+<div class="metric"><strong id="recordCount">—</strong><span>reported players</span></div>
+<div class="metric"><strong id="leagueCount">—</strong><span>leagues checked</span></div>
+<div class="metric"><strong id="syncTime">—</strong><span>most recent check</span></div>
+<div id="syncStatus" class="metric"><strong>Loading…</strong><span>feed status</span></div>
+</section>
+<section class="controls" aria-label="Filter players">
+<div class="field"><label for="league">League</label><select id="league"><option value="all">All supported leagues</option></select></div>
+<div class="field"><label for="status">Status</label><select id="status"><option value="all">All statuses</option><option value="out">Out</option><option value="injured_reserve">Injured reserve</option><option value="injured_list">Injured list</option><option value="doubtful">Doubtful</option><option value="questionable">Questionable</option><option value="day_to_day">Day to day</option><option value="probable">Probable</option><option value="suspended">Suspended</option><option value="unknown">Other / unspecified</option></select></div>
+<div class="field"><label for="search">Find player or team</label><input id="search" type="search" placeholder="Search names, teams, details"></div>
+<button id="reload" type="button">Reload reports</button>
+</section>
+<p id="message" class="sub" role="status" aria-live="polite">Loading the latest saved reports…</p>
+<section class="panel table-wrap" aria-label="Reported availability">
+<table class="table"><thead><tr><th>Player</th><th>League / team</th><th>Status</th><th>Details</th><th>Updated</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table>
+</section>
+<section class="panel"><h2>Recent syncs</h2><div id="runs" class="small">Loading feed history…</div><p class="small">Free, keyless public ESPN injury feeds are checked hourly and archived in LPPE’s Cloudflare D1 database. Historical records and source attribution are retained.</p></section>
+</main>
+<script>
+const API="https://lppe-api.lord-joseph.workers.dev";
+const el=id=>document.getElementById(id);
+const state={records:[],runs:[],leagues:[]};
+const fmt=value=>{if(!value)return "—";const d=new Date(value);return Number.isNaN(d.getTime())?value:d.toLocaleString();};
+const human=value=>String(value||"").replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase());
+function filtered(){const l=el("league").value,s=el("status").value,q=el("search").value.trim().toLowerCase();return state.records.filter(r=>(l==="all"||r.leagueKey===l)&&(s==="all"||r.statusCategory===s)&&(!q||[r.athlete,r.team,r.details,r.status].join(" ").toLowerCase().includes(q)));}
+function render(){const records=filtered();el("recordCount").textContent=records.length;el("rows").replaceChildren();for(const r of records){const tr=document.createElement("tr");const values=[r.athlete+" · "+r.position,r.league+" · "+(r.team||"Team unavailable"),r.status,r.details||"No detail supplied",fmt(r.observedAt)];for(let i=0;i<values.length;i++){const td=document.createElement("td");td.textContent=values[i];if(i===2){const pill=document.createElement("span");pill.className="pill "+r.statusCategory;pill.textContent=values[i];td.replaceChildren(pill);}tr.append(td);}const source=document.createElement("td"),a=document.createElement("a");a.href=r.sourceUrl;a.target="_blank";a.rel="noreferrer";a.textContent="ESPN";source.append(a);tr.append(source);el("rows").append(tr);}if(!records.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=6;td.textContent="No matching reported injuries. This does not establish player availability.";tr.append(td);el("rows").append(tr);}el("export").href=API+"/api/availability/export.csv?league="+encodeURIComponent(el("league").value)+"&status="+encodeURIComponent(el("status").value);}
+async function load(){el("message").textContent="Loading the latest saved reports…";try{const response=await fetch(API+"/api/availability",{cache:"no-store",signal:AbortSignal.timeout(20000)});const data=await response.json();if(!response.ok||!data.configured)throw new Error(data.reason||data.error||"Availability database is not configured");state.records=Array.isArray(data.records)?data.records:[];state.runs=Array.isArray(data.syncRuns)?data.syncRuns:[];state.leagues=Array.isArray(data.supportedLeagues)?data.supportedLeagues:[];const select=el("league");select.replaceChildren(new Option("All supported leagues","all"),...state.leagues.map(x=>new Option(x.label,x.key)));const ok=state.runs.filter(x=>x.status==="ok");el("leagueCount").textContent=ok.length+" / "+state.leagues.length;el("syncTime").textContent=fmt(ok[0]?.completedAt||ok[0]?.observedAt);const failures=state.runs.filter(x=>x.status==="error");el("syncStatus").innerHTML="<strong>"+(failures.length?failures.length+" feed errors":"Connected")+"</strong><span>"+(failures.length?"Check source status below":"saved reports loaded")+"</span>";el("message").textContent=data.attribution;render();el("runs").replaceChildren();for(const r of state.runs.slice(0,22)){const p=document.createElement("p");p.className=r.status==="error"?"status-error":"status-ok";p.textContent=r.label+" · "+r.status.toUpperCase()+" · "+(r.status==="ok"?r.recordCount+" records":"Source error: "+r.error)+" · "+fmt(r.completedAt);el("runs").append(p);}}catch(error){el("message").textContent="Availability could not be loaded: "+error.message;el("message").className="sub status-error";el("syncStatus").innerHTML="<strong>Unavailable</strong><span>API or D1 connection error</span>";}}
+for(const id of ["league","status"])el(id).addEventListener("change",render);el("search").addEventListener("input",render);el("reload").addEventListener("click",load);load();
+</script>
+</body>
+</html>
