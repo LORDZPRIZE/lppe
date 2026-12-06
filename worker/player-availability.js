@@ -146,11 +146,16 @@ export function normalizeNflverseInjuryCSV(source, {season,observedAt,sourceUrl 
     ["REG","POST"].includes(String(row.season_type ?? "").toUpperCase()));
   if (!input.length) throw new Error("The nflverse release has no regular or postseason rows for the active season.");
   const earliestFresh = releaseTime - 10 * 24 * 60 * 60 * 1000;
-  const freshRows = input.filter(row => {
-    const modified = Date.parse(row.date_modified);
-    return Number.isFinite(modified) && modified <= releaseTime + 24*60*60*1000 && modified >= earliestFresh;
-  });
-  if (!freshRows.length) return [];
+  const datedRows = input.map(row => ({row,modified:Date.parse(row.date_modified)}));
+  const validDates = datedRows.filter(item => Number.isFinite(item.modified));
+  const newestDate = validDates.length ? new Date(Math.max(...validDates.map(item => item.modified))).toISOString() : "none";
+  const freshRows = datedRows.filter(item => Number.isFinite(item.modified) &&
+    item.modified <= releaseTime + 24*60*60*1000 && item.modified >= earliestFresh).map(item => item.row);
+  if (!freshRows.length) {
+    const sample = cleanText(input.find(row => row.date_modified)?.date_modified,80) || "blank";
+    throw new Error("No fresh NFL report dates (seasonRows=" + input.length + ", validDates=" + validDates.length +
+      ", newest=" + newestDate + ", sample=" + sample + ", release=" + observedAt + ").");
+  }
   const latest = freshRows.reduce((best,row) => Date.parse(row.date_modified) > Date.parse(best.date_modified) ? row : best);
   const currentPhase = String(latest.season_type).toUpperCase();
   const currentWeek = Number(latest.week);
@@ -181,6 +186,10 @@ export function normalizeNflverseInjuryCSV(source, {season,observedAt,sourceUrl 
     };
     const previous = records.get(athleteId);
     if (!previous || Date.parse(record.observedAt) > Date.parse(previous.observedAt)) records.set(athleteId,record);
+  }
+  if (!records.size) {
+    throw new Error("No usable injury rows for latest report week (phase=" + currentPhase + ", week=" + currentWeek +
+      ", freshRows=" + freshRows.length + ", latest=" + latest.date_modified + ").");
   }
   return [...records.values()];
 }
