@@ -237,7 +237,7 @@ test("custom live projections preserve salary, selection and fallback estimates"
   assert.throws(() => applyPlayerProjections(baseline,csv,"NFL",{date:"2026-11-24"}),/Projection CSV/);
 });
 
-test("recent confirmed NBA absences can exclude additional players without clearing provider statuses", () => {
+test("a supplied NBA injury report can exclude confirmed absences without clearing provider statuses", () => {
   const now = Date.parse("2026-11-22T20:00:00Z");
   const entry = (displayName,status,returnDate,team = "CHI") => ({
     status,date:"2026-11-22T18:00:00Z",details:{returnDate},
@@ -260,7 +260,7 @@ test("recent confirmed NBA absences can exclude additional players without clear
   const result = applyNBAInjuryReport(data,injuries,now);
   assert.deepEqual(result.players.map(player => player.selection),["exclude","exclude","available","available"]);
   assert.equal(result.injuryCoverage.excluded,1);
-  assert.equal(result.players[0].injurySource,"ESPN");
+  assert.equal(result.players[0].injurySource,"injury report");
   const current = {...data,updatedAt:"2026-11-22T19:59:00Z"};
   assert.equal(applyNBAInjuryReport(current,injuries,now),current);
   assert.equal(applyNBAInjuryReport(data,injuries,now+3600001),data);
