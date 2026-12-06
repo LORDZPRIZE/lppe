@@ -67,6 +67,12 @@ test("normalizes only fresh rows from the current NFL week and prefers the lates
   assert.match(jordan.details,/Knee, Foot/);
   assert.equal(records.some(row => row.athleteId === "old-id"),false);
   assert.equal(records.some(row => row.athleteId === "other"),false);
+  const playoffs = normalizeNflverseInjuryCSV([
+    "season,season_type,week,gsis_id,full_name,team,position,report_primary_injury,report_secondary_injury,report_status,practice_primary_injury,practice_secondary_injury,practice_status,date_modified",
+    "2025,REG,18,regular-player,Regular Season Player,KC,WR,Knee,,Out,,,DNP,2026-01-02T15:00:00Z",
+    "2025,POST,1,post-player,Postseason Player,KC,WR,Ankle,,Out,,,DNP,2026-01-08T15:00:00Z"
+  ].join("\\r\\n"),{season:2025,observedAt:"2026-01-09T07:01:00Z"});
+  assert.deepEqual(playoffs.map(row => row.athleteId),["post-player"]);
 });
 
 test("automatic sync requires the existing D1 binding and makes no provider request without it", async () => {
