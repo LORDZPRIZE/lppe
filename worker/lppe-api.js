@@ -480,7 +480,7 @@ export default {
   async scheduled(controller,env,ctx) {
     if (ctx && env.AVAILABILITY_DB) {
       ctx.waitUntil(syncPlayerAvailability(env,controller.scheduledTime).then(result => {
-        if (result.status === "error") console.log("NFL availability sync failed: " + result.error);
+        if (result.status === "error") { const failures=(result.leagues ?? []).filter(item=>item.status==="error").map(item=>item.leagueKey+": "+item.error); console.log("Player availability sync failed: "+(failures.join("; ")||result.error||"source unavailable")); }
       }).catch(() => console.log("NFL availability sync failed")));
     }
     if (ctx && env.PRIZEPICKS_BOARD) {

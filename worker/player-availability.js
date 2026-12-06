@@ -18,7 +18,18 @@ export const AVAILABILITY_LEAGUES = Object.freeze({
   laliga: { sport: "soccer", league: "esp.1", label: "La Liga" }
 });
 
+// PropLine's free injury feed covers these eight leagues and refreshes about every ten minutes.
+// At one check every 15 minutes, the scheduled Worker uses up to 768 requests per day.
+export const PROPLINE_SPORTS = Object.freeze({
+  nfl: "football_nfl", cfb: "football_ncaaf", nba: "basketball_nba",
+  wnba: "basketball_wnba", ncaam: "basketball_ncaab", ncaaw: "basketball_ncaaw",
+  mlb: "baseball_mlb", nhl: "hockey_nhl"
+});
+
 const allowedStatuses = [
+  ["out first half", "out"], ["out_first_half", "out"],
+  ["game time decision", "questionable"], ["game_time_decision", "questionable"],
+  ["day_to_day", "day_to_day"], ["injured_list", "injured_list"],
   ["injured reserve", "injured_reserve"], ["injured list", "injured_list"],
   ["day-to-day", "day_to_day"], ["day to day", "day_to_day"],
   ["questionable", "questionable"], ["doubtful", "doubtful"],
@@ -96,6 +107,44 @@ export function normalizeInjuryPayload(payload, leagueKey, observedAt = new Date
   };
   visit(payload);
   return rows;
+}
+
+export function normalizePropLineInjuries(payload, leagueKey, observedAt = new Date().toISOString()) {
+  const league = AVAILABILITY_LEAGUES[leagueKey];
+  const sportKey = PROPLINE_SPORTS[leagueKey];
+  if (!league || !sportKey) throw new Error("Unsupported PropLine injury league");
+  const players = Array.isArray(payload?.players) ? payload.players :
+    Array.isArray(payload?.data?.players) ? payload.data.players : null;
+  if (!players) throw new Error("PropLine returned an invalid injury report.");
+  const rows = new Map();
+  for (const player of players) {
+    if (!player || typeof player !== "object") continue;
+    const name = cleanText(player.player_name ?? player.name, 160);
+    const team = cleanText(player.team_abbr ?? player.team, 120);
+    const athleteId = cleanText(player.player_id ?? player.espn_athlete_id, 100) ||
+      [sportKey, team.toLowerCase(), name.toLowerCase()].filter(Boolean).join(":");
+    if (!name || !athleteId) continue;
+    const code = cleanText(player.status_code, 100).toLowerCase();
+    const rawStatus = cleanText(player.status, 100) || code.replaceAll("_", " ");
+    const status = rawStatus || "Reported injury";
+    const details = [
+      player.injury_type ? "Injury: " + cleanText(player.injury_type, 120) : "",
+      player.body_part ? "Body part: " + cleanText(player.body_part, 120) : "",
+      player.detail ? cleanText(player.detail, 240) : "",
+      player.expected_return ? "Expected return: " + cleanText(player.expected_return, 60) : "",
+      player.source_updated_at ? "Provider status updated: " + cleanText(player.source_updated_at, 60) : ""
+    ].filter(Boolean).join("; ").slice(0, 500);
+    const row = {
+      sport: league.sport, league: league.league, leagueKey, leagueLabel: league.label,
+      athleteId, athlete: name, teamId: cleanText(player.team_id, 80), team,
+      position: cleanText(player.position, 60), status,
+      statusCategory: classifyAvailabilityStatus(code || status), details,
+      sourceUrl: "https://api.prop-line.com/v1/sports/" + sportKey + "/injuries",
+      observedAt
+    };
+    rows.set(athleteId, row);
+  }
+  return [...rows.values()];
 }
 
 export function csvCell(value) {
@@ -202,71 +251,58 @@ export function normalizeNflverseInjuryCSV(source, {season,observedAt,sourceUrl 
   return [...records.values()];
 }
 
-async function saveSyncRun(db, {snapshotHour,sourceUrl,status,recordCount=0,error="",completedAt}) {
+async function saveSyncRun(db, {snapshotHour,leagueKey,league,status,recordCount=0,error="",completedAt,sourceUrl}) {
   await db.prepare("INSERT INTO availability_sync_runs (snapshot_hour,league_key,league,label,source_url,status,record_count,error,completed_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_hour,league_key) DO UPDATE SET league=excluded.league,label=excluded.label,source_url=excluded.source_url,status=excluded.status,record_count=excluded.record_count,error=excluded.error,completed_at=excluded.completed_at")
-    .bind(snapshotHour,"nfl","nfl","NFL",sourceUrl,status,recordCount,error,completedAt).run();
+    .bind(snapshotHour,leagueKey,league.league,league.label,sourceUrl,status,recordCount,error,completedAt).run();
 }
 
 export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
   const db = env.AVAILABILITY_DB;
-  if (!db) return {configured:false,sourceConfigured:true,reason:"missing_d1_binding",observedAt:hourSlot(Number(scheduledTime))};
+  if (!db) return {configured:false,sourceConfigured:Boolean(env.PROPLINE_API_KEY),reason:"missing_d1_binding",observedAt:hourSlot(Number(scheduledTime))};
+  if (!env.PROPLINE_API_KEY) return {configured:true,sourceConfigured:false,reason:"missing_propline_api_key",observedAt:hourSlot(Number(scheduledTime))};
   const time = Number(scheduledTime);
   const now = Number.isFinite(time) ? time : Date.now();
-  const date = new Date(now).toISOString().slice(0,10);
-  const utc = new Date(now);
-  if (utc.getUTCHours() < 7 || (utc.getUTCHours() === 7 && utc.getUTCMinutes() < 10)) {
-    return {configured:true,sourceConfigured:true,skipped:true,reason:"waiting_for_daily_release",observedAt:hourSlot(now)};
-  }
-  const lastRun = await db.prepare("SELECT status,completed_at AS completedAt FROM availability_sync_runs WHERE league_key='nfl' ORDER BY completed_at DESC LIMIT 1").first();
-  const lastAt = Date.parse(lastRun?.completedAt);
-  if (lastRun?.status === "ok" && Number.isFinite(lastAt) && new Date(lastAt).toISOString().slice(0,10) === date) {
-    return {configured:true,sourceConfigured:true,skipped:true,reason:"already_synced_today",observedAt:hourSlot(lastAt)};
-  }
-  if (lastRun?.status === "error" && Number.isFinite(lastAt) && now-lastAt < 10*60*1000) {
-    return {configured:true,sourceConfigured:true,skipped:true,reason:"retry_backoff",observedAt:hourSlot(lastAt)};
-  }
-  try {
-    const season = utc.getUTCFullYear();
-    const sourceUrl = "https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries_" + season + ".csv";
-    const response = await fetch(sourceUrl, {
-      headers:{Accept:"text/csv","Cache-Control":"no-cache"},
-      cache:"no-store",
-      signal:AbortSignal.timeout(20000)
-    });
-    if (!response.ok) throw new Error("nflverse injury CSV HTTP " + response.status);
-    const modified = response.headers.get("last-modified") || response.headers.get("x-ms-blob-last-modified");
-    const releaseTime = Date.parse(modified || "");
-    if (!Number.isFinite(releaseTime) || now-releaseTime > 36*60*60*1000 || releaseTime > now+10*60*1000) {
-      throw new Error("The nflverse injury CSV is stale or has an invalid Last-Modified time.");
+  const completedAt = new Date(now).toISOString();
+  const currentSlot = completedAt;
+  const snapshotHour = hourSlot(now);
+  const checks = await Promise.all(Object.entries(PROPLINE_SPORTS).map(async ([leagueKey,sportKey]) => {
+    const league = AVAILABILITY_LEAGUES[leagueKey];
+    const sourceUrl = "https://api.prop-line.com/v1/sports/" + sportKey + "/injuries";
+    try {
+      const lastRun = await db.prepare("SELECT status,completed_at AS completedAt FROM availability_sync_runs WHERE league_key=? ORDER BY completed_at DESC LIMIT 1").bind(leagueKey).first();
+      const lastAt = Date.parse(lastRun?.completedAt);
+      if (lastRun?.status === "error" && Number.isFinite(lastAt) && now-lastAt < 10*60*1000) {
+        return {leagueKey,status:"skipped",reason:"retry_backoff",recordCount:0};
+      }
+      const response = await fetch(sourceUrl, {
+        headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},
+        cache:"no-store",signal:AbortSignal.timeout(12000)
+      });
+      if (!response.ok) throw new Error("PropLine HTTP " + response.status);
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength > 2*1024*1024) throw new Error("PropLine injury response exceeded 2 MB.");
+      const payload = JSON.parse(new TextDecoder().decode(bytes));
+      const records = normalizePropLineInjuries(payload,leagueKey,completedAt);
+      if (records.length === 0 && Number(payload.count) > 0) throw new Error("PropLine returned no usable injury rows.");
+      for (let start=0; start<records.length; start+=40) {
+        const chunk = records.slice(start,start+40);
+        const insertSnapshot = db.prepare("INSERT INTO player_availability_snapshots (snapshot_hour,sport,league_key,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at) SELECT ?,json_extract(value,'$.sport'),json_extract(value,'$.leagueKey'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt') FROM json_each(?) WHERE 1 ON CONFLICT(snapshot_hour,league_key,athlete_id) DO UPDATE SET athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at");
+        const upsertCurrent = db.prepare("INSERT INTO player_availability_current (league_key,sport,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at,last_seen_slot,is_current) SELECT json_extract(value,'$.leagueKey'),json_extract(value,'$.sport'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt'),?,1 FROM json_each(?) WHERE 1 ON CONFLICT(league_key,athlete_id) DO UPDATE SET sport=excluded.sport,league=excluded.league,athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at,last_seen_slot=excluded.last_seen_slot,is_current=1");
+        await db.batch([insertSnapshot.bind(snapshotHour,JSON.stringify(chunk)),upsertCurrent.bind(currentSlot,JSON.stringify(chunk))]);
+      }
+      await db.prepare("UPDATE player_availability_current SET is_current=0 WHERE league_key=? AND last_seen_slot<>?").bind(leagueKey,currentSlot).run();
+      await saveSyncRun(db,{snapshotHour,leagueKey,league,status:"ok",recordCount:records.length,completedAt,sourceUrl});
+      return {leagueKey,status:"ok",source:"propline",recordCount:records.length,observedAt:completedAt};
+    } catch (error) {
+      const message = String(error?.message ?? error).slice(0,300);
+      try { await saveSyncRun(db,{snapshotHour,leagueKey,league,status:"error",error:message,completedAt,sourceUrl}); } catch {}
+      return {leagueKey,status:"error",source:"propline",recordCount:0,error:message,completedAt};
     }
-    const bytes = await response.arrayBuffer();
-    if (bytes.byteLength > 5*1024*1024) throw new Error("The nflverse injury CSV exceeded the 5 MB safety limit.");
-    const source = new TextDecoder().decode(bytes);
-    const records = normalizeNflverseInjuryCSV(source,{
-      season,observedAt:new Date(releaseTime).toISOString(),sourceUrl
-    });
-    if (!records.length) throw new Error("The current nflverse report did not contain fresh player records.");
-    const snapshotHour = hourSlot(releaseTime);
-    const insertSnapshot = db.prepare("INSERT INTO player_availability_snapshots (snapshot_hour,sport,league_key,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at) SELECT ?,json_extract(value,'$.sport'),json_extract(value,'$.leagueKey'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt') FROM json_each(?) WHERE 1 ON CONFLICT(snapshot_hour,league_key,athlete_id) DO UPDATE SET athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at");
-    const upsertCurrent = db.prepare("INSERT INTO player_availability_current (league_key,sport,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at,last_seen_slot,is_current) SELECT json_extract(value,'$.leagueKey'),json_extract(value,'$.sport'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt'),?,1 FROM json_each(?) WHERE 1 ON CONFLICT(league_key,athlete_id) DO UPDATE SET sport=excluded.sport,league=excluded.league,athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at,last_seen_slot=excluded.last_seen_slot,is_current=1");
-    for (let start=0; start<records.length; start+=40) {
-      const chunk = records.slice(start,start+40);
-      const statements = [
-        insertSnapshot.bind(snapshotHour,JSON.stringify(chunk)),
-        upsertCurrent.bind(snapshotHour,JSON.stringify(chunk))
-      ];
-      await db.batch(statements);
-    }
-    await db.prepare("UPDATE player_availability_current SET is_current=0 WHERE league_key='nfl' AND last_seen_slot<>?").bind(snapshotHour).run();
-    const completedAt = new Date(now).toISOString();
-    await saveSyncRun(db,{snapshotHour,sourceUrl:NFLVERSE_RELEASE_PAGE,status:"ok",recordCount:records.length,completedAt});
-    return {configured:true,sourceConfigured:true,leagueKey:"nfl",source:"nflverse",recordCount:records.length,observedAt:new Date(releaseTime).toISOString(),completedAt};
-  } catch (error) {
-    const message = String(error?.message ?? error).slice(0,300);
-    const snapshotHour = hourSlot(now);
-    try { await saveSyncRun(db,{snapshotHour,sourceUrl:NFLVERSE_RELEASE_PAGE,status:"error",error:message,completedAt:new Date(now).toISOString()}); } catch {}
-    return {configured:true,sourceConfigured:true,leagueKey:"nfl",source:"nflverse",status:"error",error:message,completedAt:new Date(now).toISOString()};
-  }
+  }));
+  const completed = checks.filter(check=>check.status==="ok");
+  return {configured:true,sourceConfigured:true,source:"propline",status:completed.length?"ok":"error",
+    configuredLeagues:Object.keys(PROPLINE_SPORTS),recordCount:completed.reduce((sum,item)=>sum+item.recordCount,0),
+    completedAt,leagues:checks};
 }
 
 async function jsonResponse(data, status = 200, headers = {}) {
@@ -297,7 +333,9 @@ export async function handleAvailabilityRequest(request, env) {
       "SELECT league_key AS leagueKey,sport,league,athlete_id AS athleteId,athlete,team,position,status,status_category AS statusCategory,details,observed_at AS observedAt,source_url AS sourceUrl FROM player_availability_current WHERE " +
       clauses.join(" AND ") + " ORDER BY league,team,athlete"
     ).bind(...params).all();
-    const attributed = results.map(row => ({...row,...(row.leagueKey === "nfl" ? {sourceAttribution:NFLVERSE_ATTRIBUTION,sourceLicense:NFLVERSE_LICENSE} : {})}));
+    const attributed = results.map(row => row.sourceUrl?.includes("api.prop-line.com") ?
+      {...row,sourceAttribution:"PropLine API; original injury data source varies by league."} :
+      {...row,...(row.leagueKey === "nfl" ? {sourceAttribution:NFLVERSE_ATTRIBUTION,sourceLicense:NFLVERSE_LICENSE} : {})});
     return new Response(csv(attributed), { headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": 'attachment; filename="lppe-player-availability.csv"',
@@ -333,13 +371,12 @@ export async function handleAvailabilityRequest(request, env) {
   }
   return jsonResponse({
     configured: true,
-    source: "nflverse",
-    sourceConfigured: true,
-    configuredLeagues: ["nfl"],
-    attribution: NFLVERSE_ATTRIBUTION + " The NFL report is a practice and injury report, not confirmation of game-day inactive status. Missing players are not confirmed active or healthy.",
-    licenseUrl: NFLVERSE_LICENSE,
-    sourceUrl: NFLVERSE_RELEASE_PAGE,
-    supportedLeagues: Object.entries(AVAILABILITY_LEAGUES).map(([key,value]) => ({ key,label:value.label,configured:key === "nfl" })),
+    source: "PropLine API",
+    sourceConfigured: Boolean(env.PROPLINE_API_KEY),
+    configuredLeagues: env.PROPLINE_API_KEY ? Object.keys(PROPLINE_SPORTS) : [],
+    attribution: "Player availability reports supplied through PropLine API. Original data sources vary by league. Missing players are not confirmed active or healthy.",
+    sourceUrl: "https://prop-line.com/docs",
+    supportedLeagues: Object.entries(AVAILABILITY_LEAGUES).map(([key,value]) => ({ key,label:value.label,configured:Boolean(env.PROPLINE_API_KEY) && Boolean(PROPLINE_SPORTS[key]) })),
     records: (current.results ?? []).map(row => ({...row,...(row.leagueKey === "nfl" ? {sourceAttribution:NFLVERSE_ATTRIBUTION,sourceLicense:NFLVERSE_LICENSE} : {})})),
     syncRuns: runs.results ?? []
   });

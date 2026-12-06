@@ -1187,7 +1187,7 @@ function renderNBAResearch() {
    "Opponent "+(p.opponent||"unavailable")+(opponent.count ?
     " · "+opponent.hits+"/"+opponent.count+" hits, "+opponent.pushes+" pushes" : " · matchup history unavailable"),
    minutes ? formatMinutesChange(minutes) : "Minutes trend unavailable",
-   injury ? "Injury report "+injury.status+" · "+date(injury.updatedAt) : "Injury status unverified"
+   injury ? "Availability report "+injury.status+" · "+date(injury.updatedAt) : "Injury status unverified"
   ].join(" | ");
   li.append(title,detail);
   list.append(li);
@@ -1692,16 +1692,17 @@ const availabilityKey = (player,team) => modelPlayerKey(player) + ":" + modelTea
 
 async function loadNBAAvailability() {
  try {
-  const response = await fetch("/api/nba/model?availability=1",{signal:AbortSignal.timeout(7000)});
+  const response = await fetch("https://lppe-api.lord-joseph.workers.dev/api/availability?league=nba",{signal:AbortSignal.timeout(10000),cache:"no-store"});
   if (!response.ok) return null;
-  const {reports} = await response.json();
-  if (!Array.isArray(reports)) return null;
+  const data = await response.json();
+  if (!Array.isArray(data.records)) return null;
   const recent = new Map();
-  for (const report of reports) {
+  for (const row of data.records) {
+   const report = {player:row.athlete,team:row.team,status:row.status,statusCategory:row.statusCategory,
+    updatedAt:row.observedAt,returnDate:(row.details||"").match(/Expected return:\s*([^;]+)/i)?.[1]||null};
+   if (!report.player || !report.team) continue;
    const key = availabilityKey(report.player,report.team);
-   if (!recent.has(key) || Date.parse(report.updatedAt) > Date.parse(recent.get(key).updatedAt)) {
-    recent.set(key,report);
-   }
+   if (!recent.has(key) || Date.parse(report.updatedAt) > Date.parse(recent.get(key).updatedAt)) recent.set(key,report);
   }
   return recent;
  } catch {
@@ -1715,7 +1716,7 @@ function availabilityReport(prop) {
 
 function availabilityHold(prop) {
  const report = availabilityReport(prop);
- if (!report || !/^(out|doubtful|questionable|day.to.day)$/i.test(report.status)) return false;
+ if (!report || !/^(out|injured.reserve|injured.list|doubtful|questionable|day.to.day|suspended)$/i.test(report.statusCategory||report.status)) return false;
  const age = Date.now()-Date.parse(report.updatedAt);
  const start = Date.parse(prop.eventStart);
  const returnAt = Date.parse(report.returnDate);
@@ -3019,7 +3020,7 @@ function renderOutsideOptimizer() {
     (research.ties ? " · " + research.ties + " ties" : "") + " · " + research.minutes.toFixed(1) +
     " avg min · " + formatPickEstimate(research.chance) + " estimate" + (Number.isInteger(pick.line) ? " if no tie" : "");
    const injury = availabilityReport(research);
-   if (availabilityHold(research)) stats.textContent += " · ESPN " + injury.status;
+   if (availabilityHold(research)) stats.textContent += " · Availability " + injury.status;
    title.append(stats);
    const minutesChange = recentMinutesChange(research.history);
    if (minutesChange) {
@@ -3393,8 +3394,8 @@ function renderMarketBoard(prizePicks,sportsbook,needsOdds,{searchOnly = false} 
    " PrizePicks offers across " + games.size + " identified upcoming games. Market estimates cover " + pricedGames.size +
    " of those games under the current filters.";
   if (prizePicks.savedBoard) status.textContent += " Provider limit reached. Showing saved lines for reference only.";
-  if (!nbaAvailability) status.textContent += " ESPN availability could not be checked.";
-  else if (matches.some(availabilityHold)) status.textContent += " Recent ESPN injury flags excluded affected players from automatic entries.";
+  if (!nbaAvailability) status.textContent += " PropLine availability could not be checked.";
+  else if (matches.some(availabilityHold)) status.textContent += " Recent PropLine injury flags excluded affected players from automatic entries.";
   if (needsOdds && !sportsbook) status.textContent += " The sportsbook feed is unavailable.";
   if (prizePicks.partial) status.textContent += prizePicks.scanStatus === "provider_limit"
    ? " Partial scan: provider limit reached." : " Partial scan: more offers are available.";
