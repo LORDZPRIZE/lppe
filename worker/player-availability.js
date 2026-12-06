@@ -1,5 +1,9 @@
 const ORIGIN = "https://lppe.pages.dev";
 const SLOT_MS = 60 * 60 * 1000;
+const NFLVERSE_RELEASE = "https://api.github.com/repos/nflverse/nflverse-data/releases/tags/injuries";
+const NFLVERSE_RELEASE_PAGE = "https://github.com/nflverse/nflverse-data/releases/tag/injuries";
+const NFLVERSE_LICENSE = "https://creativecommons.org/licenses/by-sa/4.0/";
+const NFLVERSE_ATTRIBUTION = "NFL injury data © FTN Data via nflverse; licensed under CC BY-SA 4.0.";
 
 export const AVAILABILITY_LEAGUES = Object.freeze({
   nfl: { sport: "football", league: "nfl", label: "NFL" },
@@ -102,7 +106,7 @@ export function csvCell(value) {
 
 function csv(rows) {
   const columns = ["sport", "league", "athleteId", "athlete", "team", "position",
-    "status", "statusCategory", "details", "observedAt", "sourceUrl"];
+    "status", "statusCategory", "details", "observedAt", "sourceUrl", "sourceAttribution", "sourceLicense"];
   return [columns.join(","), ...rows.map(row => columns.map(key => csvCell(row[key])).join(","))].join("\r\n") + "\r\n";
 }
 
@@ -110,13 +114,139 @@ function hourSlot(time) {
   return new Date(Math.floor(time / SLOT_MS) * SLOT_MS).toISOString();
 }
 
+export function parseCSVRows(source) {
+  const rows = [];
+  let row = [], cell = "", quoted = false;
+  const text = String(source ?? "").replace(/^\uFEFF/, "");
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (char === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (char === '"') quoted = false;
+      else cell += char;
+    } else if (char === '"' && cell === "") quoted = true;
+    else if (char === ",") { row.push(cell); cell = ""; }
+    else if (char === "\n" || char === "\r") {
+      if (char === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); cell = "";
+      if (row.some(value => value !== "")) rows.push(row);
+      row = [];
+    } else cell += char;
+  }
+  if (quoted) throw new Error("Malformed quoted CSV field");
+  if (cell !== "" || row.length) { row.push(cell); if (row.some(value => value !== "")) rows.push(row); }
+  if (rows.length < 2) return [];
+  const headers = rows.shift().map(value => value.trim().toLowerCase());
+  return rows.map(values => Object.fromEntries(headers.map((header,index) => [header, values[index] ?? ""])));
+}
+
+export function normalizeNflverseInjuryCSV(source, {season,observedAt,sourceUrl = NFLVERSE_RELEASE_PAGE} = {}) {
+  const releaseTime = Date.parse(observedAt);
+  if (!Number.isInteger(season) || !Number.isFinite(releaseTime)) throw new Error("NFL injury report metadata is invalid.");
+  const input = parseCSVRows(source).filter(row => Number(row.season) === season &&
+    ["REG","POST"].includes(String(row.season_type ?? "").toUpperCase()));
+  if (!input.length) throw new Error("The nflverse release has no regular or postseason rows for the active season.");
+  const latestWeek = Math.max(...input.map(row => Number(row.week)).filter(Number.isFinite));
+  if (!Number.isFinite(latestWeek)) throw new Error("The nflverse injury report has no valid week.");
+  const earliestFresh = releaseTime - 10 * 24 * 60 * 60 * 1000;
+  const records = new Map();
+  for (const row of input) {
+    const week = Number(row.week);
+    const modified = Date.parse(row.date_modified);
+    if (week !== latestWeek || !Number.isFinite(modified) || modified > releaseTime + 24*60*60*1000 || modified < earliestFresh) continue;
+    const team = cleanText(row.team, 12).toUpperCase();
+    const athlete = cleanText(row.full_name, 160);
+    const athleteId = cleanText(row.gsis_id, 80) || (team && athlete ? team + ":" + athlete.toLowerCase() : "");
+    const reportStatus = cleanText(row.report_status, 100);
+    const practiceStatus = cleanText(row.practice_status, 100);
+    const reportInjuries = [row.report_primary_injury,row.report_secondary_injury].map(value => cleanText(value,120)).filter(Boolean);
+    const practiceInjuries = [row.practice_primary_injury,row.practice_secondary_injury].map(value => cleanText(value,120)).filter(Boolean);
+    if (!athleteId || !athlete || !team || !(reportStatus || practiceStatus || reportInjuries.length || practiceInjuries.length)) continue;
+    const status = reportStatus || (practiceStatus ? "Practice: " + practiceStatus : "Reported injury");
+    const details = [
+      reportInjuries.length ? "Game report: " + reportInjuries.join(", ") : "",
+      practiceInjuries.length ? "Practice: " + practiceInjuries.join(", ") : "",
+      practiceStatus ? "Practice status: " + practiceStatus : ""
+    ].filter(Boolean).join("; ");
+    const record = {
+      sport:"football",league:"nfl",leagueKey:"nfl",leagueLabel:"NFL",
+      athleteId,athlete,teamId:team,team,position:cleanText(row.position,40),
+      status,statusCategory:classifyAvailabilityStatus(reportStatus),
+      details:details.slice(0,500),sourceUrl,observedAt:new Date(modified).toISOString()
+    };
+    const previous = records.get(athleteId);
+    if (!previous || Date.parse(record.observedAt) > Date.parse(previous.observedAt)) records.set(athleteId,record);
+  }
+  return [...records.values()];
+}
+
+async function saveSyncRun(db, {snapshotHour,sourceUrl,status,recordCount=0,error="",completedAt}) {
+  await db.prepare("INSERT INTO availability_sync_runs (snapshot_hour,league_key,league,label,source_url,status,record_count,error,completed_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_hour,league_key) DO UPDATE SET league=excluded.league,label=excluded.label,source_url=excluded.source_url,status=excluded.status,record_count=excluded.record_count,error=excluded.error,completed_at=excluded.completed_at")
+    .bind(snapshotHour,"nfl","nfl","NFL",sourceUrl,status,recordCount,error,completedAt).run();
+}
+
 export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
-  return {
-    configured: Boolean(env.AVAILABILITY_DB),
-    sourceConfigured: false,
-    reason: "no_authorized_provider_configured",
-    observedAt: hourSlot(Number(scheduledTime))
-  };
+  const db = env.AVAILABILITY_DB;
+  if (!db) return {configured:false,sourceConfigured:true,reason:"missing_d1_binding",observedAt:hourSlot(Number(scheduledTime))};
+  const time = Number(scheduledTime);
+  const now = Number.isFinite(time) ? time : Date.now();
+  const date = new Date(now).toISOString().slice(0,10);
+  const utc = new Date(now);
+  if (utc.getUTCHours() < 7 || (utc.getUTCHours() === 7 && utc.getUTCMinutes() < 10)) {
+    return {configured:true,sourceConfigured:true,skipped:true,reason:"waiting_for_daily_release",observedAt:hourSlot(now)};
+  }
+  const lastRun = await db.prepare("SELECT status,completed_at AS completedAt FROM availability_sync_runs WHERE league_key='nfl' ORDER BY completed_at DESC LIMIT 1").first();
+  const lastAt = Date.parse(lastRun?.completedAt);
+  if (lastRun?.status === "ok" && Number.isFinite(lastAt) && new Date(lastAt).toISOString().slice(0,10) === date) {
+    return {configured:true,sourceConfigured:true,skipped:true,reason:"already_synced_today",observedAt:hourSlot(lastAt)};
+  }
+  if (lastRun?.status === "error" && Number.isFinite(lastAt) && now-lastAt < 6*60*60*1000) {
+    return {configured:true,sourceConfigured:true,skipped:true,reason:"retry_backoff",observedAt:hourSlot(lastAt)};
+  }
+  try {
+    const metadataResponse = await fetch(NFLVERSE_RELEASE, {
+      headers:{Accept:"application/vnd.github+json","User-Agent":"LPPE-player-availability"},
+      signal:AbortSignal.timeout(12000)
+    });
+    if (!metadataResponse.ok) throw new Error("nflverse release metadata HTTP " + metadataResponse.status);
+    const release = await metadataResponse.json();
+    const season = utc.getUTCFullYear();
+    const asset = Array.isArray(release.assets) ? release.assets.find(item => item.name === "injuries_" + season + ".csv") : null;
+    if (!asset?.browser_download_url) throw new Error("The current-season nflverse injury CSV is not published yet.");
+    const releaseTime = Date.parse(asset.updated_at);
+    if (!Number.isFinite(releaseTime) || now-releaseTime > 36*60*60*1000 || releaseTime > now+10*60*1000) {
+      throw new Error("The nflverse injury CSV is stale or has an invalid publication time.");
+    }
+    const response = await fetch(asset.browser_download_url, {headers:{Accept:"text/csv"},signal:AbortSignal.timeout(20000)});
+    if (!response.ok) throw new Error("nflverse injury CSV HTTP " + response.status);
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > 5*1024*1024) throw new Error("The nflverse injury CSV exceeded the 5 MB safety limit.");
+    const source = new TextDecoder().decode(bytes);
+    const records = normalizeNflverseInjuryCSV(source,{season,observedAt:asset.updated_at,sourceUrl:asset.browser_download_url});
+    if (!records.length) throw new Error("The current nflverse report did not contain fresh player records.");
+    const snapshotHour = hourSlot(releaseTime);
+    const insertSnapshot = db.prepare("INSERT INTO player_availability_snapshots (snapshot_hour,sport,league_key,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_hour,league_key,athlete_id) DO UPDATE SET athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at");
+    const upsertCurrent = db.prepare("INSERT INTO player_availability_current (league_key,sport,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at,last_seen_slot,is_current) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(league_key,athlete_id) DO UPDATE SET sport=excluded.sport,league=excluded.league,athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at,last_seen_slot=excluded.last_seen_slot,is_current=1");
+    for (let start=0; start<records.length; start+=75) {
+      const statements=[];
+      for (const row of records.slice(start,start+75)) {
+        statements.push(insertSnapshot.bind(snapshotHour,row.sport,row.leagueKey,row.league,row.athleteId,row.athlete,
+          row.teamId,row.team,row.position,row.status,row.statusCategory,row.details,row.sourceUrl,row.observedAt));
+        statements.push(upsertCurrent.bind(row.leagueKey,row.sport,row.league,row.athleteId,row.athlete,row.teamId,
+          row.team,row.position,row.status,row.statusCategory,row.details,row.sourceUrl,row.observedAt,snapshotHour));
+      }
+      await db.batch(statements);
+    }
+    await db.prepare("UPDATE player_availability_current SET is_current=0 WHERE league_key='nfl' AND last_seen_slot<>?").bind(snapshotHour).run();
+    const completedAt = new Date(now).toISOString();
+    await saveSyncRun(db,{snapshotHour,sourceUrl:NFLVERSE_RELEASE_PAGE,status:"ok",recordCount:records.length,completedAt});
+    return {configured:true,sourceConfigured:true,leagueKey:"nfl",source:"nflverse",recordCount:records.length,observedAt:new Date(releaseTime).toISOString(),completedAt};
+  } catch (error) {
+    const message = String(error?.message ?? error).slice(0,300);
+    const snapshotHour = hourSlot(now);
+    try { await saveSyncRun(db,{snapshotHour,sourceUrl:NFLVERSE_RELEASE_PAGE,status:"error",error:message,completedAt:new Date(now).toISOString()}); } catch {}
+    return {configured:true,sourceConfigured:true,leagueKey:"nfl",source:"nflverse",status:"error",error:message,completedAt:new Date(now).toISOString()};
+  }
 }
 
 async function jsonResponse(data, status = 200, headers = {}) {
@@ -147,7 +277,8 @@ export async function handleAvailabilityRequest(request, env) {
       "SELECT sport,league,athlete_id AS athleteId,athlete,team,position,status,status_category AS statusCategory,details,observed_at AS observedAt,source_url AS sourceUrl FROM player_availability_current WHERE " +
       clauses.join(" AND ") + " ORDER BY league,team,athlete"
     ).bind(...params).all();
-    return new Response(csv(results), { headers: {
+    const attributed = results.map(row => ({...row,...(row.leagueKey === "nfl" ? {sourceAttribution:NFLVERSE_ATTRIBUTION,sourceLicense:NFLVERSE_LICENSE} : {})}));
+    return new Response(csv(attributed), { headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": 'attachment; filename="lppe-player-availability.csv"',
       "Access-Control-Allow-Origin": ORIGIN,
@@ -182,11 +313,14 @@ export async function handleAvailabilityRequest(request, env) {
   }
   return jsonResponse({
     configured: true,
-    source: null,
-    sourceConfigured: false,
-    attribution: "No live provider is enabled. Connect a data source with explicit reuse rights before importing player availability. Missing players are not confirmed active or healthy.",
-    supportedLeagues: Object.entries(AVAILABILITY_LEAGUES).map(([key,value]) => ({ key,label:value.label })),
-    records: current.results ?? [],
+    source: "nflverse",
+    sourceConfigured: true,
+    configuredLeagues: ["nfl"],
+    attribution: NFLVERSE_ATTRIBUTION + " The NFL report is a practice and injury report, not confirmation of game-day inactive status. Missing players are not confirmed active or healthy.",
+    licenseUrl: NFLVERSE_LICENSE,
+    sourceUrl: NFLVERSE_RELEASE_PAGE,
+    supportedLeagues: Object.entries(AVAILABILITY_LEAGUES).map(([key,value]) => ({ key,label:value.label,configured:key === "nfl" })),
+    records: (current.results ?? []).map(row => ({...row,...(row.leagueKey === "nfl" ? {sourceAttribution:NFLVERSE_ATTRIBUTION,sourceLicense:NFLVERSE_LICENSE} : {})})),
     syncRuns: runs.results ?? []
   });
 }
