@@ -32,6 +32,9 @@ const fresh = (value,now) => {
   const age = now-Date.parse(value);
   return age >= 0 && age < ageLimit;
 };
+const riskyAvailabilityStatus = status =>
+  /^(?:out|doubtful|questionable|gtd|day[\\s-]+to[\\s-]+day|game[\\s-]+time decision)\\b/i.test(String(status ?? "").trim());
+const outAvailabilityStatus = status => /^out\\b/i.test(String(status ?? "").trim());
 const east = new Intl.DateTimeFormat("en-US",{year:"numeric",month:"2-digit",day:"2-digit",timeZone:"America/New_York"});
 function dateKey(time) {
   const fields = Object.fromEntries(east.formatToParts(time).map(x=>[x.type,x.value]));
@@ -119,14 +122,13 @@ export function assessOffers(lines,context,now) {
     row.history=gamesBefore;
     row.starter=starter ?? null;
     const injuries=(availability?.reports ?? []).filter(report=>team(report.team)===club && name(report.player)===name(offer.player));
-    const risky = status=>/^(out|doubtful|questionable|day.to.day)$/i.test(status ?? "");
     const injury=injuries.filter(item=>Date.parse(item.updatedAt)<=now).sort((a,b)=>
-      Date.parse(b.updatedAt)-Date.parse(a.updatedAt) || Number(risky(b.status))-Number(risky(a.status)))[0];
+      Date.parse(b.updatedAt)-Date.parse(a.updatedAt) || Number(riskyAvailabilityStatus(b.status))-Number(riskyAvailabilityStatus(a.status)))[0];
     row.availability=injury ?? null;
     const injuryAge=now-Date.parse(injury?.updatedAt);
     const injuryStatus=injury?.status ?? "";
-    const held=risky(injuryStatus) &&
-      (injuryAge<=36*3600000 || (/^out$/i.test(injuryStatus) && Date.parse(injury.returnDate)>row.start && injuryAge<30*day));
+    const held=riskyAvailabilityStatus(injuryStatus) &&
+      (injuryAge<=36*3600000 || (outAvailabilityStatus(injuryStatus) && Date.parse(injury.returnDate)>row.start && injuryAge<30*day));
     const current=gamesBefore.slice(0,2), prior=gamesBefore.slice(2);
     const roleUncertain=prior.length<2 || average(current.map(item=>item.minutes))<18 ||
       Math.abs(average(current.map(item=>item.minutes))-average(prior.map(item=>item.minutes)))>=7 ||

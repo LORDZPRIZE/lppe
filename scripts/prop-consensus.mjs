@@ -31,6 +31,8 @@ const median = values => {
   const sorted = [...values].sort((a,b)=>a-b);
   return (sorted[(sorted.length-1)>>1]+sorted[sorted.length>>1])/2;
 };
+const heldAvailabilityStatus = status =>
+  /^(?:out|doubtful|questionable|gtd|day[\s-]+to[\s-]+day|game[\s-]+time decision)\b/i.test(String(status ?? "").trim());
 
 function indexQuotes(sources,now) {
   const totals = new Map();
@@ -96,7 +98,7 @@ export function rankDailyProps({board,sources,availability,now=Date.now(),minBoo
   const availabilityReady = Array.isArray(availability?.reports) &&
     fresh(Date.parse(availability.checkedAt),now,60*60000);
   const holds = new Set((availabilityReady ? availability.reports : []).filter(row=>
-    /^(out|doubtful|questionable|day.to.day|game.time decision)$/i.test(row.status ?? ""))
+    heldAvailabilityStatus(row.status))
     .map(row=>JSON.stringify([name(row.player),team(row.team)])));
   const lines = board?.savedBoard || board?.scheduled || !Array.isArray(board?.lines) ? [] : board.lines;
   const eligibleOffers = lines.filter(offer=>{

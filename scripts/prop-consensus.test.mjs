@@ -47,6 +47,10 @@ test("one sportsbook mirrored across sites counts once, and moved or stale price
 test("questionable players, unavailable injury checks and stale boards cannot feed lineups",()=>{
   const held=rank({availability:{checkedAt:ts(-1500),reports:[{player:"Jose Example",team:"BOS",status:"Questionable"}]}});
   assert.ok(held.picks.every(pick=>pick.player!=="José Example"));
+  for (const status of ["Questionable (ankle)","Out — injury","Doubtful: knee","Day-to-day (wrist)","GTD"] ) {
+    const checked=rank({availability:{checkedAt:ts(-1500),reports:[{player:"Jose Example",team:"BOS",status}]}});
+    assert.ok(checked.picks.every(pick=>pick.player!=="José Example"),status);
+  }
   assert.deepEqual(rank({availability:null}).lineups,[]);
   assert.deepEqual(rank({board:{...board,savedBoard:true}}).picks,[]);
   assert.deepEqual(rank({board:{lines:offers.map(offer=>({...offer,observedAt:ts(-31*60000)}))}}).lineups,[]);
