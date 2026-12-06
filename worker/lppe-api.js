@@ -1,4 +1,5 @@
 import {archivedNBAProjections,captureNBAPrelock,validArchiveDate} from "./nba-prelock.js";
+import {handleAvailabilityRequest,syncPlayerAvailability} from "./player-availability.js";
 import {captureOffers,updateScorecard,market as nbaPropMarket,team as nbaTeamCode} from "./prop-evidence.js";
 import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
 // LPPE Cloudflare Worker — deploy this separately to lppe-api after configuring secrets.
@@ -481,6 +482,12 @@ export default {
       ctx.waitUntil(captureNBAPrelock(env.PRIZEPICKS_BOARD,ORIGIN)
         .catch(() => console.log("NBA pre-lock archive capture failed")));
     }
+    if (env.AVAILABILITY_DB && new Date(controller.scheduledTime).getUTCMinutes() === 0) {
+      const task = syncPlayerAvailability(env,controller.scheduledTime)
+        .then(result => console.log(JSON.stringify({event:"player_availability_sync",...result})))
+        .catch(error => console.log("Player availability sync failed",String(error?.message ?? error)));
+      if (ctx?.waitUntil) ctx.waitUntil(task); else await task;
+    }
     if(env.DFS_ARCHIVE && env.DFS_BENCHMARK_URL) {
       const sport = BENCHMARK_SPORTS[Math.floor(controller.scheduledTime/900000)%BENCHMARK_SPORTS.length];
       try { await refreshBenchmark(env,sport); } catch { console.log("DFS benchmark archive refresh failed"); }
@@ -511,7 +518,7 @@ export default {
     const path = new URL(request.url).pathname;
     if (path === "/" || path === "/health") return json({
       app:"LPPE",status:"online",version:"0.7",revision:env.LPPE_VERSION?.id ?? null,tag:env.LPPE_VERSION?.tag ?? null,message:"LPPE API is running"});
-    if (path === "/api/dfs/prelock/nba") {
+    if (path.startsWith("/api/availability")) return handleAvailabilityRequest(request,env);\n    if (path === "/api/dfs/prelock/nba") {
       if (!env.PRIZEPICKS_BOARD) return json({error:"Projection archive storage unavailable."},503);
       const {searchParams} = new URL(request.url);
       const date = searchParams.get("date");
