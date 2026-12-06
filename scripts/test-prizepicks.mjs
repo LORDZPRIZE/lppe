@@ -92,6 +92,25 @@ test("scheduled refresh captures more than 100 NBA offers in one full-board requ
   assert.equal(board.scanStatus,"complete");
 });
 
+test("scheduled refresh keeps a compact page with a continuation cursor marked partial", async t => {
+  const env = {PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV()};
+  const request = new Request("https://worker.example/api/prizepicks");
+  assert.equal((await (await worker.fetch(request,env)).json()).scheduled,true);
+  const provider = t.mock.method(globalThis,"fetch",async url => {
+    assert.equal(new URL(url).searchParams.get("limit"),"1000");
+    return Response.json({data:[compactOffer],meta:{
+      mode:"live",source_status:"partial",next_cursor:"pp_next_page",observed_at:observedAt
+    }});
+  });
+
+  await worker.scheduled({scheduledTime:firstSlot},env);
+
+  const board = await (await worker.fetch(request,env)).json();
+  assert.equal(provider.mock.callCount(),1);
+  assert.equal(board.partial,true);
+  assert.equal(board.scanStatus,"page_limit");
+});
+
 test("scheduled refresh exposes provider limits and rejects demo data", async t => {
   const env = {PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV()};
   const request = new Request("https://worker.example/api/prizepicks/scan");
