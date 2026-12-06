@@ -71,7 +71,7 @@ test("normalizes only fresh rows from the current NFL week and prefers the lates
     "season,season_type,week,gsis_id,full_name,team,position,report_primary_injury,report_secondary_injury,report_status,practice_primary_injury,practice_secondary_injury,practice_status,date_modified",
     "2025,REG,18,regular-player,Regular Season Player,KC,WR,Knee,,Out,,,DNP,2026-01-02T15:00:00Z",
     "2025,POST,1,post-player,Postseason Player,KC,WR,Ankle,,Out,,,DNP,2026-01-08T15:00:00Z"
-  ].join("\\r\\n"),{season:2025,observedAt:"2026-01-09T07:01:00Z"});
+  ].join("\r\n"),{season:2025,observedAt:"2026-01-09T07:01:00Z"});
   assert.deepEqual(playoffs.map(row => row.athleteId),["post-player"]);
 });
 
@@ -81,10 +81,10 @@ test("daily sync stores the latest nflverse report in D1 and does not refetch th
   const db = {
     prepare(sql) {
       return {
+        async first() { return latestRun; },
         bind(...values) {
           return {
             sql,values,
-            async first() { return latestRun; },
             async run() {
               commands.push({sql,values});
               if (sql.startsWith("INSERT INTO availability_sync_runs")) latestRun = {status:values[5],completedAt:values[8]};
@@ -99,7 +99,7 @@ test("daily sync stores the latest nflverse report in D1 and does not refetch th
   const report = [
     "season,season_type,week,gsis_id,full_name,team,position,report_primary_injury,report_secondary_injury,report_status,practice_primary_injury,practice_secondary_injury,practice_status,date_modified",
     "2026,REG,14,player-1,Jordan Example,KC,RB,Knee,,Out,Knee,,DNP,2026-12-05T15:00:00Z"
-  ].join("\\r\\n");
+  ].join("\r\n");
   const previousFetch = globalThis.fetch;
   context.after(() => { globalThis.fetch = previousFetch; });
   globalThis.fetch = async input => {
