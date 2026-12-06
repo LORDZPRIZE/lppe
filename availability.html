@@ -25,7 +25,7 @@ button:disabled{opacity:.6;cursor:wait}.summary{display:flex;gap:24px;flex-wrap:
 <body>
 <main>
 <header><div><a href="/">← LPPE dashboard</a><h1>Player Availability</h1><p class="sub">NFL practice and injury reports from nflverse. NBA and MLB availability are not connected yet.</p></div><a class="button" id="export" href="https://lppe-api.lord-joseph.workers.dev/api/availability/export.csv">Download CSV</a></header>
-<div class="notice">NFL status reports can change quickly and do not confirm game-day inactive lists. A player missing from this feed is not confirmation that they are active or healthy. Verify official team updates before lineup lock. NBA and MLB injury feeds are not connected.</div><p class="small">NFL data attribution: FTN Data via nflverse. Source: <a href="https://github.com/nflverse/nflverse-data/releases/tag/injuries" target="_blank" rel="noreferrer">nflverse injury reports</a>. Reuse license: <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>.</p>
+<div class="notice">NFL status reports can change quickly and do not confirm game-day inactive lists. A player missing from this feed is not confirmation that they are active or healthy. Verify official team updates before lineup lock. NBA and MLB injury feeds are not connected.</div><p class="small">NFL data attribution: FTN Data via nflverse. Source: <a href="https://github.com/nflverse/nflverse-data/releases/tag/injuries" target="_blank" rel="noreferrer">nflverse injury reports</a>. Reuse license: <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.</p>
 <section class="summary" aria-label="Availability sync summary">
 <div class="metric"><strong id="recordCount">—</strong><span>reported players</span></div>
 <div class="metric"><strong id="leagueCount">—</strong><span>leagues checked</span></div>
@@ -42,7 +42,7 @@ button:disabled{opacity:.6;cursor:wait}.summary{display:flex;gap:24px;flex-wrap:
 <section class="panel table-wrap" aria-label="Reported availability">
 <table class="table"><thead><tr><th>Player</th><th>League / team</th><th>Status</th><th>Details</th><th>Updated</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table>
 </section>
-<section class="panel"><h2>Recent syncs</h2><div id="runs" class="small">Loading feed history…</div><p class="small">NFL reports are synchronized daily into Cloudflare D1 with historical snapshots. NFL data is attributed above under CC BY-SA 4.0. NBA and MLB remain unchecked until an authorized source is connected.</p></section>
+<section class="panel"><h2>Recent syncs</h2><div id="runs" class="small">Loading feed history…</div><p class="small">NFL reports are synchronized daily into Cloudflare D1 with historical snapshots. NFL data is attributed above under CC BY 4.0. NBA and MLB remain unchecked until an authorized source is connected.</p></section>
 </main>
 <script>
 const API="https://lppe-api.lord-joseph.workers.dev";
