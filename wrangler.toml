@@ -15,6 +15,12 @@ invocation_logs = true
 binding = "PRIZEPICKS_BOARD"
 id = "bb9802fc725c488cb7f43ef56002f689"
 
+[[d1_databases]]
+binding = "AVAILABILITY_DB"
+database_name = "lppe-player-availability"
+database_id = "c432b585-0521-4492-9738-e65c338324bb"
+migrations_dir = "migrations"
+
 [[durable_objects.bindings]]
 name = "PRIZEPICKS_REFRESH"
 class_name = "PrizePicksRefresh"
