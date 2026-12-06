@@ -44,6 +44,14 @@ test("one sportsbook mirrored across sites counts once, and moved or stale price
   assert.equal(result.lineups.length,0);
 });
 
+test("malformed board rows and null availability or quote rows are ignored",()=>{
+  assert.deepEqual(rank({board:{lines:[null,{...offers[0],period:null}]}}).picks,[]);
+  assert.ok(rank({availability:{checkedAt:ts(-1500),reports:[null]}}).picks.length>0);
+  const [offer]=offers;
+  const result=rank({board:{lines:[offer]},sources:[{id:"null-quote",lines:[null]}, ...sources]});
+  assert.equal(result.picks.length,1);
+});
+
 test("questionable players, unavailable injury checks and stale boards cannot feed lineups",()=>{
   const held=rank({availability:{checkedAt:ts(-1500),reports:[{player:"Jose Example",team:"BOS",status:"Questionable"}]}});
   assert.ok(held.picks.every(pick=>pick.player!=="José Example"));
