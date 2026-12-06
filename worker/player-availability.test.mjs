@@ -75,6 +75,55 @@ test("normalizes only fresh rows from the current NFL week and prefers the lates
   assert.deepEqual(playoffs.map(row => row.athleteId),["post-player"]);
 });
 
+test("daily sync stores the latest nflverse report in D1 and does not refetch that day", async context => {
+  const commands = [], batches = [];
+  let latestRun = null, fetchCalls = 0;
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            sql,values,
+            async first() { return latestRun; },
+            async run() {
+              commands.push({sql,values});
+              if (sql.startsWith("INSERT INTO availability_sync_runs")) latestRun = {status:values[5],completedAt:values[8]};
+              return {success:true};
+            }
+          };
+        }
+      };
+    },
+    async batch(statements) { batches.push(statements.map(statement => statement.sql)); return []; }
+  };
+  const report = [
+    "season,season_type,week,gsis_id,full_name,team,position,report_primary_injury,report_secondary_injury,report_status,practice_primary_injury,practice_secondary_injury,practice_status,date_modified",
+    "2026,REG,14,player-1,Jordan Example,KC,RB,Knee,,Out,Knee,,DNP,2026-12-05T15:00:00Z"
+  ].join("\\r\\n");
+  const previousFetch = globalThis.fetch;
+  context.after(() => { globalThis.fetch = previousFetch; });
+  globalThis.fetch = async input => {
+    fetchCalls++;
+    if (String(input).includes("/releases/tags/injuries")) return Response.json({assets:[{
+      name:"injuries_2026.csv",
+      browser_download_url:"https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries_2026.csv",
+      updated_at:"2026-12-06T07:01:00Z"
+    }]});
+    return new Response(report,{status:200});
+  };
+  const scheduledAt = Date.parse("2026-12-06T12:00:00Z");
+  const result = await syncPlayerAvailability({AVAILABILITY_DB:db},scheduledAt);
+  assert.equal(result.source,"nflverse");
+  assert.equal(result.recordCount,1);
+  assert.equal(batches.length,1);
+  assert.equal(batches[0].length,2);
+  assert.ok(commands.some(command => command.sql.startsWith("UPDATE player_availability_current")));
+  assert.ok(commands.some(command => command.sql.startsWith("INSERT INTO availability_sync_runs")));
+  const second = await syncPlayerAvailability({AVAILABILITY_DB:db},scheduledAt);
+  assert.equal(second.reason,"already_synced_today");
+  assert.equal(fetchCalls,2);
+});
+
 test("automatic sync requires the existing D1 binding and makes no provider request without it", async () => {
   let fetchCalled = false;
   const previousFetch = globalThis.fetch;
