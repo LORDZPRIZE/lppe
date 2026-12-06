@@ -3,7 +3,7 @@ import {initializeContestResultsHistory} from "./fanduel-results-history.js";
 import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-cfb-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
-import { availabilityHold, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
+import { availabilityHold, availabilityHoldIds, availabilityLeagueForSport, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
@@ -263,15 +263,15 @@ function clearLineups() {
   byId("fdResultsPanel").hidden = true;
 }
 
-let nflInjuryHolds = new Set();
+let availabilityHolds = new Set();
 function heldByAvailability(player) {
-  return availabilityHold(player.status) || (sport.value === "NFL" && nflInjuryHolds.has(player.id));
+  return availabilityHold(player.status) || availabilityHolds.has(player.id);
 }
 function poolForBuild() {
   return players.map(player => heldByAvailability(player) ? {...player,selection:"exclude"} : player);
 }
 function availabilityLabel(player) {
-  if (sport.value === "NFL" && nflInjuryHolds.has(player.id)) return "Held by NFL injury report";
+  if (availabilityHolds.has(player.id)) return "Held by PropLine availability report";
   const status = String(player.status ?? "").trim();
   if (heldByAvailability(player)) return player.injurySource ? status+" ("+player.injurySource+")" : status;
   if (player.confirmedStarter === true) return "Confirmed starter";
@@ -284,25 +284,24 @@ function availabilityLabel(player) {
   }
   return status ? status+" · availability unverified" : "Availability unverified";
 }
-async function verifyNFLInjuries() {
+async function verifyCurrentAvailability(selectedSport=sport.value) {
+  const leagueKey = availabilityLeagueForSport[selectedSport];
+  if (!leagueKey) return;
   const pool = players;
-  const response = await fetch("https://lppe-api.lord-joseph.workers.dev/api/availability?league=nfl",
+  const response = await fetch("https://lppe-api.lord-joseph.workers.dev/api/availability?league="+encodeURIComponent(leagueKey),
     {cache:"no-store",signal:AbortSignal.timeout(12000)});
-  if (!response.ok) throw new Error("Saved NFL injury reports are unavailable.");
+  if (!response.ok) throw new Error("Saved "+selectedSport+" availability reports are unavailable.");
   const data = await response.json();
-  const latest = data.syncRuns?.find(run => run.leagueKey === "nfl");
-  const observedAt = Date.parse(latest?.observedAt);
+  const latest = data.syncRuns?.find(run => run.leagueKey === leagueKey);
+  const observedAt = Date.parse(latest?.completedAt || latest?.observedAt);
   const age = Date.now()-observedAt;
   if (latest?.status !== "ok" || !Number.isFinite(observedAt) || age < -30000 || age > 36*60*60*1000 ||
-      !Array.isArray(data.records)) throw new Error("NFL injury report is stale or could not be verified.");
-  if (pool!==players || sport.value!=="NFL") throw new Error("Player pool changed; retry.");
-  const reports = data.records.filter(record => record.leagueKey === "nfl" && availabilityHold(record.status));
-  nflInjuryHolds = new Set(pool.filter(player => reports.some(record =>
-    teamCode(player.team,"NFL") === teamCode(record.team,"NFL") && samePlayerName(player.name,record.athlete)
-  )).map(player => player.id));
+      !Array.isArray(data.records)) throw new Error(selectedSport+" availability report is stale or could not be verified.");
+  if (pool!==players || sport.value!==selectedSport) throw new Error("Player pool changed; retry.");
+  availabilityHolds = availabilityHoldIds(pool,data.records,selectedSport);
   renderPlayers();
-  byId("fdNewsStatus").textContent="nflverse report updated "+new Date(observedAt).toLocaleString()+
-    " · "+nflInjuryHolds.size+" matching unavailable players held out.";
+  byId("fdNewsStatus").textContent="PropLine "+selectedSport+" report updated "+new Date(observedAt).toLocaleString()+
+    " · "+availabilityHolds.size+" matching unavailable players held out.";
 }
 function injuryBlocked(error) {
   clearLineups();
@@ -962,12 +961,12 @@ function renderLineups(result,requested,highCeiling) {
 }
 
 async function buildCurrentLineups(news=null) {
-  if (sport.value==="NFL") {
+  if (availabilityLeagueForSport[sport.value]) {
     clearLineups();
     build.disabled=true;
     byId("fdResultsPanel").hidden=false;
-    byId("fdBuildStatus").textContent="Checking current NFL injuries…";
-    try { await verifyNFLInjuries(); }
+    byId("fdBuildStatus").textContent="Checking current "+sport.value+" player availability…";
+    try { await verifyCurrentAvailability(); }
     catch(error) { injuryBlocked(error); return; }
     finally { build.disabled=false; }
   }
@@ -1570,12 +1569,12 @@ bulkButton.addEventListener("click",async()=>{
   try {
     if (Number.isFinite(slateLockAt) && slateLockAt<=Date.now()) throw new Error("This slate has locked.");
     const result=fillFanDuelEntries(template,contestId,selected);
-    // Reserve the tab during the click, before the asynchronous NFL availability check.
+    // Reserve the tab during the click, before the asynchronous availability check.
     try {
       fanDuelTab=window.open("about:blank","_blank");
       if (fanDuelTab) fanDuelTab.opener=null;
     } catch {}
-    if (template.sport==="NFL") await verifyNFLInjuries();
+    if (availabilityLeagueForSport[template.sport]) await verifyCurrentAvailability(template.sport);
     if (built!==lineups || template!==bulkTemplate || contestId!==bulkContest.value ||
         selected.length!==checkedLineups.size || selected.some(lineup=>!checkedLineups.has(lineup))) return;
     if (Number.isFinite(slateLockAt) && slateLockAt<=Date.now()) throw new Error("This slate has locked.");
@@ -1607,10 +1606,10 @@ bulkButton.addEventListener("click",async()=>{
 
 exportButton.addEventListener("click",async () => {
   const built = lineups;
-  if (sport.value==="NFL") {
+  if (availabilityLeagueForSport[sport.value]) {
     exportButton.disabled=true;
     try {
-      await verifyNFLInjuries();
+      await verifyCurrentAvailability();
     } catch(error) {
       if (built === lineups) byId("fdBuildStatus").textContent = "Review export blocked. "+error.message;
       return;
@@ -2133,7 +2132,7 @@ byId("fdSwap").addEventListener("click",()=>{
 });
 byId("fdStopSwap").addEventListener("click",()=>{stoppedDraftSlate=slateLockAt;stopSwap();swapStatus.textContent="Tracking stopped.";});
 byId("fdEnteredIds").addEventListener("input",()=>{showEntryCheck();if(swapTracker){stopSwap();swapStatus.textContent="Restart tracking to use the edited entries.";}});
-sport.addEventListener("change",()=>{stopSwap();swapStatus.textContent="";});
+sport.addEventListener("change",()=>{availabilityHolds=new Set();stopSwap();swapStatus.textContent="";});
 setInterval(refreshSwaps,300000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshSwaps();});
 
@@ -2152,9 +2151,9 @@ byId("fdSwapFile").addEventListener("change",async event=>{
 });
 
 setInterval(async () => {
-  if (sport.value!=="NFL" || document.hidden || !lineups.length || optimizer) return;
+  if (!availabilityLeagueForSport[sport.value] || document.hidden || !lineups.length || optimizer) return;
   try {
-    await verifyNFLInjuries();
+    await verifyCurrentAvailability();
     removeIneligibleLineups();
   } catch(error) {
     byId("fdNewsStatus").textContent = error.message+" Fresh availability is required before export.";

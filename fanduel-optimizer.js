@@ -184,9 +184,24 @@ export const unavailable = status => /^(O|OUT|IR|INACTIVE|SUSPENDED|SUSP|DOUBTFU
 
 export function availabilityHold(status) {
   const value = String(status ?? "").trim();
-  return unavailable(value) ||
+  const normalized = value.replace(/[_-]+/g," ").replace(/\s+/g," ").trim();
+  return unavailable(value) || unavailable(normalized) ||
     /^(Q|GTD|DTD|PUP|NFI|IL(?:-?(?:10|15|60))?|(?:10|15|60)[ -]day IL|injured|day[ -]to[ -]day|game[ -]time decision|reserve|physically unable to perform|not playing|unavailable)$/i.test(value) ||
-    /^(?:reserve[ /-].*|questionable\b|doubtful\b|inactive\b|out\b|suspended\b)|\b(?:injured[ -]reserve|injured list|ruled out|non[ -]football injury)\b/i.test(value);
+    /^(Q|GTD|DTD|PUP|NFI|IL(?:-?(?:10|15|60))?|(?:10|15|60)[ -]day IL|injured|day[ -]to[ -]day|game[ -]time decision|reserve|physically unable to perform|not playing|unavailable)$/i.test(normalized) ||
+    /^(?:reserve[ /-].*|questionable\b|doubtful\b|inactive\b|out\b|suspended\b)|\b(?:injured[ -]reserve|injured list|ruled out|non[ -]football injury)\b/i.test(value) ||
+    /^(?:reserve[ /-].*|questionable\b|doubtful\b|inactive\b|out\b|suspended\b)|\b(?:injured[ -]reserve|injured list|ruled out|non[ -]football injury)\b/i.test(normalized);
+}
+
+export const availabilityLeagueForSport = Object.freeze({NBA:"nba",NFL:"nfl",MLB:"mlb",CFB:"cfb"});
+export function availabilityHoldIds(players, records, sport) {
+  const leagueKey = availabilityLeagueForSport[sport];
+  if (!leagueKey || !Array.isArray(players) || !Array.isArray(records)) return new Set();
+  const reports = records.filter(record => record?.leagueKey === leagueKey &&
+    availabilityHold(record.statusCategory || record.status));
+  return new Set(players.filter(player => reports.some(record =>
+    teamCode(player.team,sport) === teamCode(record.team,sport) &&
+    samePlayerName(player.name,record.athlete)
+  )).map(player => player.id));
 }
 
 const isCheatsheet = rows => rows.length > 0 &&
