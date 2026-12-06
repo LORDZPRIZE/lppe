@@ -23,6 +23,19 @@ test("the LORDZPRIZE manifest has deployable icon sizes and opens the dashboard"
   }
 });
 
+test("empty prop messaging distinguishes loading, feed waits, unavailable data, and no slate",()=>{
+  const html=source("index.html");
+  const start=html.indexOf("function todayPropsEmptyMessage(");
+  const end=html.indexOf("\n}\n",start)+2;
+  assert.ok(start>=0 && end>start,"missing empty-state message helper");
+  const message=vm.runInNewContext(html.slice(start,end)+"\ntodayPropsEmptyMessage");
+  assert.match(message({modelState:"idle",scheduleKnown:false,hasUpcoming:false}),/Checking today’s NBA schedule/);
+  assert.match(message({modelState:"loading",scheduleKnown:false,hasUpcoming:false}),/No picks will be shown/);
+  assert.match(message({modelState:"ready",scheduleKnown:true,hasUpcoming:true}),/Waiting for fresh PrizePicks lines/);
+  assert.match(message({modelState:"error",scheduleKnown:false,hasUpcoming:false}),/schedule data is unavailable/);
+  assert.match(message({modelState:"ready",scheduleKnown:true,hasUpcoming:false}),/No NBA games are scheduled today/);
+});
+
 test("the install button shows instructions or uses the browser's install prompt",async()=>{
   const events=new Map();
   const attrs=new Map();
