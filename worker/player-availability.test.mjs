@@ -142,6 +142,23 @@ test("availability API orders retries by completion time rather than source snap
   assert.match(syncQuery,/ORDER BY completed_at DESC/);
 });
 
+test("failed source checks retry after a short cooldown", async () => {
+  let fetchCalled = false;
+  const scheduledAt = Date.parse("2026-12-06T12:00:00Z");
+  const db = {prepare() { return {async first() {
+    return {status:"error",completedAt:new Date(scheduledAt-5*60*1000).toISOString()};
+  }}; }};
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () => { fetchCalled=true; throw new Error("Should remain in cooldown"); };
+  try {
+    const result = await syncPlayerAvailability({AVAILABILITY_DB:db},scheduledAt);
+    assert.equal(result.reason,"retry_backoff");
+    assert.equal(fetchCalled,false);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
 test("automatic sync requires the existing D1 binding and makes no provider request without it", async () => {
   let fetchCalled = false;
   const previousFetch = globalThis.fetch;
