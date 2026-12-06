@@ -40,7 +40,8 @@ function indexQuotes(sources,now) {
   for (const {id,lines} of sources) {
     totals.set(id,0);
     for (const quote of lines) {
-      const updatedAt = Date.parse(quote?.updatedAt);
+      if (!quote || typeof quote !== "object") continue;
+      const updatedAt = Date.parse(quote.updatedAt);
       const eventStart = Date.parse(quote?.eventStart);
       const matchup = teamsKey(quote?.homeTeam,quote?.awayTeam);
       const book = bookKey(quote ?? {});
@@ -98,14 +99,15 @@ export function rankDailyProps({board,sources,availability,now=Date.now(),minBoo
   const availabilityReady = Array.isArray(availability?.reports) &&
     fresh(Date.parse(availability.checkedAt),now,60*60000);
   const holds = new Set((availabilityReady ? availability.reports : []).filter(row=>
-    heldAvailabilityStatus(row.status))
+    row && heldAvailabilityStatus(row.status))
     .map(row=>JSON.stringify([name(row.player),team(row.team)])));
-  const lines = board?.savedBoard || board?.scheduled || !Array.isArray(board?.lines) ? [] : board.lines;
+  const lines = board?.savedBoard || board?.scheduled || !Array.isArray(board?.lines) ? [] :
+    board.lines.filter(offer=>offer && typeof offer === "object");
   const eligibleOffers = lines.filter(offer=>{
     const start = Date.parse(offer.eventStart);
     return name(offer.player) && teamsKey(offer.team,offer.opponent) && supportedMarkets.has(market(offer.market)) &&
       Number.isFinite(offer.line) && offer.line>=0 && offer.line%1===.5 &&
-      offer.period?.trim().toLowerCase()==="full game" && start>now &&
+      typeof offer.period === "string" && offer.period.trim().toLowerCase()==="full game" && start>now &&
       pacificDay.format(start)===pacificDay.format(now) && fresh(Date.parse(offer.observedAt),now);
   });
   const bestByPlayer = new Map();
