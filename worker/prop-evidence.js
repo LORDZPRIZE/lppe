@@ -33,8 +33,8 @@ const fresh = (value,now) => {
   return age >= 0 && age < ageLimit;
 };
 const riskyAvailabilityStatus = status =>
-  /^(?:out|doubtful|questionable|gtd|day[\\s-]+to[\\s-]+day|game[\\s-]+time decision)\\b/i.test(String(status ?? "").trim());
-const outAvailabilityStatus = status => /^out\\b/i.test(String(status ?? "").trim());
+  /^(?:out|doubtful|questionable|gtd|day[\s-]+to[\s-]+day|game[\s-]+time decision)\b/i.test(String(status ?? "").trim());
+const outAvailabilityStatus = status => /^out\b/i.test(String(status ?? "").trim());
 const east = new Intl.DateTimeFormat("en-US",{year:"numeric",month:"2-digit",day:"2-digit",timeZone:"America/New_York"});
 function dateKey(time) {
   const fields = Object.fromEntries(east.formatToParts(time).map(x=>[x.type,x.value]));
