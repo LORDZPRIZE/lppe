@@ -296,7 +296,7 @@ async function verifyCurrentAvailability(selectedSport=sport.value) {
   const observedAt = Date.parse(latest?.completedAt || latest?.observedAt);
   const age = Date.now()-observedAt;
   if (latest?.status !== "ok" || !Number.isFinite(observedAt) || age < -30000 || age > 36*60*60*1000 ||
-      !Array.isArray(data.records)) throw new Error(selectedSport+" availability report is stale or could not be verified.");
+      data.truncated === true || !Array.isArray(data.records)) throw new Error(selectedSport+" availability report is stale or could not be verified.");
   if (pool!==players || sport.value!==selectedSport) throw new Error("Player pool changed; retry.");
   availabilityHolds = availabilityHoldIds(pool,data.records,selectedSport);
   renderPlayers();

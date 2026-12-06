@@ -41,7 +41,11 @@ const allowedStatuses = [
 export function classifyAvailabilityStatus(value) {
   const status = String(value ?? "").trim().toLowerCase();
   if (!status) return "unknown";
-  return allowedStatuses.find(([needle]) => status === needle || status.includes(needle))?.[1] ?? "unknown";
+  return allowedStatuses.find(([needle, category]) => {
+    if (status === needle) return true;
+    if (["active", "available"].includes(category) || needle.length <= 3 && needle !== "out") return false;
+    return status.startsWith(needle) && /^[\s(:/-]/.test(status.slice(needle.length));
+  })?.[1] ?? "unknown";
 }
 
 function cleanText(value, max = 500) {
@@ -121,12 +125,14 @@ export function normalizePropLineInjuries(payload, leagueKey, observedAt = new D
     if (!player || typeof player !== "object") continue;
     const name = cleanText(player.player_name ?? player.name, 160);
     const team = cleanText(player.team_abbr ?? player.team, 120);
-    const athleteId = cleanText(player.player_id ?? player.espn_athlete_id, 100) ||
+    const providerId = player.player_id ?? player.espn_athlete_id;
+    const athleteId = cleanText(Number.isSafeInteger(providerId) ? String(providerId) : providerId, 100) ||
       [sportKey, team.toLowerCase(), name.toLowerCase()].filter(Boolean).join(":");
     if (!name || !athleteId) continue;
     const code = cleanText(player.status_code, 100).toLowerCase();
     const rawStatus = cleanText(player.status, 100) || code.replaceAll("_", " ");
     const status = rawStatus || "Reported injury";
+    const category = classifyAvailabilityStatus(code);
     const details = [
       player.injury_type ? "Injury: " + cleanText(player.injury_type, 120) : "",
       player.body_part ? "Body part: " + cleanText(player.body_part, 120) : "",
@@ -138,7 +144,7 @@ export function normalizePropLineInjuries(payload, leagueKey, observedAt = new D
       sport: league.sport, league: league.league, leagueKey, leagueLabel: league.label,
       athleteId, athlete: name, teamId: cleanText(player.team_id, 80), team,
       position: cleanText(player.position, 60), status,
-      statusCategory: classifyAvailabilityStatus(code || status), details,
+      statusCategory: category === "unknown" ? classifyAvailabilityStatus(status) : category, details,
       sourceUrl: "https://api.prop-line.com/v1/sports/" + sportKey + "/injuries",
       observedAt
     };
@@ -149,7 +155,8 @@ export function normalizePropLineInjuries(payload, leagueKey, observedAt = new D
 
 export function csvCell(value) {
   const text = String(value ?? "");
-  return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  const safe = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text;
+  return /[",\r\n]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;
 }
 
 function csv(rows) {
@@ -283,7 +290,8 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
       if (bytes.byteLength > 2*1024*1024) throw new Error("PropLine injury response exceeded 2 MB.");
       const payload = JSON.parse(new TextDecoder().decode(bytes));
       const records = normalizePropLineInjuries(payload,leagueKey,completedAt);
-      const reportCount = Number(payload.count ?? payload.data?.count);
+      const rawCount = payload.count ?? payload.data?.count;
+      const reportCount = typeof rawCount === "string" && /^\d+$/.test(rawCount) ? Number(rawCount) : rawCount;
       if (!Number.isSafeInteger(reportCount) || reportCount < 0 || records.length !== reportCount) {
         throw new Error("PropLine injury rows did not match the reported record count.");
       }
@@ -317,28 +325,64 @@ async function jsonResponse(data, status = 200, headers = {}) {
   }});
 }
 
+function attributeSource(row) {
+  let hostname;
+  try { hostname = new URL(row.sourceUrl).hostname; } catch {}
+  if (hostname === "api.prop-line.com") {
+    return {...row,sourceAttribution:"PropLine API; original injury data source varies by league."};
+  }
+  if (row.leagueKey === "nfl" && (hostname === "github.com" || hostname === "raw.githubusercontent.com") &&
+      new URL(row.sourceUrl).pathname.startsWith("/nflverse/")) {
+    return {...row,sourceAttribution:NFLVERSE_ATTRIBUTION,sourceLicense:NFLVERSE_LICENSE};
+  }
+  return row;
+}
+
+const availabilityRoutes = new Set(["/api/availability", "/api/availability/export.csv", "/api/availability/history"]);
+
 export async function handleAvailabilityRequest(request, env) {
+  const url = new URL(request.url);
+  if (!availabilityRoutes.has(url.pathname)) return jsonResponse({error:"Not found"},404);
   const db = env.AVAILABILITY_DB;
   if (!db) return jsonResponse({ configured: false, reason: "missing_d1_binding" }, 503);
-  const url = new URL(request.url);
-  if (url.pathname.endsWith(".csv")) {
-    const leagueKey = url.searchParams.get("league");
-    const status = url.searchParams.get("status");
-    const clauses = ["is_current = 1"];
-    const params = [];
-    if (leagueKey && leagueKey !== "all" && AVAILABILITY_LEAGUES[leagueKey]) {
-      clauses.push("league_key = ?"); params.push(leagueKey);
+  try {
+    return await readAvailability(url,db,Boolean(env.PROPLINE_API_KEY));
+  } catch {
+    return jsonResponse({configured:true,reason:"availability_storage_unavailable"},503);
+  }
+}
+
+async function readAvailability(url, db, sourceConfigured) {
+  const leagueFilter = url.searchParams.get("league");
+  if (leagueFilter && leagueFilter !== "all" && !Object.hasOwn(AVAILABILITY_LEAGUES,leagueFilter)) {
+    return jsonResponse({error:"Provide a supported league."},400);
+  }
+  if (url.pathname === "/api/availability/history") {
+    const athleteId = url.searchParams.get("athlete_id")?.trim();
+    if (!leagueFilter || leagueFilter === "all" || !athleteId) {
+      return jsonResponse({error:"Provide a supported league and athlete_id."},400);
     }
-    if (status && status !== "all") {
-      clauses.push("status_category = ?"); params.push(status);
-    }
-    const { results = [] } = await db.prepare(
-      "SELECT league_key AS leagueKey,sport,league,athlete_id AS athleteId,athlete,team,position,status,status_category AS statusCategory,details,observed_at AS observedAt,source_url AS sourceUrl FROM player_availability_current WHERE " +
-      clauses.join(" AND ") + " ORDER BY league,team,athlete"
-    ).bind(...params).all();
-    const attributed = results.map(row => row.sourceUrl?.includes("api.prop-line.com") ?
-      {...row,sourceAttribution:"PropLine API; original injury data source varies by league."} :
-      {...row,...(row.leagueKey === "nfl" ? {sourceAttribution:NFLVERSE_ATTRIBUTION,sourceLicense:NFLVERSE_LICENSE} : {})});
+    const history = await db.prepare(`SELECT snapshot_hour AS snapshotHour,status,status_category AS statusCategory,
+      details,observed_at AS observedAt,source_url AS sourceUrl FROM player_availability_snapshots
+      WHERE league_key=? AND athlete_id=? ORDER BY snapshot_hour DESC LIMIT 168`).bind(leagueFilter,athleteId).all();
+    return jsonResponse({leagueKey:leagueFilter,athleteId,
+      history:(history.results ?? []).map(row => attributeSource({...row,leagueKey:leagueFilter}))});
+  }
+
+  const statusFilter = url.searchParams.get("status");
+  const clauses = ["is_current = 1"];
+  const params = [];
+  if (leagueFilter && leagueFilter !== "all") {
+    clauses.push("league_key = ?"); params.push(leagueFilter);
+  }
+  if (statusFilter && statusFilter !== "all") {
+    clauses.push("status_category = ?"); params.push(statusFilter);
+  }
+  const currentSQL = "SELECT league_key AS leagueKey,sport,league,athlete_id AS athleteId,athlete,team,position,status,status_category AS statusCategory,details,source_url AS sourceUrl,observed_at AS observedAt,last_seen_slot AS lastSeenSlot FROM player_availability_current WHERE " +
+    clauses.join(" AND ") + " ORDER BY league,team,athlete";
+  if (url.pathname === "/api/availability/export.csv") {
+    const {results = []} = await db.prepare(currentSQL).bind(...params).all();
+    const attributed = results.map(attributeSource);
     return new Response(csv(attributed), { headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": 'attachment; filename="lppe-player-availability.csv"',
@@ -346,41 +390,21 @@ export async function handleAvailabilityRequest(request, env) {
       "Cache-Control": "no-store"
     }});
   }
-  const leagueFilter = url.searchParams.get("league");
-  const statusFilter = url.searchParams.get("status");
-  const clauses = ["is_current = 1"];
-  const params = [];
-  if (leagueFilter && leagueFilter !== "all" && AVAILABILITY_LEAGUES[leagueFilter]) {
-    clauses.push("league_key = ?"); params.push(leagueFilter);
-  }
-  if (statusFilter && statusFilter !== "all") {
-    clauses.push("status_category = ?"); params.push(statusFilter);
-  }
   const [current, runs] = await Promise.all([
-    db.prepare("SELECT league_key AS leagueKey,sport,league,athlete_id AS athleteId,athlete,team,position,status,status_category AS statusCategory,details,source_url AS sourceUrl,observed_at AS observedAt,last_seen_slot AS lastSeenSlot FROM player_availability_current WHERE " +
-      clauses.join(" AND ") + " ORDER BY league,team,athlete LIMIT 1000").bind(...params).all(),
+    db.prepare(currentSQL + " LIMIT 1001").bind(...params).all(),
     db.prepare("SELECT league_key AS leagueKey,league,label,source_url AS sourceUrl,status,record_count AS recordCount,error,snapshot_hour AS observedAt,completed_at AS completedAt FROM availability_sync_runs ORDER BY completed_at DESC,league_key LIMIT 100").all()
   ]);
-  if (url.pathname.endsWith("/history")) {
-    const leagueKey = url.searchParams.get("league");
-    const athleteId = url.searchParams.get("athlete_id");
-    if (!leagueKey || !AVAILABILITY_LEAGUES[leagueKey] || !athleteId) {
-      return jsonResponse({ error: "Provide a supported league and athlete_id." }, 400);
-    }
-    const history = await db.prepare(`SELECT snapshot_hour AS snapshotHour,status,status_category AS statusCategory,
-      details,observed_at AS observedAt,source_url AS sourceUrl FROM player_availability_snapshots
-      WHERE league_key=? AND athlete_id=? ORDER BY snapshot_hour DESC LIMIT 168`).bind(leagueKey,athleteId).all();
-    return jsonResponse({ leagueKey, athleteId, history: history.results ?? [] });
-  }
+  const records = current.results ?? [];
   return jsonResponse({
     configured: true,
     source: "PropLine API",
-    sourceConfigured: Boolean(env.PROPLINE_API_KEY),
-    configuredLeagues: env.PROPLINE_API_KEY ? Object.keys(PROPLINE_SPORTS) : [],
+    sourceConfigured,
+    configuredLeagues: sourceConfigured ? Object.keys(PROPLINE_SPORTS) : [],
     attribution: "Player availability reports supplied through PropLine API. Original data sources vary by league. Missing players are not confirmed active or healthy.",
     sourceUrl: "https://prop-line.com/docs",
-    supportedLeagues: Object.entries(AVAILABILITY_LEAGUES).map(([key,value]) => ({ key,label:value.label,configured:Boolean(env.PROPLINE_API_KEY) && Boolean(PROPLINE_SPORTS[key]) })),
-    records: (current.results ?? []).map(row => ({...row,...(row.leagueKey === "nfl" ? {sourceAttribution:NFLVERSE_ATTRIBUTION,sourceLicense:NFLVERSE_LICENSE} : {})})),
+    supportedLeagues: Object.entries(AVAILABILITY_LEAGUES).map(([key,value]) => ({ key,label:value.label,configured:sourceConfigured && Object.hasOwn(PROPLINE_SPORTS,key) })),
+    records: records.slice(0,1000).map(attributeSource),
+    truncated: records.length > 1000,
     syncRuns: runs.results ?? []
   });
 }
