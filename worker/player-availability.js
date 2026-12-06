@@ -247,16 +247,14 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
     });
     if (!records.length) throw new Error("The current nflverse report did not contain fresh player records.");
     const snapshotHour = hourSlot(releaseTime);
-    const insertSnapshot = db.prepare("INSERT INTO player_availability_snapshots (snapshot_hour,sport,league_key,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_hour,league_key,athlete_id) DO UPDATE SET athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at");
-    const upsertCurrent = db.prepare("INSERT INTO player_availability_current (league_key,sport,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at,last_seen_slot,is_current) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(league_key,athlete_id) DO UPDATE SET sport=excluded.sport,league=excluded.league,athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at,last_seen_slot=excluded.last_seen_slot,is_current=1");
+    const insertSnapshot = db.prepare("INSERT INTO player_availability_snapshots (snapshot_hour,sport,league_key,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at) SELECT ?,json_extract(value,'$.sport'),json_extract(value,'$.leagueKey'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt') FROM json_each(?) WHERE 1 ON CONFLICT(snapshot_hour,league_key,athlete_id) DO UPDATE SET athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at");
+    const upsertCurrent = db.prepare("INSERT INTO player_availability_current (league_key,sport,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at,last_seen_slot,is_current) SELECT json_extract(value,'$.leagueKey'),json_extract(value,'$.sport'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt'),?,1 FROM json_each(?) WHERE 1 ON CONFLICT(league_key,athlete_id) DO UPDATE SET sport=excluded.sport,league=excluded.league,athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at,last_seen_slot=excluded.last_seen_slot,is_current=1");
     for (let start=0; start<records.length; start+=40) {
-      const statements=[];
-      for (const row of records.slice(start,start+40)) {
-        statements.push(insertSnapshot.bind(snapshotHour,row.sport,row.leagueKey,row.league,row.athleteId,row.athlete,
-          row.teamId,row.team,row.position,row.status,row.statusCategory,row.details,row.sourceUrl,row.observedAt));
-        statements.push(upsertCurrent.bind(row.leagueKey,row.sport,row.league,row.athleteId,row.athlete,row.teamId,
-          row.team,row.position,row.status,row.statusCategory,row.details,row.sourceUrl,row.observedAt,snapshotHour));
-      }
+      const chunk = records.slice(start,start+40);
+      const statements = [
+        insertSnapshot.bind(snapshotHour,JSON.stringify(chunk)),
+        upsertCurrent.bind(snapshotHour,JSON.stringify(chunk))
+      ];
       await db.batch(statements);
     }
     await db.prepare("UPDATE player_availability_current SET is_current=0 WHERE league_key='nfl' AND last_seen_slot<>?").bind(snapshotHour).run();
