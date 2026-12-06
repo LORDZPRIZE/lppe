@@ -32,7 +32,7 @@ test("scheduled refresh saves compact live offers and reuses the validator witho
   assert.equal((await (await worker.fetch(request,env)).json()).scheduled,true);
   const provider = t.mock.method(globalThis,"fetch",async (url,options) => {
     assert.equal(new URL(url).searchParams.get("view"),"compact");
-    assert.equal(new URL(url).searchParams.get("limit"),"100");
+    assert.equal(new URL(url).searchParams.get("limit"),"1000");
     if (options.headers["If-None-Match"]) {
       assert.equal(options.headers["If-None-Match"],'"1"');
       return new Response(null,{status:304});
@@ -64,6 +64,32 @@ test("scheduled refresh saves compact live offers and reuses the validator witho
   const calls = provider.mock.callCount();
   await worker.fetch(request,env);
   assert.equal(provider.mock.callCount(),calls);
+});
+
+test("scheduled refresh captures more than 100 NBA offers in one full-board request", async t => {
+  const env = {PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV()};
+  const request = new Request("https://worker.example/api/prizepicks");
+  const rows = Array.from({length:150},(_,index)=>({...compactOffer,
+    id:"pp_full_"+index,player:"Player "+index
+  }));
+  assert.equal((await (await worker.fetch(request,env)).json()).scheduled,true);
+  const provider = t.mock.method(globalThis,"fetch",async url => {
+    const parsed = new URL(url);
+    assert.equal(parsed.searchParams.get("limit"),"1000");
+    assert.equal(parsed.searchParams.get("cursor"),null);
+    return Response.json({data:rows,meta:{
+      mode:"live",source_status:"fresh",observed_at:observedAt
+    }});
+  });
+
+  await worker.scheduled({scheduledTime:firstSlot},env);
+
+  const board = await (await worker.fetch(request,env)).json();
+  assert.equal(provider.mock.callCount(),1);
+  assert.equal(board.lastRefresh.outcome,"saved");
+  assert.equal(board.lines.length,150);
+  assert.equal(board.partial,false);
+  assert.equal(board.scanStatus,"complete");
 });
 
 test("scheduled refresh exposes provider limits and rejects demo data", async t => {
