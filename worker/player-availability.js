@@ -205,7 +205,7 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
   if (lastRun?.status === "ok" && Number.isFinite(lastAt) && new Date(lastAt).toISOString().slice(0,10) === date) {
     return {configured:true,sourceConfigured:true,skipped:true,reason:"already_synced_today",observedAt:hourSlot(lastAt)};
   }
-  if (lastRun?.status === "error" && Number.isFinite(lastAt) && now-lastAt < 6*60*60*1000) {
+  if (lastRun?.status === "error" && Number.isFinite(lastAt) && now-lastAt < 10*60*1000) {
     return {configured:true,sourceConfigured:true,skipped:true,reason:"retry_backoff",observedAt:hourSlot(lastAt)};
   }
   try {
