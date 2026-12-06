@@ -518,7 +518,8 @@ export default {
     const path = new URL(request.url).pathname;
     if (path === "/" || path === "/health") return json({
       app:"LPPE",status:"online",version:"0.7",revision:env.LPPE_VERSION?.id ?? null,tag:env.LPPE_VERSION?.tag ?? null,message:"LPPE API is running"});
-    if (path.startsWith("/api/availability")) return handleAvailabilityRequest(request,env);\n    if (path === "/api/dfs/prelock/nba") {
+    if (path.startsWith("/api/availability")) return handleAvailabilityRequest(request,env);
+    if (path === "/api/dfs/prelock/nba") {
       if (!env.PRIZEPICKS_BOARD) return json({error:"Projection archive storage unavailable."},503);
       const {searchParams} = new URL(request.url);
       const date = searchParams.get("date");
