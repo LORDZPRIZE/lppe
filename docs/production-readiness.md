@@ -22,10 +22,18 @@ The offline suite uses the actual availability SQL migration with in-memory SQLi
 
 [Worker rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/) · [Pages rollbacks](https://developers.cloudflare.com/pages/configuration/rollbacks/)
 
+## Availability dashboard follow-up
+
+The dashboard reads all current records in 300-record API batches and shows 100 rows per page. Search and filters cover the complete loaded report. The original API request and CSV export retain their contracts. The dashboard keeps its last complete report if a later batch fails.
+
+League freshness is evaluated separately using the latest saved run for each league. A successful check remains current for up to 45 minutes. Failed, stale, unconfigured and missing checks are displayed separately. The 45-minute window is a dashboard indicator and the FanDuel build threshold is handled by its own checks.
+
+The release regression suite covers pagination beyond the legacy cap, records with identical player names, repeated IDs across different leagues, filtered paging and invalid cursors.
+
 ## Remaining work
 
 - Add mobile browser coverage for frontend connectivity, console errors, internal links, accessibility and performance. Confirm branch protection and capture the Pages rollback deployment.
-- Replace the availability dashboard's capped aggregate read with pagination and show freshness per league. FanDuel blocks an explicitly truncated report. The live probe flags a report after 45 minutes, while the existing FanDuel and dashboard freshness thresholds remain a separate review.
+- Review the existing FanDuel freshness threshold and add production verification for dashboard paging and per-league freshness after release.
 - Make sync publication atomic across each league's D1 writes, and retain full snapshots per interval if the available write budget permits. The existing history stores hourly snapshots.
 - Confirm redistribution and commercial-use rights before expanding sports data providers or a paid product.
 - Review the proposed Android feature set against the [Google Play real-money and DFS policy](https://support.google.com/googleplay/android-developer/answer/9877032). Eligibility for LPPE's exact combination of props, contest tools and exports remains unverified.

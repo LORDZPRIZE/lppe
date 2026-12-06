@@ -18,7 +18,7 @@ button:disabled{opacity:.6;cursor:wait}.summary{display:flex;gap:24px;flex-wrap:
 .table-wrap{overflow:auto}.table{width:100%;border-collapse:collapse;min-width:760px}.table th,.table td{text-align:left;padding:11px 9px;border-bottom:1px solid var(--line);vertical-align:top}
 .table th{color:var(--muted);font-size:.86rem}.pill{display:inline-block;padding:3px 8px;border-radius:99px;background:#383249;color:#fff;font-size:.82rem}
 .pill.out,.pill.injured_reserve,.pill.injured_list,.pill.doubtful{background:#623943}.pill.questionable,.pill.day_to_day{background:#6c5328}.pill.available,.pill.active,.pill.probable{background:#33533e}
-.small{font-size:.86rem;color:var(--muted)}.status-error{color:#ffb0aa}.status-ok{color:#b7ef98}.notice{border-left:4px solid var(--accent);padding:10px 12px;background:#1c1b2b;color:var(--muted)}
+.pagination{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;margin:12px 0}.small{font-size:.86rem;color:var(--muted)}.status-error{color:#ffb0aa}.status-ok{color:#b7ef98}.notice{border-left:4px solid var(--accent);padding:10px 12px;background:#1c1b2b;color:var(--muted)}
 @media(max-width:650px){.controls{align-items:stretch}.field{flex-basis:100%}.table{min-width:650px}}
 </style>
 </head>
@@ -28,9 +28,9 @@ button:disabled{opacity:.6;cursor:wait}.summary{display:flex;gap:24px;flex-wrap:
 <div class="notice">Availability reports can change quickly and may not confirm game-day inactives. A player missing from a feed is not confirmation they are active or healthy. Verify official team updates before lineup lock.</div><p class="small">Data is supplied through <a href="https://prop-line.com/docs" target="_blank" rel="noreferrer">PropLine injury reports</a>. Original sources vary by league; each row links to its feed. Availability flags do not replace official inactive lists.</p>
 <section class="summary" aria-label="Availability sync summary">
 <div class="metric"><strong id="recordCount">—</strong><span>reported players</span></div>
-<div class="metric"><strong id="leagueCount">—</strong><span>leagues checked</span></div>
+<div class="metric"><strong id="leagueCount">—</strong><span>leagues with current reports</span></div>
 <div class="metric"><strong id="syncTime">—</strong><span>most recent check</span></div>
-<div id="syncStatus" class="metric"><strong>Loading…</strong><span>feed status</span></div>
+<div class="metric"><strong id="syncStatus">Loading…</strong><span id="syncDetail">feed status</span></div>
 </section>
 <section class="controls" aria-label="Filter players">
 <div class="field"><label for="league">League</label><select id="league"><option value="all">All supported leagues</option></select></div>
@@ -42,18 +42,233 @@ button:disabled{opacity:.6;cursor:wait}.summary{display:flex;gap:24px;flex-wrap:
 <section class="panel table-wrap" aria-label="Reported availability">
 <table class="table"><thead><tr><th>Player</th><th>League / team</th><th>Status</th><th>Details</th><th>Updated</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table>
 </section>
+<nav class="pagination" aria-label="Availability report pages">
+<button id="previous" type="button" disabled>Previous</button>
+<span id="page" aria-live="polite">Page 1 of 1</span>
+<button id="next" type="button" disabled>Next</button>
+</nav>
+<section class="panel"><h2>League freshness</h2><ul id="freshness" class="small"></ul></section>
 <section class="panel"><h2>Recent syncs</h2><div id="runs" class="small">Loading feed history…</div><p class="small">Supported PropLine injury reports are checked every 15 minutes and stored in Cloudflare D1. Historical snapshots and recent sync results are shown here. Coverage currently includes NFL, college football, NBA, WNBA, men's and women's college basketball, MLB, and NHL.</p></section>
 </main>
 <script>
-const API="https://lppe-api.lord-joseph.workers.dev";
-const el=id=>document.getElementById(id);
-const state={records:[],runs:[],leagues:[]};
-const fmt=value=>{if(!value)return "—";const d=new Date(value);return Number.isNaN(d.getTime())?value:d.toLocaleString();};
-const human=value=>String(value||"").replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase());
-function filtered(){const l=el("league").value,s=el("status").value,q=el("search").value.trim().toLowerCase();return state.records.filter(r=>(l==="all"||r.leagueKey===l)&&(s==="all"||r.statusCategory===s)&&(!q||[r.athlete,r.team,r.details,r.status].join(" ").toLowerCase().includes(q)));}
-function render(){const records=filtered();el("recordCount").textContent=records.length;el("rows").replaceChildren();for(const r of records){const tr=document.createElement("tr");const values=[r.athlete+" · "+r.position,r.league+" · "+(r.team||"Team unavailable"),r.status,r.details||"No detail supplied",fmt(r.observedAt)];for(let i=0;i<values.length;i++){const td=document.createElement("td");td.textContent=values[i];if(i===2){const pill=document.createElement("span");pill.className="pill "+r.statusCategory;pill.textContent=values[i];td.replaceChildren(pill);}tr.append(td);}const source=document.createElement("td");if(r.sourceUrl){const a=document.createElement("a");a.href=r.sourceUrl;a.target="_blank";a.rel="noreferrer";a.textContent="Source";source.append(a);}else source.textContent="—";tr.append(source);el("rows").append(tr);}if(!records.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=6;td.textContent="No matching reported injuries. This does not establish player availability.";tr.append(td);el("rows").append(tr);}el("export").href=API+"/api/availability/export.csv?league="+encodeURIComponent(el("league").value)+"&status="+encodeURIComponent(el("status").value);}
-async function load(){el("message").textContent="Loading the latest saved reports…";try{const response=await fetch(API+"/api/availability",{cache:"no-store",signal:AbortSignal.timeout(20000)});const data=await response.json();if(!response.ok||!data.configured)throw new Error(data.reason||data.error||"Availability database is not configured");state.records=Array.isArray(data.records)?data.records:[];state.runs=Array.isArray(data.syncRuns)?data.syncRuns:[];state.leagues=Array.isArray(data.supportedLeagues)?data.supportedLeagues:[];const select=el("league");select.replaceChildren(new Option("All supported leagues","all"),...state.leagues.map(x=>new Option(x.label+(x.configured?"":" · source not configured"),x.key)));const latest=state.runs[0];el("leagueCount").textContent=(data.configuredLeagues||[]).length+" / "+state.leagues.length;el("syncTime").textContent=fmt(latest?.completedAt||latest?.observedAt);const feedAge=Date.now()-Date.parse(latest?.completedAt||latest?.observedAt);const healthy=latest?.status==="ok"&&feedAge>=-60000&&feedAge<36*60*60*1000;const failed=state.runs.filter(x=>x.status==="error").length;el("syncStatus").innerHTML=healthy?"<strong>Availability feed current</strong><span>"+failed+" recent league sync failures</span>":latest?.status==="error"?"<strong>Latest league sync failed</strong><span>see recent syncs</span>":"<strong>Availability feed stale</strong><span>verify official reports</span>";el("message").textContent=data.attribution+(data.truncated?" The dashboard lists the first 1,000 reports. Download the CSV for the full report.":"");render();el("runs").replaceChildren();for(const r of state.runs.slice(0,22)){const p=document.createElement("p");p.className=r.status==="error"?"status-error":"status-ok";p.textContent=r.label+" · "+r.status.toUpperCase()+" · "+(r.status==="ok"?r.recordCount+" records":"Source error: "+r.error)+" · "+fmt(r.completedAt);el("runs").append(p);}}catch(error){el("message").textContent="Availability could not be loaded: "+error.message;el("message").className="sub status-error";el("syncStatus").innerHTML="<strong>Unavailable</strong><span>API or D1 connection error</span>";}}
-for(const id of ["league","status"])el(id).addEventListener("change",render);el("search").addEventListener("input",render);el("reload").addEventListener("click",load);load();
+const API = "https://lppe-api.lord-joseph.workers.dev";
+const reportsPerPage = 100;
+const maximumSyncAge = 45 * 60_000;
+const el = id => document.getElementById(id);
+const state = {records:[], runs:[], leagues:[], page:0, loaded:false};
+const recordOrder = new Intl.Collator();
+
+function formatTime(value) {
+  const date = new Date(value);
+  return value && Number.isFinite(date.getTime()) ? date.toLocaleString() : "—";
+}
+
+function filteredReports() {
+  const league = el("league").value;
+  const status = el("status").value;
+  const search = el("search").value.trim().toLowerCase();
+  return state.records.filter(row =>
+    (league === "all" || row.leagueKey === league) &&
+    (status === "all" || row.statusCategory === status) &&
+    (!search || [row.athlete,row.team,row.details,row.status].join(" ").toLowerCase().includes(search))
+  );
+}
+
+function reportRow(report) {
+  const row = document.createElement("tr");
+  const cells = [
+    [report.athlete, report.position].filter(Boolean).join(" · "),
+    report.league + " · " + (report.team || "Team unavailable"),
+    report.status,
+    report.details || "No detail supplied",
+    formatTime(report.observedAt)
+  ];
+  cells.forEach((value, index) => {
+    const cell = document.createElement("td");
+    if (index === 2) {
+      const pill = document.createElement("span");
+      pill.className = "pill " + report.statusCategory;
+      pill.textContent = value;
+      cell.append(pill);
+    } else {
+      cell.textContent = value;
+    }
+    row.append(cell);
+  });
+  const source = document.createElement("td");
+  if (report.sourceUrl?.startsWith("https://")) {
+    const link = document.createElement("a");
+    link.href = report.sourceUrl;
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    link.textContent = "Source";
+    source.append(link);
+  } else {
+    source.textContent = "—";
+  }
+  row.append(source);
+  return row;
+}
+
+function renderReports() {
+  if (!state.loaded) return;
+  const records = filteredReports();
+  const pageCount = Math.max(1, Math.ceil(records.length / reportsPerPage));
+  state.page = Math.min(state.page,pageCount - 1);
+  const start = state.page * reportsPerPage;
+  el("recordCount").textContent = records.length;
+  el("rows").replaceChildren(...records.slice(start,start + reportsPerPage).map(reportRow));
+  if (!records.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 6;
+    cell.textContent = "No matching reported injuries. This does not establish player availability.";
+    row.append(cell);
+    el("rows").append(row);
+  }
+  el("previous").disabled = state.page === 0;
+  el("next").disabled = state.page === pageCount - 1;
+  el("page").textContent = "Page " + (state.page + 1) + " of " + pageCount;
+  const filters = new URLSearchParams({league:el("league").value,status:el("status").value});
+  el("export").href = API + "/api/availability/export.csv?" + filters;
+}
+
+function leagueFreshness(league, run, now) {
+  if (!league.configured) return "Source not configured";
+  if (!run) return "No recent sync recorded";
+  if (run.status !== "ok") return "Last sync failed";
+  const age = now - Date.parse(run.completedAt || run.observedAt);
+  return Number.isFinite(age) && age >= -60_000 && age <= maximumSyncAge ? "Current" : "Stale";
+}
+
+function renderFreshness() {
+  if (!state.loaded) return;
+  const now = Date.now();
+  const selectedLeague = el("league").value;
+  const latestRuns = new Map();
+  for (const run of state.runs) {
+    if (!latestRuns.has(run.leagueKey)) latestRuns.set(run.leagueKey,run);
+  }
+  const details = state.leagues.map(league => {
+    const run = latestRuns.get(league.key);
+    return {league,run,status:leagueFreshness(league,run,now)};
+  });
+  const configured = details.filter(({league}) => league.configured);
+  const current = configured.filter(({status}) => status === "Current");
+  el("leagueCount").textContent = current.length + " / " + configured.length;
+  const selected = details.find(({league}) => league.key === selectedLeague);
+  const lastCheck = selected ? selected.run : state.runs[0];
+  el("syncTime").textContent = formatTime(lastCheck?.completedAt || lastCheck?.observedAt);
+  el("syncStatus").textContent = selected ? selected.status :
+    !configured.length ? "Source not configured" : current.length === configured.length ? "All current" : "Check league status";
+  el("syncDetail").textContent = selected ? selected.league.label : "Report freshness";
+  const entries = (selected ? [selected] : details).map(({league,run,status}) => {
+    const item = document.createElement("li");
+    const time = run ? " · " + formatTime(run.completedAt || run.observedAt) : "";
+    item.textContent = league.label + " · " + status + time;
+    return item;
+  });
+  el("freshness").replaceChildren(...entries);
+}
+
+async function fetchReports() {
+  const url = new URL("/api/availability",API);
+  const signal = AbortSignal.timeout(20_000);
+  const records = new Map();
+  const seenCursors = new Set();
+  let cursor = "";
+  let data;
+  do {
+    seenCursors.add(cursor);
+    url.searchParams.set("cursor",cursor);
+    const response = await fetch(url,{cache:"no-store",signal});
+    const page = await response.json();
+    if (!response.ok || !page.configured || !Array.isArray(page.records)) {
+      throw new Error(page.reason || page.error || "Availability reports could not be verified.");
+    }
+    data ??= page;
+    for (const row of page.records) records.set(JSON.stringify([row.leagueKey,row.athleteId]),row);
+    if (page.truncated && !page.nextCursor) {
+      throw new Error("The report is incomplete. Download the full CSV or retry.");
+    }
+    cursor = page.nextCursor;
+    if (seenCursors.has(cursor)) throw new Error("The report pages could not be verified. Retry the load.");
+  } while (cursor);
+  const sorted = [...records.values()].sort((left,right) =>
+    recordOrder.compare(left.league,right.league) || recordOrder.compare(left.team,right.team) ||
+    recordOrder.compare(left.athlete,right.athlete)
+  );
+  return {...data,records:sorted};
+}
+
+function renderRuns() {
+  const entries = state.runs.slice(0,22).map(run => {
+    const entry = document.createElement("p");
+    const summary = run.status === "ok" ? run.recordCount + " records" : "Source error: " + run.error;
+    entry.className = run.status === "ok" ? "status-ok" : "status-error";
+    entry.textContent = run.label + " · " + run.status.toUpperCase() + " · " + summary + " · " + formatTime(run.completedAt);
+    return entry;
+  });
+  el("runs").replaceChildren(...entries);
+  if (!entries.length) el("runs").textContent = "No sync history is available.";
+}
+
+async function load() {
+  el("reload").disabled = true;
+  const message = el("message");
+  message.className = "sub";
+  message.textContent = "Loading the latest saved reports…";
+  try {
+    const data = await fetchReports();
+    const select = el("league");
+    const selectedLeague = select.value;
+    state.records = data.records;
+    state.runs = data.syncRuns ?? [];
+    state.leagues = data.supportedLeagues ?? [];
+    state.page = 0;
+    state.loaded = true;
+    select.replaceChildren(new Option("All supported leagues","all"),...state.leagues.map(league =>
+      new Option(league.label + (league.configured ? "" : " · source not configured"),league.key)));
+    select.value = state.leagues.some(league => league.key === selectedLeague) ? selectedLeague : "all";
+    message.textContent = data.attribution;
+    renderReports();
+    renderFreshness();
+    renderRuns();
+  } catch (error) {
+    message.textContent = "Availability could not be loaded. " + error.message +
+      (state.loaded ? " Showing the last fully loaded report." : "");
+    message.classList.add("status-error");
+    if (!state.loaded) {
+      el("syncStatus").textContent = "Unavailable";
+      el("syncDetail").textContent = "API or database connection";
+      el("runs").textContent = "Sync history is unavailable.";
+    }
+  } finally {
+    el("reload").disabled = false;
+  }
+}
+
+function resetPage() {
+  state.page = 0;
+  renderReports();
+}
+el("league").addEventListener("change",() => {
+  resetPage();
+  renderFreshness();
+});
+el("status").addEventListener("change",resetPage);
+el("search").addEventListener("input",resetPage);
+el("previous").addEventListener("click",() => {
+  state.page--;
+  renderReports();
+});
+el("next").addEventListener("click",() => {
+  state.page++;
+  renderReports();
+});
+el("reload").addEventListener("click",load);
+setInterval(renderFreshness,60_000);
+load();
 </script>
 </body>
 </html>

@@ -378,10 +378,10 @@ async function readAvailability(url, db, sourceConfigured) {
   if (statusFilter && statusFilter !== "all") {
     clauses.push("status_category = ?"); params.push(statusFilter);
   }
-  const currentSQL = "SELECT league_key AS leagueKey,sport,league,athlete_id AS athleteId,athlete,team,position,status,status_category AS statusCategory,details,source_url AS sourceUrl,observed_at AS observedAt,last_seen_slot AS lastSeenSlot FROM player_availability_current WHERE " +
-    clauses.join(" AND ") + " ORDER BY league,team,athlete";
+  const selectCurrent = "SELECT league_key AS leagueKey,sport,league,athlete_id AS athleteId,athlete,team,position,status,status_category AS statusCategory,details,source_url AS sourceUrl,observed_at AS observedAt,last_seen_slot AS lastSeenSlot FROM player_availability_current WHERE ";
+  const displayOrder = " ORDER BY league,team,athlete";
   if (url.pathname === "/api/availability/export.csv") {
-    const {results = []} = await db.prepare(currentSQL).bind(...params).all();
+    const {results = []} = await db.prepare(selectCurrent + clauses.join(" AND ") + displayOrder).bind(...params).all();
     const attributed = results.map(attributeSource);
     return new Response(csv(attributed), { headers: {
       "Content-Type": "text/csv; charset=utf-8",
@@ -390,11 +390,27 @@ async function readAvailability(url, db, sourceConfigured) {
       "Cache-Control": "no-store"
     }});
   }
+  const cursor = url.searchParams.get("cursor");
+  const pageSize = cursor === null ? 1000 : 300;
+  if (cursor) {
+    let key;
+    try { key = JSON.parse(cursor); } catch {}
+    if (!Array.isArray(key) || key.length !== 2 || typeof key[0] !== "string" ||
+        !Object.hasOwn(AVAILABILITY_LEAGUES,key[0]) || typeof key[1] !== "string" || !key[1] || key[1].length > 500) {
+      return jsonResponse({error:"Provide a valid availability cursor."},400);
+    }
+    clauses.push("(league_key, athlete_id) > (?, ?)");
+    params.push(...key);
+  }
+  const order = cursor === null ? displayOrder : " ORDER BY league_key,athlete_id";
   const [current, runs] = await Promise.all([
-    db.prepare(currentSQL + " LIMIT 1001").bind(...params).all(),
+    db.prepare(selectCurrent + clauses.join(" AND ") + order + " LIMIT ?").bind(...params,pageSize + 1).all(),
     db.prepare("SELECT league_key AS leagueKey,league,label,source_url AS sourceUrl,status,record_count AS recordCount,error,snapshot_hour AS observedAt,completed_at AS completedAt FROM availability_sync_runs ORDER BY completed_at DESC,league_key LIMIT 100").all()
   ]);
-  const records = current.results ?? [];
+  const results = current.results ?? [];
+  const records = results.slice(0,pageSize);
+  const truncated = results.length > pageSize;
+  const lastRecord = records.at(-1);
   return jsonResponse({
     configured: true,
     source: "PropLine API",
@@ -403,8 +419,9 @@ async function readAvailability(url, db, sourceConfigured) {
     attribution: "Player availability reports supplied through PropLine API. Original data sources vary by league. Missing players are not confirmed active or healthy.",
     sourceUrl: "https://prop-line.com/docs",
     supportedLeagues: Object.entries(AVAILABILITY_LEAGUES).map(([key,value]) => ({ key,label:value.label,configured:sourceConfigured && Object.hasOwn(PROPLINE_SPORTS,key) })),
-    records: records.slice(0,1000).map(attributeSource),
-    truncated: records.length > 1000,
+    records: records.map(attributeSource),
+    truncated,
+    ...(cursor === null ? {} : {nextCursor:truncated ? JSON.stringify([lastRecord.leagueKey,lastRecord.athleteId]) : null}),
     syncRuns: runs.results ?? []
   });
 }
