@@ -33,7 +33,7 @@ test("empty prop messaging distinguishes loading, feed waits, unavailable data, 
   assert.match(message({modelState:"loading",scheduleKnown:false,hasUpcoming:false}),/No picks will be shown/);
   assert.match(message({modelState:"ready",scheduleKnown:true,hasUpcoming:true}),/Waiting for fresh PrizePicks lines/);
   assert.match(message({modelState:"error",scheduleKnown:false,hasUpcoming:false}),/schedule data is unavailable/);
-  assert.match(message({modelState:"ready",scheduleKnown:true,hasUpcoming:false}),/No NBA games are scheduled today/);
+  assert.match(message({modelState:"ready",scheduleKnown:true,hasUpcoming:false}),/No NBA games are scheduled in the next 36 hours/);
 });
 
 test("the install button shows instructions or uses the browser's install prompt",async()=>{
