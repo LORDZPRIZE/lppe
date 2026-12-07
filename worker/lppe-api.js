@@ -105,6 +105,12 @@ async function sportsbookLines(env,offers,now) {
 }
 
 const oddsArchiveKey = "prop-evidence/odds-v2";
+async function cachedSportsbookLines(env,now=Date.now()) {
+  const cached = await env.PRIZEPICKS_BOARD?.get(oddsArchiveKey,"json");
+  const age = now-cached?.observedAt;
+  return cached?.connected && Array.isArray(cached.lines) && age>=0 && age<30*60000 ? cached : null;
+}
+
 async function reusableSportsbookLines(env,board) {
   const now = Date.now();
   const cached = await env.PRIZEPICKS_BOARD?.get(oddsArchiveKey,"json");
@@ -288,27 +294,29 @@ function easternDateKey(time) {
   return date.year + date.month + date.day;
 }
 
-function pregameWindows(events,time,availableAt) {
+const pregameCoverageMs = 25*60000;
+export function pregameWindows(events,time,availableAt,lastSavedAt) {
   const dayStart = Math.floor(time/86400000)*86400000;
   const starts = [...new Map(events.filter(event => event?.id && [2,3].includes(event.season?.type) &&
     !["STATUS_CANCELED","STATUS_POSTPONED"].includes(event.status?.type?.name))
-    .map(event => [event.id,Date.parse(event.date)])).values()].filter(Number.isFinite);
+    .map(event => [event.id,Date.parse(event.date)])).values()].filter(start =>
+    Number.isFinite(start) && !(start>lastSavedAt && start-lastSavedAt<=pregameCoverageMs));
   const firstAvailableSlot = Math.max(Math.ceil(time/pregameInterval)*pregameInterval,
     availableAt ? Math.ceil(availableAt/pregameInterval)*pregameInterval : 0);
   const windows = [...new Set(starts.map(start => {
-    const slot = Math.max(firstAvailableSlot,Math.floor((start-60*60000)/pregameInterval)*pregameInterval);
+    const slot = Math.max(firstAvailableSlot,Math.floor((start-10*60000)/pregameInterval)*pregameInterval);
     return slot < start ? slot : null;
   }))].filter(slot => slot !== null && slot >= dayStart && slot < dayStart+86400000);
   const remaining = [...starts];
   const selected = [];
   while (selected.length < pregameDailyLimit && windows.length) {
-    const coverage = slot => remaining.filter(start => start > slot && start-slot <= 75*60000).length;
+    const coverage = slot => remaining.filter(start => start > slot && start-slot <= pregameCoverageMs).length;
     windows.sort((a,b) => coverage(b)-coverage(a) || a-b);
     const slot = windows.shift();
     if (!coverage(slot)) break;
     selected.push(slot);
     for (let index = remaining.length-1; index >= 0; index--) {
-      if (remaining[index] > slot && remaining[index]-slot <= 75*60000) remaining.splice(index,1);
+      if (remaining[index] > slot && remaining[index]-slot <= pregameCoverageMs) remaining.splice(index,1);
     }
   }
   return selected;
@@ -319,7 +327,7 @@ function fixedSnapshotTime(time) {
   return date.getUTCMinutes() === 0 && [2,18,23].includes(date.getUTCHours());
 }
 
-async function shouldRefreshPregame(time,availableAt,recoveryTime) {
+async function shouldRefreshPregame(time,availableAt,recoveryTime,lastSavedAt) {
   const scheduleUrl = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=";
   const dayStart = Math.floor(time/86400000)*86400000;
   const dates = [...new Set([easternDateKey(dayStart),easternDateKey(dayStart+86399999)])];
@@ -337,7 +345,7 @@ async function shouldRefreshPregame(time,availableAt,recoveryTime) {
         !["STATUS_CANCELED","STATUS_POSTPONED"].includes(event.status?.type?.name) &&
         Date.parse(event.date) > recoveryTime && Date.parse(event.date) <= recoveryTime + 2*pregameInterval);
     }
-    return pregameWindows(events,time,availableAt).includes(time);
+    return pregameWindows(events,time,availableAt,lastSavedAt).includes(time);
   } catch {
     // Retain the original snapshots when the schedule cannot be checked.
     return recoveryTime === undefined && fixedSnapshotTime(time);
@@ -406,7 +414,7 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     }
     const pregame = env.PRIZEPICKS_PREGAME_REFRESH === "1";
     if (recoveryTime !== undefined && (!pregame || hasFreshUpcomingLines(previous.value,recoveryTime))) return;
-    const due = pregame ? await shouldRefreshPregame(scheduledTime,availableAt,recoveryTime) :
+    const due = pregame ? await shouldRefreshPregame(scheduledTime,availableAt,recoveryTime,Date.parse(previous.metadata?.scheduledAt)) :
       fixedSnapshotTime(scheduledTime);
     if (!due || (pregame && !await reserve(scheduledAt))) return;
     // Reuse a validator only for a board saved from this exact query.
@@ -571,9 +579,8 @@ export default {
     }
     if (path === "/api/prizepicks") return prizePicksLines(env);
     if (path === "/api/lines/cached") {
-      const cached = await env.PRIZEPICKS_BOARD?.get(oddsArchiveKey,"json");
-      const age = Date.now()-cached?.observedAt;
-      return json(cached?.connected && Array.isArray(cached.lines) && age>=0 && age<30*60000 ?
+      const cached = await cachedSportsbookLines(env);
+      return json(cached ?
         {...cached,lines:cached.lines.map(quote=>({...quote,
           teams:[nbaTeamCode(quote.homeTeam),nbaTeamCode(quote.awayTeam)]
         }))} : {connected:false,source:"cache",lines:[]});
