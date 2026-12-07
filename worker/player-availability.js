@@ -270,7 +270,6 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
   const time = Number(scheduledTime);
   const now = Number.isFinite(time) ? time : Date.now();
   const completedAt = new Date(now).toISOString();
-  const currentSlot = completedAt;
   const snapshotHour = hourSlot(now);
   const checks = await Promise.all(Object.entries(PROPLINE_SPORTS).map(async ([leagueKey,sportKey]) => {
     const league = AVAILABILITY_LEAGUES[leagueKey];
@@ -281,6 +280,10 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
       if (lastRun?.status === "error" && Number.isFinite(lastAt) && now-lastAt < 10*60*1000) {
         return {leagueKey,status:"skipped",reason:"retry_backoff",recordCount:0};
       }
+      // Keep one immutable archive snapshot per hour. PropLine is still checked every 15 minutes,
+      // but writing every player row on every poll exceeds the free D1 daily row-write allowance.
+      const snapshotAlreadySaved = lastRun?.status === "ok" && Number.isFinite(lastAt) &&
+        hourSlot(lastAt) === snapshotHour;
       const response = await fetch(sourceUrl, {
         headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},
         cache:"no-store",signal:AbortSignal.timeout(12000)
@@ -297,11 +300,18 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
       }
       for (let start=0; start<records.length; start+=40) {
         const chunk = records.slice(start,start+40);
-        const insertSnapshot = db.prepare("INSERT INTO player_availability_snapshots (snapshot_hour,sport,league_key,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at) SELECT ?,json_extract(value,'$.sport'),json_extract(value,'$.leagueKey'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt') FROM json_each(?) WHERE 1 ON CONFLICT(snapshot_hour,league_key,athlete_id) DO UPDATE SET athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at");
-        const upsertCurrent = db.prepare("INSERT INTO player_availability_current (league_key,sport,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at,last_seen_slot,is_current) SELECT json_extract(value,'$.leagueKey'),json_extract(value,'$.sport'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt'),?,1 FROM json_each(?) WHERE 1 ON CONFLICT(league_key,athlete_id) DO UPDATE SET sport=excluded.sport,league=excluded.league,athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at,last_seen_slot=excluded.last_seen_slot,is_current=1");
-        await db.batch([insertSnapshot.bind(snapshotHour,JSON.stringify(chunk)),upsertCurrent.bind(currentSlot,JSON.stringify(chunk))]);
+        const statements = [];
+        if (!snapshotAlreadySaved) {
+          const insertSnapshot = db.prepare("INSERT INTO player_availability_snapshots (snapshot_hour,sport,league_key,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at) SELECT ?,json_extract(value,'$.sport'),json_extract(value,'$.leagueKey'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt') FROM json_each(?) WHERE 1 ON CONFLICT(snapshot_hour,league_key,athlete_id) DO UPDATE SET athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at");
+          statements.push(insertSnapshot.bind(snapshotHour,JSON.stringify(chunk)));
+        }
+        const upsertCurrent = db.prepare("INSERT INTO player_availability_current (league_key,sport,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at,last_seen_slot,is_current) SELECT json_extract(value,'$.leagueKey'),json_extract(value,'$.sport'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt'),?,1 FROM json_each(?) WHERE 1 ON CONFLICT(league_key,athlete_id) DO UPDATE SET sport=excluded.sport,league=excluded.league,athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at,last_seen_slot=excluded.last_seen_slot,is_current=1 WHERE player_availability_current.sport<>excluded.sport OR player_availability_current.league<>excluded.league OR player_availability_current.athlete<>excluded.athlete OR player_availability_current.team_id<>excluded.team_id OR player_availability_current.team<>excluded.team OR player_availability_current.position<>excluded.position OR player_availability_current.status<>excluded.status OR player_availability_current.status_category<>excluded.status_category OR player_availability_current.details<>excluded.details OR player_availability_current.source_url<>excluded.source_url OR player_availability_current.is_current<>1 OR player_availability_current.last_seen_slot<>excluded.last_seen_slot");
+        statements.push(upsertCurrent.bind(snapshotHour,JSON.stringify(chunk)));
+        await db.batch(statements);
       }
-      await db.prepare("UPDATE player_availability_current SET is_current=0 WHERE league_key=? AND last_seen_slot<>?").bind(leagueKey,currentSlot).run();
+      if (!snapshotAlreadySaved) {
+        await db.prepare("UPDATE player_availability_current SET is_current=0 WHERE league_key=? AND last_seen_slot<>?").bind(leagueKey,snapshotHour).run();
+      }
       await saveSyncRun(db,{snapshotHour,leagueKey,league,status:"ok",recordCount:records.length,completedAt,sourceUrl});
       return {leagueKey,status:"ok",source:"propline",recordCount:records.length,observedAt:completedAt};
     } catch (error) {
