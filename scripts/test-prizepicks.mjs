@@ -778,3 +778,62 @@ test("automatic Picks scans only use cached sportsbook odds",async ()=>{
  assert.doesNotMatch(scan,/await loadSportsbookLines\(/);
  assert.match(html,/onclick="loadSportsbookLines\(\)"/);
 });
+
+test("NBA pick cards show only fresh paired cash prices for the exact offer",async ()=>{
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const cut=(from,to)=>html.slice(html.indexOf(from),html.indexOf(to));
+ class Element {
+  constructor(tag){this.tag=tag;this.children=[];this.attributes={};}
+  append(...items){this.children.push(...items);}
+  setAttribute(key,value){this.attributes[key]=value;}
+  add(tag){const el=new Element(tag);this.append(el);return el;}
+  createTHead(){return this.add("thead");}
+  createTBody(){return this.add("tbody");}
+  insertRow(){return this.add("tr");}
+  insertCell(){return this.add("td");}
+  get text(){return [this.textContent,...this.children.map(x=>x.text)].filter(Boolean).join(" ");}
+ }
+ const helpers=cut("function compareExactMarketQuotes(","function rankMarketProps(")+
+  cut("function passReasonLabel(","function rankedPassReasons(")+
+  cut("function pickCardQuoteEvidence(","function dailySportsbookResearch(");
+ assert(!helpers.includes("fetch("));
+ const {evidence,render}=vm.runInNewContext(helpers+"\n({evidence:pickCardQuoteEvidence,render:renderPickCardEvidence})",{
+  document:{createElement:tag=>new Element(tag)},
+  maxQuoteAge:30*60000,maxTipoffDifference:15*60000,supportedMarkets:new Map([["points","points"]]),
+  modelTeamKey:team=>({NY:"NYK"})[team]??team,modelPlayerKey:player=>player.toLowerCase(),
+  pacificCheckTime:new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",hour:"numeric",minute:"2-digit",timeZoneName:"short"})
+ });
+ const now=Date.parse("2026-12-07T23:40:00Z");
+ const iso=value=>new Date(value).toISOString();
+ const pick={id:"pp-id",player:"Example",league:"NBA",market:"Points",period:"Full Game",line:20.5,
+  team:"BOS",opponent:"NY",eventStart:iso(now+20*60000),observedAt:iso(now-2*60000),
+  side:"MORE",tier:"standard",sides:[{side:"more",tier:"standard"}]};
+ const board={connected:true,lines:[pick]};
+ const common={player:pick.player,source:"sportsbook",market:"Points",line:20.5,teams:["NYK","BOS"],
+  eventId:"books-id",eventStart:pick.eventStart,updatedAt:iso(now-12*60000)};
+ const book=(name,bookmakerKey)=>[{...common,bookmaker:name,bookmakerKey,side:"MORE",americanOdds:-125},
+  {...common,bookmaker:name,bookmakerKey,side:"LESS",americanOdds:105}];
+ const fan=book("FanDuel","fanduel"), draft=book("DraftKings","draftkings");
+ const prices=[...fan,...draft,...book("FanDuel Sportsbook","fanduel_us")];
+ const paired=evidence(pick,board,prices,now);
+ assert.equal(paired.pairs.length,2);
+ assert.equal(paired.expiresAt,now+18*60000);
+ assert.equal(evidence({...pick,line:21.5},board,prices,now).pairs.length,0);
+ assert.equal(evidence({...pick,side:"LESS"},board,prices,now).pairs.length,0);
+ assert.equal(evidence({...pick,tier:"demon"},board,prices,now).pairs.length,0);
+ assert.equal(evidence(pick,{...board,savedBoard:true},prices,now).pairs.length,0);
+ assert.equal(evidence(pick,board,prices.map(x=>({...x,teams:["BOS","LAL"]})),now).pairs.length,0);
+ assert.equal(evidence(pick,board,prices.map(x=>({...x,period:"First Half"})),now).pairs.length,0);
+ assert.equal(evidence(pick,board,prices.map(x=>({...x,updatedAt:iso(now-30*60000)})),now).pairs.length,0);
+ assert.equal(evidence(pick,board,prices.map(x=>({...x,updatedAt:iso(now+1)})),now).pairs.length,0);
+ assert.equal(evidence(pick,board,[...fan,...draft.map(x=>({...x,eventId:"wrong-event"}))],now).pairs.length,0);
+ assert.equal(evidence(pick,board,[...fan,{...fan[0],americanOdds:-130}],now).pairs.length,0);
+ assert.equal(evidence(pick,board,[...fan,{...draft[1],updatedAt:iso(now-60000)},draft[0]],now).pairs.length,1);
+ const held=render(pick,{status:"pass",reason:"availability_unverified"},false,prices,board,now).panel.text;
+ assert.match(held,/Why it isn’t verified: Player availability is not confirmed/);
+ assert.match(held,/DraftKings -125 \+105/);
+ assert.match(held,/Updated \(Pacific\)/);
+ const incomplete=render(pick,{reason:"too_few_two_sided_books"},false,fan,board,now).panel.text;
+ assert.match(incomplete,/Only one book has both sides/);
+ assert.match(html,/renderPickCardEvidence\(pick,evidenceDecision,verifiedPick,latestBoard\?\.researchQuotes,board,now\)/);
+});
