@@ -230,3 +230,81 @@ test("automatic sync requires the existing D1 binding and makes no provider requ
     globalThis.fetch = previousFetch;
   }
 });
+
+test("publishes a verified NBA report before D1 archives, even when D1 write quota is exhausted", async context => {
+  const kv = new Map(), calls = [];
+  const db = {
+    prepare() { return {bind() { return {
+      async first() { return null; },
+      async run() { throw new Error("D1 free daily row write limit"); }
+    }; }}; },
+    async batch() {
+      assert.equal(kv.size,1,"publish the live snapshot before attempting archival");
+      throw new Error("D1 free daily row write limit");
+    }
+  };
+  const env = {AVAILABILITY_DB:db,PROPLINE_API_KEY:"test",PRIZEPICKS_BOARD:{
+    async put(key,value) { kv.set(key,JSON.parse(value)); },
+    async get(key) { return kv.get(key) ?? null; }
+  }};
+  const oldFetch = globalThis.fetch;
+  context.after(() => { globalThis.fetch = oldFetch; });
+  globalThis.fetch = async input => {
+    calls.push(input);
+    return new Response(JSON.stringify({count:1,players:[{
+      player_name:"Example Player",player_id:"id-1",team_abbr:"ATL",status:"Out",status_code:"out"
+    }]}));
+  };
+  const now = Math.floor(Date.now()/900000)*900000;
+  const sync = await syncPlayerAvailability(env,now);
+  assert.equal(sync.status,"error","D1 archival failure remains observable");
+  assert.equal(calls.length,Object.keys(PROPLINE_SPORTS).length,"no additional upstream polls");
+  assert.equal(kv.size,1,"all sports use a single write per poll");
+  const request = new Request("https://lppe-api.lord-joseph.workers.dev/api/availability?league=nba");
+  const response = await handleAvailabilityRequest(request,env);
+  const data = await response.json();
+  assert.equal(response.status,200);
+  assert.equal(data.snapshotSource,"scheduled_provider");
+  assert.equal(data.syncRuns[0].status,"ok");
+  assert.equal(data.records[0].statusCategory,"out");
+  assert.equal(data.records.length,1);
+});
+
+test("latest failed provider attempt supersedes a fresh older snapshot; expired snapshots are not used", async () => {
+  const interval = 900000;
+  const now = Math.floor(Date.now()/interval)*interval;
+  const slot = (offset,report) => [
+    "availability/live/v1/"+((now+offset*interval)/interval),
+    {observedAt:new Date(now+offset*interval).toISOString(),reports:{nba:report}}
+  ];
+  const kv = new Map([
+    slot(-1,{status:"ok",records:[{leagueKey:"nba",statusCategory:"out"}]}),
+    slot(0,{status:"error",error:"private provider error"})
+  ]);
+  const env = {PROPLINE_API_KEY:"test",PRIZEPICKS_BOARD:{
+    async get(key) { return kv.get(key) ?? null; }
+  }};
+  const request = new Request("https://lppe-api.lord-joseph.workers.dev/api/availability?league=nba");
+  const response = await handleAvailabilityRequest(request,env);
+  const data = await response.json();
+  assert.equal(data.syncRuns[0].status,"error");
+  assert.equal(data.records.length,0);
+  assert.doesNotMatch(JSON.stringify(data),/private provider error/);
+  kv.clear();
+  kv.set(...slot(-4,{status:"ok",records:[]}));
+  assert.equal((await handleAvailabilityRequest(request,env)).status,503);
+});
+
+test("historical and filtered views remain on D1", async () => {
+  let queries = 0;
+  const env = {
+    PROPLINE_API_KEY:"test",
+    PRIZEPICKS_BOARD:{async get(){throw new Error("Archive requests do not use KV");}},
+    AVAILABILITY_DB:{prepare(){queries++;const query={bind(){return query;},async all(){return {results:[]};}};return query;}}
+  };
+  for(const path of ["/api/availability/history?league=nba&athlete_id=test",
+    "/api/availability/export.csv?league=nba","/api/availability?league=nba&status=out"]){
+    assert.equal((await handleAvailabilityRequest(new Request("https://lppe-api.lord-joseph.workers.dev"+path),env)).status,200);
+  }
+  assert.equal(queries,4);
+});

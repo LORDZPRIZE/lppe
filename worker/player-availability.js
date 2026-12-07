@@ -263,6 +263,70 @@ async function saveSyncRun(db, {snapshotHour,leagueKey,league,status,recordCount
     .bind(snapshotHour,leagueKey,league.league,league.label,sourceUrl,status,recordCount,error,completedAt).run();
 }
 
+const liveAvailabilitySlotMs = 15 * 60 * 1000;
+const liveAvailabilityMaxAgeMs = 45 * 60 * 1000;
+const liveAvailabilityKey = time => "availability/live/v1/" + Math.floor(time/liveAvailabilitySlotMs);
+
+async function fetchLeagueAvailability(env, leagueKey, sportKey, completedAt) {
+  const sourceUrl = "https://api.prop-line.com/v1/sports/" + sportKey + "/injuries";
+  try {
+    const response = await fetch(sourceUrl, {
+      headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},
+      cache:"no-store",signal:AbortSignal.timeout(12000)
+    });
+    if (!response.ok) throw new Error("PropLine HTTP " + response.status);
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > 2*1024*1024) throw new Error("PropLine injury response exceeded 2 MB.");
+    const payload = JSON.parse(new TextDecoder().decode(bytes));
+    const records = normalizePropLineInjuries(payload,leagueKey,completedAt);
+    const rawCount = payload.count ?? payload.data?.count;
+    const reportCount = typeof rawCount === "string" && /^\d+$/.test(rawCount) ? Number(rawCount) : rawCount;
+    if (!Number.isSafeInteger(reportCount) || reportCount < 0 || records.length !== reportCount) {
+      throw new Error("PropLine injury rows did not match the reported record count.");
+    }
+    return {status:"ok",sourceUrl,records};
+  } catch (error) {
+    return {status:"error",sourceUrl,error:String(error?.message ?? error).slice(0,300)};
+  }
+}
+
+async function pollLiveAvailability(env,time,completedAt) {
+  const reports = Object.fromEntries(await Promise.all(Object.entries(PROPLINE_SPORTS).map(
+    async ([leagueKey,sportKey]) => [leagueKey,await fetchLeagueAvailability(env,leagueKey,sportKey,completedAt)]
+  )));
+  try {
+    // One KV write per existing scheduled poll. Save before archival so D1's
+    // free-tier limit cannot prevent publication of a verified provider report.
+    await env.PRIZEPICKS_BOARD.put(liveAvailabilityKey(time),
+      JSON.stringify({observedAt:completedAt,reports}),{expirationTtl:3600});
+  } catch {
+    console.log("Live availability cache write failed; falling back to D1 when readable");
+  }
+  return reports;
+}
+
+async function latestLiveAvailability(env,leagueKey,now=Date.now()) {
+  try {
+    const snapshots = await Promise.all([0,1,2,3].map(offset =>
+      env.PRIZEPICKS_BOARD.get(liveAvailabilityKey(now-offset*liveAvailabilitySlotMs),"json")));
+    for (let i=0;i<snapshots.length;i++) {
+      const snapshot = snapshots[i];
+      const time = Date.parse(snapshot?.observedAt);
+      if (!Number.isFinite(time) || time>now || now-time>liveAvailabilityMaxAgeMs ||
+          liveAvailabilityKey(time)!==liveAvailabilityKey(now-i*liveAvailabilitySlotMs)) continue;
+      const report = snapshot.reports?.[leagueKey];
+      // A newer failed provider check supersedes any older successful report.
+      if (report?.status === "ok" && Array.isArray(report.records)) {
+        return {...report,observedAt:snapshot.observedAt};
+      }
+      return {status:"error",observedAt:snapshot.observedAt,records:[],sourceUrl:report?.sourceUrl};
+    }
+  } catch {
+    // D1 remains a fallback. The browser still requires a fresh successful run.
+  }
+  return null;
+}
+
 export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
   const db = env.AVAILABILITY_DB;
   if (!db) return {configured:false,sourceConfigured:Boolean(env.PROPLINE_API_KEY),reason:"missing_d1_binding",observedAt:hourSlot(Number(scheduledTime))};
@@ -271,6 +335,8 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
   const now = Number.isFinite(time) ? time : Date.now();
   const completedAt = new Date(now).toISOString();
   const snapshotHour = hourSlot(now);
+  const liveReports = env.PRIZEPICKS_BOARD
+    ? await pollLiveAvailability(env,now,completedAt) : null;
   const checks = await Promise.all(Object.entries(PROPLINE_SPORTS).map(async ([leagueKey,sportKey]) => {
     const league = AVAILABILITY_LEAGUES[leagueKey];
     const sourceUrl = "https://api.prop-line.com/v1/sports/" + sportKey + "/injuries";
@@ -284,20 +350,11 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
       // but writing every player row on every poll exceeds the free D1 daily row-write allowance.
       const snapshotAlreadySaved = lastRun?.status === "ok" && Number.isFinite(lastAt) &&
         hourSlot(lastAt) === snapshotHour;
-      const response = await fetch(sourceUrl, {
-        headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},
-        cache:"no-store",signal:AbortSignal.timeout(12000)
-      });
-      if (!response.ok) throw new Error("PropLine HTTP " + response.status);
-      const bytes = await response.arrayBuffer();
-      if (bytes.byteLength > 2*1024*1024) throw new Error("PropLine injury response exceeded 2 MB.");
-      const payload = JSON.parse(new TextDecoder().decode(bytes));
-      const records = normalizePropLineInjuries(payload,leagueKey,completedAt);
-      const rawCount = payload.count ?? payload.data?.count;
-      const reportCount = typeof rawCount === "string" && /^\d+$/.test(rawCount) ? Number(rawCount) : rawCount;
-      if (!Number.isSafeInteger(reportCount) || reportCount < 0 || records.length !== reportCount) {
-        throw new Error("PropLine injury rows did not match the reported record count.");
-      }
+      const report = liveReports
+        ? liveReports[leagueKey]
+        : await fetchLeagueAvailability(env,leagueKey,sportKey,completedAt);
+      if (report.status !== "ok") throw new Error(report.error);
+      const {records} = report;
       for (let start=0; start<records.length; start+=40) {
         const chunk = records.slice(start,start+40);
         const statements = [];
@@ -353,6 +410,24 @@ const availabilityRoutes = new Set(["/api/availability", "/api/availability/expo
 export async function handleAvailabilityRequest(request, env) {
   const url = new URL(request.url);
   if (!availabilityRoutes.has(url.pathname)) return jsonResponse({error:"Not found"},404);
+  const leagueKey = url.searchParams.get("league");
+  const status = url.searchParams.get("status");
+  if (url.pathname === "/api/availability" && (!status || status === "all") &&
+      env.PROPLINE_API_KEY && env.PRIZEPICKS_BOARD && Object.hasOwn(PROPLINE_SPORTS,leagueKey)) {
+    const live = await latestLiveAvailability(env,leagueKey);
+    if (live) {
+      const league = AVAILABILITY_LEAGUES[leagueKey];
+      const records = live.records;
+      return jsonResponse({
+        ...availabilityResponseMetadata(true),snapshotSource:"scheduled_provider",
+        records:records.slice(0,1000).map(attributeSource),truncated:records.length>1000,
+        syncRuns:[{leagueKey,league:league.league,label:league.label,sourceUrl:live.sourceUrl,
+          status:live.status,recordCount:records.length,observedAt:live.observedAt,
+          completedAt:live.observedAt,
+          ...(live.status === "error" ? {error:"The latest provider report could not be verified."} : {})}]
+      });
+    }
+  }
   const db = env.AVAILABILITY_DB;
   if (!db) return jsonResponse({ configured: false, reason: "missing_d1_binding" }, 503);
   try {
@@ -406,15 +481,21 @@ async function readAvailability(url, db, sourceConfigured) {
   ]);
   const records = current.results ?? [];
   return jsonResponse({
+    ...availabilityResponseMetadata(sourceConfigured),
+    records: records.slice(0,1000).map(attributeSource),
+    truncated: records.length > 1000,
+    syncRuns: runs.results ?? []
+  });
+}
+
+function availabilityResponseMetadata(sourceConfigured) {
+  return {
     configured: true,
     source: "PropLine API",
     sourceConfigured,
     configuredLeagues: sourceConfigured ? Object.keys(PROPLINE_SPORTS) : [],
     attribution: "Player availability reports supplied through PropLine API. Original data sources vary by league. Missing players are not confirmed active or healthy.",
     sourceUrl: "https://prop-line.com/docs",
-    supportedLeagues: Object.entries(AVAILABILITY_LEAGUES).map(([key,value]) => ({ key,label:value.label,configured:sourceConfigured && Object.hasOwn(PROPLINE_SPORTS,key) })),
-    records: records.slice(0,1000).map(attributeSource),
-    truncated: records.length > 1000,
-    syncRuns: runs.results ?? []
-  });
+    supportedLeagues: Object.entries(AVAILABILITY_LEAGUES).map(([key,value]) => ({ key,label:value.label,configured:sourceConfigured && Object.hasOwn(PROPLINE_SPORTS,key) }))
+  };
 }
