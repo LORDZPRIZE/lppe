@@ -119,8 +119,11 @@ async function reusableSportsbookLines(env,board) {
 }
 
 async function archiveBoardEvidence(env,board,scheduledAt) {
+  const nbaLines=board.lines.filter(row=>row.league==="NBA");
+  if (!nbaLines.length) return {...board,evidence:[]};
   try {
-    const rows=await captureOffers(env.PRIZEPICKS_BOARD,board,scheduledAt,()=>loadPropContext(env,board));
+    const nbaBoard={...board,lines:nbaLines};
+    const rows=await captureOffers(env.PRIZEPICKS_BOARD,nbaBoard,scheduledAt,()=>loadPropContext(env,nbaBoard));
     return {...board,evidence:rows.map(({id,line,observedAt,decisions})=>({id,line,observedAt,decisions}))};
   } catch {
     console.log("PrizePicks evidence archive unavailable");
@@ -166,7 +169,8 @@ function providerRetryAt(response,code,now) {
 }
 
 function normalizePrizePicksOffer(offer) {
-  if (!offer || offer.league !== "NBA" || offer.is_demo === true ||
+  const leagues = new Set(["NBA","NFL","NHL","WNBA","CFB","SOCCER","TENNIS","CS2","LOL"]);
+  if (!offer || !leagues.has(String(offer.league ?? "").toUpperCase()) || offer.is_demo === true ||
       typeof offer.id !== "string" || !offer.id.trim() || !Number.isFinite(offer.line)) return null;
   const compact = typeof offer.player === "string";
   if ((compact && offer.source && offer.source !== "prizepicks") ||
@@ -195,7 +199,7 @@ function normalizePrizePicksOffer(offer) {
   const team = compact ? offer.team : offer.player?.team;
   const opponent = compact ? offer.opponent : offer.event?.opponent;
   const openingLine = compact ? offer.opening_line : offer.line_context?.opening_line;
-  return {id:offer.id,player:player.trim(),market:market.trim(),period:period.trim(),line:offer.line,sides,
+  return {id:offer.id,league:String(offer.league).toUpperCase(),player:player.trim(),market:market.trim(),period:period.trim(),line:offer.line,sides,
     team:typeof team === "string" ? team : null,
     opponent:typeof opponent === "string" ? opponent : null,
     openingLine:Number.isFinite(openingLine) ? openingLine : null,
@@ -213,11 +217,11 @@ async function refreshPrizePicksBoard(env, saved) {
   try {
     const cooldown = await env.PRIZEPICKS_BOARD.get("cooldown", "json");
     if (cooldown && Date.parse(cooldown.retryAt) > Date.now()) return limited(cooldown,saved);
-    // The provider supports up to 1,000 compact rows per request. Keep one request per scheduled refresh
-    // while avoiding the incomplete 100-row board that can hide current props.
-    const url = "https://prizepicksapi.com/api/v1/projections?league=NBA&status=active&view=compact&limit=1000";
+    // Keep one request per scheduled refresh, including the supported leagues in the compact board.
+    const leagues = "NBA,NFL,NHL,WNBA,CFB,SOCCER,TENNIS,CS2,LOL";
+    const url = "https://prizepicksapi.com/api/v1/projections?league="+leagues+"&status=active&view=compact&limit=1000";
     const headers = {Authorization: `Bearer ${env.PRIZEPICKS_API_KEY}`, Accept:"application/json",
-      "X-User-Request":"Load NBA PrizePicks lines for LPPE"};
+      "X-User-Request":"Load supported PrizePicks league lines for LPPE"};
     if (saved?.etag) headers["If-None-Match"] = saved.etag;
     const response = await fetch(url,{headers,signal:AbortSignal.timeout(20000)});
     if (response.status === 304 && saved?.board) {
@@ -288,21 +292,22 @@ function pregameWindows(events,time,availableAt) {
   const starts = [...new Map(events.filter(event => event?.id && [2,3].includes(event.season?.type) &&
     !["STATUS_CANCELED","STATUS_POSTPONED"].includes(event.status?.type?.name))
     .map(event => [event.id,Date.parse(event.date)])).values()].filter(Number.isFinite);
-  const firstAvailableSlot = availableAt ? Math.ceil(availableAt/pregameInterval)*pregameInterval : 0;
+  const firstAvailableSlot = Math.max(Math.ceil(time/pregameInterval)*pregameInterval,
+    availableAt ? Math.ceil(availableAt/pregameInterval)*pregameInterval : 0);
   const windows = [...new Set(starts.map(start => {
-    const slot = Math.max(firstAvailableSlot,Math.floor((start-10*60000)/pregameInterval)*pregameInterval);
+    const slot = Math.max(firstAvailableSlot,Math.floor((start-60*60000)/pregameInterval)*pregameInterval);
     return slot < start ? slot : null;
   }))].filter(slot => slot !== null && slot >= dayStart && slot < dayStart+86400000);
   const remaining = [...starts];
   const selected = [];
   while (selected.length < pregameDailyLimit && windows.length) {
-    const coverage = slot => remaining.filter(start => start > slot && start-slot <= 30*60000).length;
+    const coverage = slot => remaining.filter(start => start > slot && start-slot <= 75*60000).length;
     windows.sort((a,b) => coverage(b)-coverage(a) || a-b);
     const slot = windows.shift();
     if (!coverage(slot)) break;
     selected.push(slot);
     for (let index = remaining.length-1; index >= 0; index--) {
-      if (remaining[index] > slot && remaining[index]-slot <= 30*60000) remaining.splice(index,1);
+      if (remaining[index] > slot && remaining[index]-slot <= 75*60000) remaining.splice(index,1);
     }
   }
   return selected;
