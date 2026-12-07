@@ -117,6 +117,12 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 .daily-picks details{margin-top:4px}
 .daily-picks summary{cursor:pointer;color:var(--blue)}
 .daily-picks button{margin:6px 6px 0 0}
+.pick-evidence{margin:10px 0;display:grid;gap:8px;min-width:0}
+.pick-evidence p{margin:0;overflow-wrap:anywhere}
+.pick-evidence .tablewrap{margin:0}
+.pick-evidence table{width:100%;min-width:0;font-variant-numeric:tabular-nums}
+.pick-evidence th,.pick-evidence td{padding:6px;font-size:12px;white-space:normal;overflow-wrap:anywhere}
+.pick-evidence time{color:var(--muted)}
 
 .app-nav{position:sticky;top:0;z-index:5;display:flex;justify-content:center;gap:8px;
  padding:4px 5%;background:#151323;border-bottom:1px solid var(--line)}
@@ -2656,6 +2662,112 @@ function rankedPassReasons(counts) {
  return Object.entries(counts ?? {}).sort(([left,a],[right,b])=>b-a || left.localeCompare(right));
 }
 
+// Display-only comparison from the already-loaded, single-provider odds cache.
+function pickCardQuoteEvidence(pick,board,quotes,now) {
+ const observed=Date.parse(pick.observedAt), tip=Date.parse(pick.eventStart);
+ const empty = note => ({pairs:[],note,expiresAt:Infinity});
+ if (!Number.isFinite(observed)) return empty("No timestamped PrizePicks offer for this research lead.");
+ if (!board || board.savedBoard || board.scheduled || board.connected===false)
+  return empty("No current PrizePicks board. This line is for research only.");
+ if (!(observed<=now && now-observed<maxQuoteAge && tip>now))
+  return empty("This PrizePicks offer is stale or the game has started.");
+ const clubs = values => Array.isArray(values) && values.length===2 && values.every(v=>typeof v==="string" && v.trim()) ?
+  values.map(v=>modelTeamKey(v.trim().toUpperCase())).sort() : [];
+ const teams=clubs([pick.team,pick.opponent]);
+ const market=supportedMarkets.get(pick.market?.trim().toLowerCase());
+ const player=typeof pick.player==="string" ? modelPlayerKey(pick.player) : "";
+ if (!player || !market || teams.length!==2 || teams[0]===teams[1] ||
+     pick.period?.trim().toLowerCase()!=="full game" || pick.league!=="NBA")
+  return empty("The exact NBA game or market could not be matched.");
+ const live = (board.lines ?? []).some(row=>row.id===pick.id && row.line===pick.line &&
+  row.eventStart===pick.eventStart && row.observedAt===pick.observedAt &&
+  row.league==="NBA" && typeof row.player==="string" && modelPlayerKey(row.player)===player &&
+  row.period?.trim().toLowerCase()==="full game" && supportedMarkets.get(row.market?.trim().toLowerCase())===market &&
+  JSON.stringify(clubs([row.team,row.opponent]))===JSON.stringify(teams) &&
+  row.sides?.some(side=>side.side?.toUpperCase()===pick.side &&
+   side.tier?.trim().toLowerCase()===pick.tier?.trim().toLowerCase()));
+ if (!live) return empty("This exact line and side are not on the current PrizePicks snapshot.");
+ if (!Array.isArray(quotes) || !quotes.length) return empty("No cached sportsbook quotes are available.");
+ const bookAliases = {thescorebet:"penn",scorebet:"penn",espnbet:"penn",barstool:"penn",fanduelus:"fanduel",draftkingsus:"draftkings"};
+ const bookKey = input => {
+  const k=typeof input==="string" ? input.toLowerCase().replace(/[^a-z0-9]/g,"").replace(/sportsbook$/,"") : "";
+  return Object.hasOwn(bookAliases,k) ? bookAliases[k] : k;
+ };
+ const matching = quotes.flatMap(q=>{
+  if (!q || q.source!=="sportsbook" || !["MORE","LESS"].includes(q.side) ||
+      (q.period!=null && (typeof q.period!=="string" || q.period.trim().toLowerCase()!=="full game")) ||
+      typeof q.player!=="string" || modelPlayerKey(q.player)!==player ||
+      typeof q.market!=="string" || supportedMarkets.get(q.market.trim().toLowerCase())!==market ||
+      q.line!==pick.line || typeof q.eventId!=="string" || !q.eventId.trim() ||
+      typeof q.bookmaker!=="string" || !q.bookmaker.trim() ||
+      !Number.isFinite(q.americanOdds) || Math.abs(q.americanOdds)<100 ||
+      JSON.stringify(clubs(q.teams))!==JSON.stringify(teams)) return [];
+  const time=Date.parse(q.updatedAt), start=Date.parse(q.eventStart);
+  if (!(time<=now && now-time<maxQuoteAge && start>now && Math.abs(start-tip)<=maxTipoffDifference)) return [];
+  const label=bookKey(q.bookmaker), key=bookKey(q.bookmakerKey);
+  const bookmakerKey=["fanduel","draftkings","penn"].includes(label) ? label : key || label;
+  return bookmakerKey ? [{...q,bookmakerKey}] : [];
+ });
+ if (!matching.length) return empty("No fresh cached prices match this exact game and line.");
+ const comparison=compareExactMarketQuotes(matching,tip);
+ if (!comparison.gameId) return empty("More than one sportsbook event matched; prices withheld.");
+ const pairs=comparison.estimates.sort((a,b)=>a.bookmaker.localeCompare(b.bookmaker));
+ const note=pairs.length>=2 ? "" : pairs.length===1 ?
+  "Only one book has both sides. Not enough for a sportsbook consensus." :
+  "No book has a clean pair of MORE and LESS prices for this line.";
+ return {pairs,note,expiresAt:pairs.length ? Math.min(comparison.expiresAt,observed+maxQuoteAge) : Infinity};
+}
+
+function renderPickCardEvidence(pick,decision,verifiedPick,quotes,board,now) {
+ const panel=document.createElement("section");
+ panel.className="pick-evidence";
+ panel.setAttribute("aria-label","Exact-line evidence");
+ const note = text => {
+  const p=document.createElement("p");
+  p.className="sub";
+  p.textContent=text;
+  panel.append(p);
+ };
+ const stamp = time => Number.isFinite(time) ? pacificCheckTime.format(time) : null;
+ const tip=stamp(Date.parse(pick.eventStart)), observed=stamp(Date.parse(pick.observedAt));
+ if (tip || observed) note([tip && "Tip "+tip,observed && "PrizePicks line observed "+observed].filter(Boolean).join(" · "));
+ if (verifiedPick) note("Passed LPPE’s checks at the recorded time. Recheck the exact line before using it.");
+ else note("Why it isn’t verified: "+(decision.status==="eligible" ?
+  "this card’s estimate is below the verified-pick threshold" :
+  passReasonLabel(decision.reason))+".");
+ const evidence=pickCardQuoteEvidence(pick,board,quotes,now);
+ note("Cached sportsbook prices are a separate comparison, not PrizePicks payouts.");
+ if (evidence.note) note(evidence.note);
+ if (evidence.pairs.length) {
+  const wrap=document.createElement("div");
+  wrap.className="tablewrap";
+  const table=document.createElement("table");
+  table.setAttribute("aria-label","Cached sportsbook prices at this exact line");
+  const headings=table.createTHead().insertRow();
+  for (const label of ["Book","MORE","LESS","Updated (Pacific)"]) {
+   const cell=document.createElement("th");
+   cell.scope="col";
+   cell.textContent=label;
+   headings.append(cell);
+  }
+  const body=table.createTBody();
+  const odds=value=>value>0 ? "+"+value : String(value);
+  for (const pair of evidence.pairs) {
+   const row=body.insertRow();
+   row.insertCell().textContent=pair.bookmaker;
+   row.insertCell().textContent=odds(pair.moreOdds);
+   row.insertCell().textContent=odds(pair.lessOdds);
+   const time=document.createElement("time");
+   time.dateTime=new Date(pair.updated).toISOString();
+   time.textContent=stamp(pair.updated);
+   row.insertCell().append(time);
+  }
+  wrap.append(table);
+  panel.append(wrap);
+ }
+ return {panel,expiresAt:evidence.expiresAt};
+}
+
 function dailySportsbookResearch(sportsbook,modelData,now,isUpcoming,slateDate = pacificDay.format(now)) {
  const schedule = modelData?.schedule ?? [];
  if (!schedule.length || !sportsbook?.length) return [];
@@ -2900,13 +3012,11 @@ function renderTodayPicks() {
 
   const details = document.createElement("details");
   const summary = document.createElement("summary");
-  summary.textContent = "Details";
-  details.append(summary);
-  if (!saved && !approved) {
-   const reason = document.createElement("p");
-   reason.textContent = passReasonLabel(offerEvidenceDecision(pick,board,now).reason);
-   details.append(reason);
-  }
+  summary.textContent = "Exact-line evidence";
+  const evidenceDecision=offerEvidenceDecision(pick,board,now);
+  const cardEvidence=renderPickCardEvidence(pick,evidenceDecision,verifiedPick,latestBoard?.researchQuotes,board,now);
+  details.append(summary,cardEvidence.panel);
+  expiries.push(cardEvidence.expiresAt);
   if (pick.reason || pick.probabilityBasis || Number.isFinite(pick.projection)) {
    const note = document.createElement("p");
    note.textContent = [pick.reason,report ? pick.probabilityBasis : null,
