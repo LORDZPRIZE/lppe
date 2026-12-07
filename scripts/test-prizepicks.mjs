@@ -735,3 +735,27 @@ test("cached sportsbook leads require two exact-line books and a matching upcomi
   assert.equal(build(quotes,{...model,schedule:[{start:eventStart,teams:["CHI","BOS"]}]},now,upcoming).length,0);
   assert.equal(build(quotes,model,now+30*60000,upcoming).length,0);
 });
+
+test("Picks shows a near-tip NBA game with missing coverage even when a later game has fresh lines",async ()=>{
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const rules=html.slice(html.indexOf("const supportedMarkets"),html.indexOf("function marketQuoteKey"));
+ const source=html.slice(html.indexOf("function todayGameCoverage"),html.indexOf("let dailyResearch"));
+ assert.doesNotMatch(source,/\b(fetch|XMLHttpRequest|WebSocket|setInterval)\s*\(/);
+ const coverage=vm.runInNewContext(rules+source+"\ntodayGameCoverage",{modelTeamKey:code=>code});
+ const slate=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles",dateStyle:"short"}).format(now);
+ const early={start:new Date(now+10*60000).toISOString(),teams:["ATL","CHI"]};
+ const late={start:eventStart,teams:["BOS","NYK"]};
+ const games=[early,late,{...late,teams:[...late.teams].reverse()}];
+ const line={league:"NBA",team:"BOS",opponent:"NYK",eventStart,period:"Full game",market:"Points",observedAt};
+ const board={lines:[line,{...line,league:"NFL",team:"ATL",opponent:"CHI",eventStart:early.start},
+  {...line,team:"ATL",opponent:"BOS",eventStart:early.start}]};
+ const current=coverage(games,board,now,slate);
+ assert.equal(current.games.length,2);
+ assert.equal(current.games[0].offers,0);
+ assert.equal(current.games[1].freshOffers,1);
+ assert.equal(current.expiresAt,Date.parse(early.start));
+ assert.equal(coverage(games,{...board,savedBoard:true},now,slate).games[1].freshOffers,0);
+ assert.equal(coverage(games,board,now+30*60000,slate).games[0].freshOffers,0);
+ assert.equal(coverage(games,{lines:[{...line,period:"First half"}]},now,slate).games[1].freshOffers,0);
+ assert.equal(coverage([],board,now,slate).games.length,0);
+});
