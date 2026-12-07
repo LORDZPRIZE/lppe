@@ -149,7 +149,7 @@ function normalizeNBAAvailability(data) {
 async function pregameStarters(request) {
   const now=Date.now();
   const day=nbaDate(now);
-  return cachedNBA(request,"starters-v1/"+day,300,async () => {
+  return cachedNBA(request,"starters-v2/"+day,300,async () => {
     const board=await getJson(espnNBA+"/scoreboard?dates="+day);
     const games=(board.events||[]).filter(game => game.status?.type?.state==="pre" &&
       Date.parse(game.date)>now && Date.parse(game.date)-now<=3*3600000);
@@ -160,7 +160,7 @@ async function pregameStarters(request) {
       for (const group of summary.boxscore?.players || []) {
         const names=new Set((group.statistics||[]).flatMap(block=>(block.athletes||[])
           .filter(row=>row.starter===true && row.athlete?.displayName).map(row=>row.athlete.displayName)));
-        if (names.size===5 && group.team?.abbreviation) teams.push({team:group.team.abbreviation,start:game.date,starters:[...names]});
+        if (names.size===5 && group.team?.abbreviation) teams.push({team:group.team.abbreviation,start:game.date,checkedAt:new Date(now).toISOString(),starters:[...names]});
       }
     }));
     return {teams};
