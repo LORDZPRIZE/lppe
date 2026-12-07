@@ -2631,7 +2631,7 @@ function passReasonLabel(code) {
   stale_or_started:"Offer is stale or the game has started",
   ambiguous_matchup:"Matchup could not be verified",
   ambiguous_player:"Player could not be matched uniquely",
-  availability_unverified:"Current availability report is unavailable",
+  availability_unverified:"Player availability is not confirmed for this game",
   availability_hold:"Player is flagged on the availability report",
   insufficient_games:"Too few recent games to estimate this line",
   role_uncertain:"Recent role or playing time is uncertain",
@@ -2880,19 +2880,21 @@ function renderTodayPicks() {
   if (Number.isFinite(coverage.expiresAt)) todayPicksExpiry = setTimeout(renderTodayPicks,coverage.expiresAt-now+1);
   return;
  }
- const live = rows.filter(row=>!row.saved).length;
- status.textContent = live===rows.length ? rows.length+" picks from the current PrizePicks board." :
-  live ? live+" current-board picks and "+(rows.length-live)+" saved research leads." :
-   (board?.lines?.some(prop=>!board.savedBoard && !comparisonIssue(prop,now,slateDate))
-    ? "Showing "+rows.length+" research leads. Confirm the exact lines in PrizePicks."
-    : "No fresh PrizePicks lines. Showing "+rows.length+" research leads. Confirm the exact lines in PrizePicks.");
+ const verified = rows.filter(({pick,saved})=>!saved && automaticEvidence(pick,board,now) &&
+  pick.chance>=.6 && !Number.isInteger(pick.line)).length;
+ const research = rows.length-verified;
+ status.textContent = verified ? verified+" verified "+(verified===1 ? "pick" : "picks")+
+  (research ? " and "+research+" research leads." : " from the current board.") :
+  "No verified picks. Showing "+research+" research leads. Confirm the exact lines in PrizePicks.";
  const expiries = [coverage.expiresAt];
  for (const {pick,source,saved,report} of rows) {
   const item = document.createElement("li");
   const name = document.createElement("strong");
   const label = document.createElement("small");
   name.textContent = pick.player+" · "+pick.side+" "+pick.line+" "+pick.market;
-  label.textContent = source+(pick.tier ? " · "+pick.tier : "")+(pick.chance===null ? "" :
+  const approved = !saved && automaticEvidence(pick,board,now);
+  const verifiedPick = approved && pick.chance>=.6 && !Number.isInteger(pick.line);
+  label.textContent = (verifiedPick ? "Verified · " : "Research only · ")+source+(pick.tier ? " · "+pick.tier : "")+(pick.chance===null ? "" :
    " · "+formatPickEstimate(pick.chance)+" estimated"+(Number.isInteger(pick.line) ? " if no tie" : ""));
   item.append(name,label);
 
@@ -2900,6 +2902,11 @@ function renderTodayPicks() {
   const summary = document.createElement("summary");
   summary.textContent = "Details";
   details.append(summary);
+  if (!saved && !approved) {
+   const reason = document.createElement("p");
+   reason.textContent = passReasonLabel(offerEvidenceDecision(pick,board,now).reason);
+   details.append(reason);
+  }
   if (pick.reason || pick.probabilityBasis || Number.isFinite(pick.projection)) {
    const note = document.createElement("p");
    note.textContent = [pick.reason,report ? pick.probabilityBasis : null,
@@ -2926,8 +2933,7 @@ function renderTodayPicks() {
     if (!watchlistWarning) watch.textContent = "Watching";
    });
    details.append(watch);
-   const approved = automaticEvidence(pick,board,now);
-   if (approved && pick.chance>=.6 && !Number.isInteger(pick.line)) {
+   if (verifiedPick) {
     details.append(dailyBuilderButton(pick,source));
     expiries.push(approved.expiresAt);
    }
