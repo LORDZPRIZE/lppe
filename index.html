@@ -3512,6 +3512,17 @@ render();
 document.getElementById("nbaResultsMarket").addEventListener("change",() => renderResultsLedger(readResultsLedger()));
 renderResultsLedger(readResultsLedger());
 renderWatchlist();
+function propHoldoutCohortText(cohort,formatter) {
+ const dates = "UTC week of "+(cohort.start?.slice(0,10) ?? "unknown");
+ const sample = cohort.games+" games / "+cohort.samples+" sides";
+ if (!cohort.samples || !cohort.brier) return dates+" · "+sample;
+ const score = model=>Number.isFinite(cohort.brier[model]) ? cohort.brier[model].toFixed(3) : "—";
+ const pct = value=>Number.isFinite(value) ? formatter.format(value) : "—";
+ return dates+" · "+sample+" ("+cohort.eligible+" eligible, "+cohort.passed+" passed)"+
+  " · Brier market "+score("market")+", stats "+score("stats")+", role "+score("role")+
+  " · Role forecast "+pct(cohort.meanForecast?.role)+" vs. "+pct(cohort.observedHitRate)+" observed";
+}
+
 const autoPropScorecard = document.getElementById("autoPropScorecard");
 autoPropScorecard.addEventListener("toggle",async () => {
  if (!autoPropScorecard.open) return;
@@ -3545,13 +3556,19 @@ autoPropScorecard.addEventListener("toggle",async () => {
   reviewRows.replaceChildren();
   const holdouts=data.holdout?.groups ?? [];
   reviewStatus.textContent=holdouts.length ?
-   "Role-adjusted model vs. the current stats model and sportsbook prices on two completed weekly cohorts." :
+   "Same settled, pregame sides in two completed weeks. Lower Brier score is better; games are equally weighted. Forecast vs. observed is a calibration check, not payout or ROI." :
    "Waiting for settled, matched offers in a completed weekly cohort.";
   const names={collecting:"Collecting evidence",keep_baseline:"Keep current model",ready_for_review:"Ready for review"};
   for (const lane of holdouts) {
    const item=document.createElement("li");
-   item.textContent=lane.sport+" · "+lane.market+" · "+lane.side+" · "+names[lane.status]+". "+
-    lane.cohorts.map(cohort=>cohort.games+" games / "+cohort.samples+" sides").join(" and ")+".";
+   item.textContent=lane.sport+" · "+lane.market+" · "+lane.side+" · "+names[lane.status];
+   const weeks=document.createElement("ul");
+   for (const cohort of lane.cohorts) {
+    const week=document.createElement("li");
+    week.textContent=propHoldoutCohortText(cohort,formatter);
+    weeks.append(week);
+   }
+   item.append(weeks);
    reviewRows.append(item);
   }
   for (const row of data.groups) {
