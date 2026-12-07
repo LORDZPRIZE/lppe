@@ -144,6 +144,41 @@ test("scheduled sync reads PropLine injury feeds for all supported leagues and s
   assert.ok(batches.flat().every(statement=>statement.sql.includes("json_each(?)")));
 });
 
+test("same-hour availability refreshes avoid rewriting unchanged D1 rows", async context => {
+  const batches = [], updates = [], runs = [];
+  const priorRun = {status:"ok",completedAt:"2026-12-06T12:00:15.000Z"};
+  const db = {
+    prepare(sql) {
+      return { bind(...values) { return { sql,values,
+        async first() { return priorRun; },
+        async run() {
+          if (sql.startsWith("INSERT INTO availability_sync_runs")) runs.push({sql,values});
+          if (sql.startsWith("UPDATE player_availability_current")) updates.push({sql,values});
+          return {success:true};
+        }
+      }; } };
+    },
+    async batch(statements) { batches.push(statements); return []; }
+  };
+  const previousFetch = globalThis.fetch;
+  context.after(() => { globalThis.fetch = previousFetch; });
+  globalThis.fetch = async () => new Response(JSON.stringify({count:1,players:[{
+    player_name:"Jordan Example",player_id:"id-1",team_abbr:"KC",status:"Out",status_code:"out"
+  }]}),{status:200});
+
+  const result = await syncPlayerAvailability(
+    {AVAILABILITY_DB:db,PROPLINE_API_KEY:"test-secret"},
+    Date.parse("2026-12-06T12:15:00Z")
+  );
+
+  assert.equal(result.status,"ok");
+  assert.equal(batches.length,8);
+  assert.ok(batches.flat().every(statement=>!statement.sql.includes("INSERT INTO player_availability_snapshots")));
+  assert.ok(batches.flat().every(statement=>statement.sql.includes("player_availability_current.status<>excluded.status")));
+  assert.equal(updates.length,0);
+  assert.equal(runs.length,8);
+});
+
 test("availability API orders retries by completion time rather than source snapshot time", async () => {
   const queries = [];
   const db = {
