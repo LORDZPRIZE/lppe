@@ -1,4 +1,4 @@
-import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries,readFanDuelExportHistory,saveFanDuelExport} from "./fanduel-entry-export.js";
+import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries,readFanDuelExportHistory,saveFanDuelExport,matchFanDuelExportReview} from "./fanduel-entry-export.js";
 import {initializeContestResultsHistory} from "./fanduel-results-history.js";
 import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-cfb-snapshot.js";
 import {makeNflSnapshot,saveNflSnapshot,readStoredNflSnapshots} from "./fanduel-nfl-snapshot.js";
@@ -1715,6 +1715,34 @@ byId("fdContestReview").addEventListener("submit",async event => {
         " entries in the top 20. Best score: "+result.best.toFixed(2)+"."+
         (result.cutoff===null ? "" : " Points short: "+Math.max(0,result.cutoff-result.best).toFixed(2)+"."));
     } else if (username) output.append(" No entries matched "+username+".");
+    // Automatically bring in this browser's exact exports without touching files or FanDuel.
+    try {
+      const savedExports=readFanDuelExportHistory(localStorage);
+      const audit=matchFanDuelExportReview(savedExports,file.name,rows);
+      if (audit) {
+        const details=document.createElement("details"), label=document.createElement("summary");
+        label.textContent="Saved export match: "+audit.matched+" of "+audit.compared+" entries";
+        const context=document.createElement("p");
+        context.textContent=audit.changed+" different rosters · "+audit.unknown+" unavailable or ambiguous rosters · "+
+          audit.ambiguousProjection+" matching rosters with more than one projection version. Matches compare player IDs, not slot positions.";
+        const list=document.createElement("ul");
+        for (const entry of audit.entries) {
+          const item=document.createElement("li");
+          const label=entry.status==="matched_players" ? "Same players" :
+            entry.status==="different_players" ? "Different players" : "Could not match";
+          item.textContent="Entry "+entry.entryId+" · "+label+
+            (entry.multipleProjectionVersions ? " · Projection version ambiguous" :
+            entry.projectedPoints===null ? "" : " · Saved projection "+entry.projectedPoints.toFixed(2));
+          list.append(item);
+        }
+        details.append(label,context,list);
+        output.append(details);
+      } else if (savedExports.length) {
+        output.append(" No saved LPPE export matched this file’s slate and contest. Use the original FanDuel filename.");
+      }
+    } catch {
+      output.append(" This browser’s saved exports could not be read.");
+    }
     // Historical audit only: never feed realized results into pre-lock projections.
     const field=rows.filter(row=>row.entryid);
     const handle=username.toLowerCase();
