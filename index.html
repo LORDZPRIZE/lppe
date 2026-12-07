@@ -265,8 +265,13 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 </div>
 <div data-view="nbaPropRankings" hidden>
  <section class="section" id="nbaPropRankings">
-  <h2>Today’s NBA Prop Rankings</h2>
-  <p class="sub">Compares matching PrizePicks lines with prices from at least two sportsbooks. The market estimate is the median of the matched sportsbooks’ probabilities after removing their margins. PrizePicks payouts are evaluated separately.</p>
+ <h2>PrizePicks Prop Board</h2>
+  <p class="sub">Shows fresh PrizePicks offers across supported leagues. NBA lines can be compared with matching sportsbook prices; other leagues are listed with estimates unavailable until their sport-specific models pass validation.</p>
+  <label class="board-search">League <select id="liveBoardLeague">
+   <option value="all">All supported leagues</option><option value="NBA">NBA</option><option value="NFL">NFL</option>
+   <option value="NHL">NHL</option><option value="WNBA">WNBA</option><option value="CFB">College football</option>
+   <option value="SOCCER">Soccer</option><option value="TENNIS">Tennis</option><option value="CS2">CS2</option><option value="LOL">League of Legends</option>
+  </select></label>
   <label class="board-search">Player <input id="liveBoardPlayer" type="search" placeholder="Search player"></label>
   <details class="disclosure">
    <summary>Filters and estimate settings</summary>
@@ -276,7 +281,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <label>Side <select id="rankSide"><option value="all">MORE and LESS</option><option value="more">MORE only</option><option value="less">LESS only</option></select></label>
   <label>Books required for entry suggestions <select id="minBooks"><option value="2">2 or more</option><option value="3">3 or more</option><option value="4">4 or more</option></select></label>
    </div>
-  <p class="sub">LPPE scans on opening and every five minutes while this tab is visible. PrizePicks uses up to 100 offers per scheduled snapshot. If a snapshot is missing or stale, the dashboard can request a recovery refresh before tipoff.</p>
+  <p class="sub">LPPE imports the supported PrizePicks leagues in one scheduled snapshot. NBA comparisons and automatic checks are active; other leagues are visible for review while sport-specific models are validated.</p>
   <p class="sub">Market estimate colors: Green 60% and above, Yellow 55% to under 60%, Red below 55%, Gray when a market estimate is unavailable.</p>
   </details>
   <p id="todayPropsStatus" class="sub" role="status"></p>
@@ -305,7 +310,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   </details>
   <p id="prizePicksFreshness" class="sub" hidden></p>
   <div class="tablewrap" id="todayPropsTable" hidden>
-   <table role="table"><thead><tr><th>PLAYER</th><th>MARKET</th><th>LINE</th><th>SIDE</th><th>TIER</th><th>MARKET ESTIMATE</th><th>BOOKS</th><th>BOOK ESTIMATE RANGE</th><th>DETAILS</th></tr></thead>
+   <table role="table"><thead><tr><th>LEAGUE</th><th>PLAYER</th><th>MARKET</th><th>LINE</th><th>SIDE</th><th>TIER</th><th>MARKET ESTIMATE</th><th>BOOKS</th><th>BOOK ESTIMATE RANGE</th><th>DETAILS</th></tr></thead>
     <tbody id="todayPropsRows" role="rowgroup"></tbody>
    </table>
   </div>
@@ -966,7 +971,8 @@ const maxTipoffDifference = 15 * 60 * 1000;
 function comparisonIssue(prop,now,today,{allowStale = false} = {}) {
  const starts = Date.parse(prop.eventStart);
  if (!Number.isFinite(starts)) return "Game time is unavailable.";
- if (starts <= now || pacificDay.format(starts) !== today) return "Game is outside today’s upcoming slate.";
+ if (prop.league && prop.league !== "NBA") return "Sport-specific forecasts and sportsbook comparisons are not validated for this league yet.";
+ if (starts <= now || pacificDay.format(starts) !== today) return "Game is outside the selected upcoming slate.";
  const age = now - Date.parse(prop.observedAt);
  if (!(age >= 0 && (allowStale || age < maxQuoteAge))) return "The PrizePicks line is outside the freshness window.";
  if (prop.period.trim().toLowerCase() !== "full game" || !supportedMarkets.has(prop.market.trim().toLowerCase())) {
@@ -979,13 +985,12 @@ function marketQuoteKey(line) {
  return JSON.stringify([modelPlayerKey(line.player),supportedMarkets.get(line.market.trim().toLowerCase()),line.line]);
 }
 
-function indexMarketQuotes(sportsbook,now) {
+function indexMarketQuotes(sportsbook,now,slateDate = pacificDay.format(now)) {
  const indexed = new Map();
- const today = pacificDay.format(now);
  for (const quote of sportsbook) {
   const age = now-Date.parse(quote.updatedAt);
   const start = Date.parse(quote.eventStart);
-  if (!(age >= 0 && age < maxQuoteAge) || !(start > now) || pacificDay.format(start) !== today ||
+  if (!(age >= 0 && age < maxQuoteAge) || !(start > now) || pacificDay.format(start) !== slateDate ||
       !quote.eventId || !quote.bookmaker.trim() || Math.abs(quote.americanOdds) < 100 ||
       !supportedMarkets.has(quote.market.trim().toLowerCase())) continue;
   const key = marketQuoteKey(quote);
@@ -1029,12 +1034,11 @@ function compareExactMarketQuotes(quotes,eventStart) {
  return {more,unavailable,estimates,gameId,expiresAt};
 }
 
-function rankMarketProps(prizePicks,sportsbook,now = Date.now(),{tier = "all",side = "all"} = {}) {
- const today = pacificDay.format(now);
- const indexed = indexMarketQuotes(sportsbook,now);
+function rankMarketProps(prizePicks,sportsbook,now = Date.now(),{tier = "all",side = "all",slateDate = pacificDay.format(now)} = {}) {
+ const indexed = indexMarketQuotes(sportsbook,now,slateDate);
  const ranked = [];
  for (const prop of prizePicks) {
-  const propIssue = comparisonIssue(prop,now,today);
+  const propIssue = comparisonIssue(prop,now,slateDate);
   const quotes = propIssue ? [] : indexed.get(marketQuoteKey(prop)) || [];
   const estimate = compareExactMarketQuotes(quotes,Date.parse(prop.eventStart));
   const {estimates,gameId} = estimate;
@@ -2648,11 +2652,11 @@ function rankedPassReasons(counts) {
  return Object.entries(counts ?? {}).sort(([left,a],[right,b])=>b-a || left.localeCompare(right));
 }
 
-function dailySportsbookResearch(sportsbook,modelData,now,isUpcoming) {
+function dailySportsbookResearch(sportsbook,modelData,now,isUpcoming,slateDate = pacificDay.format(now)) {
  const schedule = modelData?.schedule ?? [];
  if (!schedule.length || !sportsbook?.length) return [];
  const picks = [];
- for (const quotes of indexMarketQuotes(sportsbook,now).values()) {
+ for (const quotes of indexMarketQuotes(sportsbook,now,slateDate).values()) {
   const [{player,market,line,eventStart,teams}] = quotes;
   const start = Date.parse(eventStart);
   if (!isUpcoming(eventStart) || line%1!==.5 || teams?.length!==2 || teams[0]===teams[1]) continue;
@@ -2676,15 +2680,18 @@ function dailySportsbookResearch(sportsbook,modelData,now,isUpcoming) {
 
 function dailyPropCandidates(board,sportsbook,modelData,report,now,researchQuotes = []) {
  const today = pacificDay.format(now);
+ const nextGame = (modelData?.schedule || []).filter(game=>Date.parse(game.start)>now)
+  .sort((a,b)=>Date.parse(a.start)-Date.parse(b.start))[0];
+ const slateDate = nextGame ? pacificDay.format(Date.parse(nextGame.start)) : today;
  const isUpcoming = date => {
   const time = Date.parse(date);
-  return time > now && pacificDay.format(time) === today;
+  return time > now && pacificDay.format(time) === slateDate;
  };
- const upcoming = (board?.lines || []).filter(prop=>isUpcoming(prop.eventStart) &&
+ const upcoming = (board?.lines || []).filter(prop=>(!prop.league || prop.league==="NBA") && isUpcoming(prop.eventStart) &&
   prop.period.trim().toLowerCase()==="full game" && supportedMarkets.has(prop.market.trim().toLowerCase()));
- const fresh = board?.savedBoard || board?.scheduled ? [] : upcoming.filter(prop=>!comparisonIssue(prop,now,today));
+ const fresh = board?.savedBoard || board?.scheduled ? [] : upcoming.filter(prop=>!comparisonIssue(prop,now,slateDate));
  const freshSet = new Set(fresh);
- const market = rankMarketProps(fresh,sportsbook || [],now).flatMap(prop=>{
+ const market = rankMarketProps(fresh,sportsbook || [],now,{slateDate}).flatMap(prop=>{
   if (prop.chance !== null) return [prop];
   if (prop.books !== 1) return [];
   const {more} = prop.estimates[0];
@@ -2701,7 +2708,7 @@ function dailyPropCandidates(board,sportsbook,modelData,report,now,researchQuote
   pick,source:"Saved PrizePicks line · stats model",saved:true
  }));
  const checked = Date.parse(report?.researchedAt);
- const reported = checked <= now && pacificDay.format(checked)===today ? report.props.flatMap(prop=>{
+ const reported = Number.isFinite(checked) && checked <= now && pacificDay.format(checked)===today ? report.props.flatMap(prop=>{
   if (!prop || !isUpcoming(prop.startAt) || typeof prop.player!=="string" || typeof prop.market!=="string" ||
       !supportedMarkets.has(prop.market.trim().toLowerCase()) ||
       !Number.isFinite(prop.line) || prop.line<0 || !["MORE","LESS"].includes(prop.side) ||
@@ -2716,7 +2723,7 @@ function dailyPropCandidates(board,sportsbook,modelData,report,now,researchQuote
  const seen = new Set();
  const picks = [];
  for (const row of [...sorted(ranked),...sorted(saved),
-   ...dailySportsbookResearch(researchQuotes,modelData,now,isUpcoming),...reported]) {
+   ...dailySportsbookResearch(researchQuotes,modelData,now,isUpcoming,slateDate),...reported]) {
   const {pick} = row;
   const player = modelPlayerKey(pick.player);
   const market = supportedMarkets.get(pick.market.trim().toLowerCase()) || pick.market.trim().toLowerCase();
@@ -2777,8 +2784,8 @@ function todayPropsEmptyMessage({modelState,scheduleKnown,hasUpcoming}) {
   return "NBA schedule data is unavailable. No picks are shown; check again to retry.";
  }
  return hasUpcoming
-  ? "NBA games are scheduled today. Waiting for fresh PrizePicks lines or usable sportsbook research."
-  : "No NBA games are scheduled today, so there are no props to list.";
+  ? "NBA games are coming up. Waiting for fresh PrizePicks lines or usable sportsbook research."
+  : "No NBA games are scheduled in the next 36 hours, so there are no props to list yet.";
 }
 
 let dailyResearch = null;
@@ -2789,12 +2796,26 @@ function renderTodayPicks() {
  const list = document.getElementById("todayPicksCards");
  const board = latestBoard?.prizePicks;
  const now = Date.now();
+ const nextGame = (latestModel?.schedule || []).filter(game=>Date.parse(game.start)>now)
+  .sort((a,b)=>Date.parse(a.start)-Date.parse(b.start))[0];
+ const today = pacificDay.format(now);
+ const slateDate = nextGame ? pacificDay.format(Date.parse(nextGame.start)) : today;
+ const heading = document.getElementById("todayPicksHeading");
+ heading.textContent = slateDate===today ? "Today’s Top 10 NBA Props" :
+  "Next NBA Slate · "+new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",weekday:"short",month:"short",day:"numeric"}).format(Date.parse(nextGame.start));
  const rows = dailyPropCandidates(board,latestBoard?.sportsbook,latestModel,dailyResearch,now,latestBoard?.researchQuotes);
  list.replaceChildren();
  timing.hidden = true;
+ const health = document.getElementById("todayFeedHealth");
+ const observed = Date.parse(board?.observedAt);
+ const parts = [];
+ if (board?.partial) parts.push("PrizePicks feed is partial; some offers may be missing.");
+ if (board?.savedBoard) parts.push("Showing a saved feed snapshot.");
+ if (Number.isFinite(observed)) parts.push("Feed observed "+new Date(observed).toLocaleString()+".");
+ health.textContent = parts.join(" ");
+ health.hidden = !parts.length;
  if (!rows.length) {
-  const hasUpcoming = latestModel?.schedule?.some(game=>Date.parse(game.start)>now &&
-   pacificDay.format(Date.parse(game.start))===pacificDay.format(now)) || false;
+  const hasUpcoming = Boolean(nextGame);
   status.textContent = todayPropsEmptyMessage({
    modelState:nbaModelState,scheduleKnown:Array.isArray(latestModel?.schedule),hasUpcoming
   });
@@ -2804,7 +2825,7 @@ function renderTodayPicks() {
  const live = rows.filter(row=>!row.saved).length;
  status.textContent = live===rows.length ? rows.length+" picks from the current PrizePicks board." :
   live ? live+" current-board picks and "+(rows.length-live)+" saved research leads." :
-   (board?.lines?.some(prop=>!board.savedBoard && !comparisonIssue(prop,now,pacificDay.format(now)))
+   (board?.lines?.some(prop=>!board.savedBoard && !comparisonIssue(prop,now,slateDate))
     ? "Showing "+rows.length+" research leads. Confirm the exact lines in PrizePicks."
     : "No fresh PrizePicks lines. Showing "+rows.length+" research leads. Confirm the exact lines in PrizePicks.");
  const expiries = [];
@@ -3224,7 +3245,7 @@ function useLatestBoard() {
   tier:document.getElementById("rankTier").value,side:document.getElementById("rankSide").value
  });
 }
-for (const id of ["rankTier","rankSide","minBooks"]) {
+for (const id of ["rankTier","rankSide","minBooks","liveBoardLeague"]) {
  document.getElementById(id).addEventListener("change",useLatestBoard);
 }
 document.getElementById("liveBoardPlayer").addEventListener("input",() => {
@@ -3329,12 +3350,14 @@ function renderMarketBoard(prizePicks,sportsbook,needsOdds,{searchOnly = false} 
    renderSuggestions();
   }
   const player = modelPlayerKey(document.getElementById("liveBoardPlayer").value);
-  const visible = ranked.filter(prop => modelPlayerKey(prop.player).includes(player));
+  const league = document.getElementById("liveBoardLeague").value;
+  const visible = ranked.filter(prop => modelPlayerKey(prop.player).includes(player) &&
+   (league==="all" || (prop.league || "NBA")===league));
   body.replaceChildren();
   for (const prop of visible) {
    const row = body.insertRow();
    const estimate = prop.chance === null ? "N/A" : (prop.chance*100).toFixed(1) + "%" + (Number.isInteger(prop.line) ? " if no tie" : "");
-   for (const value of [prop.player,prop.market,prop.line,prop.side,prop.tier]) {
+   for (const value of [prop.league || "NBA",prop.player,prop.market,prop.line,prop.side,prop.tier]) {
     row.insertCell().textContent = value;
    }
    const marketGrade = grade(prop.chance);
@@ -3387,7 +3410,7 @@ function renderMarketBoard(prizePicks,sportsbook,needsOdds,{searchOnly = false} 
    }
    row.insertCell().append(details);
    row.setAttribute("role","row");
-   const labels = ["","Market","Line","Side","Tier","Market estimate","Books","Book estimate range",""];
+   const labels = ["League","","Market","Line","Side","Tier","Market estimate","Books","Book estimate range",""];
    for (const [index,cell] of Array.from(row.cells).entries()) {
     cell.setAttribute("role","cell");
     if (labels[index]) cell.dataset.label = labels[index];
