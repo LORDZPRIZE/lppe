@@ -53,10 +53,11 @@ function playerBoxScores(summary) {
   return results;
 }
 
-function slateGames(events,today,part) {
+function slateGames(events,today,through,part) {
   const games = [...new Map(events.filter(game =>
     [2,3].includes(game.season?.type) && Number.isFinite(Date.parse(game.date)) &&
-    pacificSlate.format(Date.parse(game.date)) === today).map(game => [game.id,game])).values()];
+    pacificSlate.format(Date.parse(game.date)) >= today &&
+    pacificSlate.format(Date.parse(game.date)) <= through).map(game => [game.id,game])).values()];
   games.sort((a,b) => Date.parse(a.date)-Date.parse(b.date) || a.id.localeCompare(b.id));
   return part === null ? games : games.filter((_,index) => index % 2 === part);
 }
@@ -64,7 +65,8 @@ function slateGames(events,today,part) {
 async function recentNBA(request, now, part) {
   const dates = [...new Set(Array.from({length:12},(_,day) => nbaDate(now + (1-day) * 86400000)))];
   const today = pacificSlate.format(now);
-  const cachePath = "model-v9/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + (part ?? "all");
+  const through = pacificSlate.format(now + 36*3600000);
+  const cachePath = "model-v10/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + (part ?? "all");
   return cachedNBA(request,cachePath,900,async () => {
     const boards = await Promise.allSettled(dates.map(date => getJson(espnNBA + "/scoreboard?dates=" + date)));
     if (boards[1].status !== "fulfilled" || !Array.isArray(boards[1].value.events)) {
@@ -72,7 +74,7 @@ async function recentNBA(request, now, part) {
     }
     const days = boards.filter(board => board.status === "fulfilled" && Array.isArray(board.value.events));
     const regular = game => [2,3].includes(game.season?.type);
-    const schedule = slateGames(days.flatMap(board => board.value.events),today,part)
+    const schedule = slateGames(days.flatMap(board => board.value.events),today,through,part)
       .filter(game => Date.parse(game.date) > now && game.status?.type?.state === "pre")
       .map(game => ({
         id:game.id,start:game.date,
