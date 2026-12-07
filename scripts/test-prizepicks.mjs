@@ -3,7 +3,7 @@ import {readFile} from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 
-import worker, {PrizePicksRefresh,nbaOddsPlan} from "../worker/lppe-api.js";
+import worker, {PrizePicksRefresh,nbaOddsPlan,pregameWindows} from "../worker/lppe-api.js";
 
 const now = Date.parse("2026-11-22T20:20:00Z");
 const observedAt = new Date(now-60000).toISOString();
@@ -185,7 +185,7 @@ test("an empty board recovers before tipoff while concurrent scans and cron shar
   await worker.fetch(scanRequest,env,ctx);
   assert.equal(recovery.length,10);
 
-  for (const slot of ["21:30","22:30"]) {
+  for (const slot of ["21:15","22:15"]) {
     time = Date.parse("2026-12-01T"+slot+":00Z");
     await worker.scheduled({scheduledTime:time},env);
   }
@@ -402,7 +402,7 @@ test("half-point estimates react to the spread and sum to one across sides", asy
   assert.equal(push.chance,0.625);
 });
 
-test("pregame scheduling checks about an hour before tipoff and limits provider reads", async t => {
+test("pregame scheduling checks closer to tip and retains the daily limit", async t => {
   const env = {PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV(),PRIZEPICKS_PREGAME_REFRESH:"1"};
   const day = "2026-11-22";
   const game = hour => ({id:String(hour),date:day+"T"+hour+":30:00Z",season:{type:2}});
@@ -418,14 +418,16 @@ test("pregame scheduling checks about an hour before tipoff and limits provider 
   }
   await tick("17:15");
   assert.equal(requests,0);
-  await tick("17:30");
-  await tick("17:30");
+  await tick("18:00");
+  assert.equal(requests,0);
+  await tick("18:15");
+  await tick("18:15");
   assert.equal(requests,1);
-  await tick("19:30");
-  await tick("21:30");
+  await tick("20:15");
+  await tick("22:15");
   assert.equal(requests,3);
   upcoming = [game(23)];
-  await tick("22:30");
+  await tick("23:15");
   assert.equal(requests,3);
   const request = new Request("https://worker.example/api/prizepicks");
   const board = await (await worker.fetch(request,env)).json();
@@ -758,4 +760,21 @@ test("Picks shows a near-tip NBA game with missing coverage even when a later ga
  assert.equal(coverage(games,board,now+30*60000,slate).games[0].freshOffers,0);
  assert.equal(coverage(games,{lines:[{...line,period:"First half"}]},now,slate).games[1].freshOffers,0);
  assert.equal(coverage([],board,now,slate).games.length,0);
+});
+
+test("pregame clusters share a fresh window and are not repeated across UTC midnight",()=>{
+ const before = Date.parse("2026-12-07T23:30:00Z");
+ const event=(id,time)=>({id,date:"2026-12-"+time,season:{type:2}});
+ const events=[event("a","07T23:58:00Z"),event("b","08T00:04:00Z"),event("c","08T01:00:00Z")];
+ const saved=Date.parse("2026-12-07T23:45:00Z");
+ assert.deepEqual(pregameWindows(events,before,0),[saved]);
+ assert.deepEqual(pregameWindows(events,Date.parse("2026-12-08T00:00:00Z"),0,saved),
+  [Date.parse("2026-12-08T00:45:00Z")]);
+});
+test("automatic Picks scans only use cached sportsbook odds",async ()=>{
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const scan=html.slice(html.indexOf("async function scanAndRankProps()"),html.indexOf("async function scanAndRankProps()")+5000);
+ assert.match(scan,/const researchQuotes = await researchRequest/);
+ assert.doesNotMatch(scan,/await loadSportsbookLines\(/);
+ assert.match(html,/onclick="loadSportsbookLines\(\)"/);
 });
