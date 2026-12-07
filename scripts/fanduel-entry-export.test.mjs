@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries} from "../fanduel-entry-export.js";
+import {readFile} from "node:fs/promises";
+import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries,readFanDuelExportHistory,saveFanDuelExport} from "../fanduel-entry-export.js";
 import {csvRecords,profiles} from "../fanduel-optimizer.js";
 
 const metadata="entry_id,contest_id,contest_name,entry_fee";
@@ -70,4 +71,46 @@ test("quick selection follows build order and fills only empty rows on the exact
     data.contests.get("137134-12").entries[0].occupied=true;
     assert.deepEqual(selectForEmptyFanDuelEntries(data,"137134-12",[first]),[]);
   }
+});
+
+test("keeps exact checked assignments and input provenance across rebuilds and exports",()=>{
+ const templateText=metadata+","+slots.NBA+"\n"+
+  ["101,137134-11,A,0.25,137134-501","102,137134-11,A,0.25","103,137134-11,A,0.25",
+   "210,137134-12,B,0.25"].join("\n");
+ const template=readFanDuelEntries(templateText,"NBA");
+ const now=Date.parse("2026-12-07T20:00:00Z"),lock=now+60000;
+ const builds=Array.from({length:20},(_,i)=>makeLineup("NBA",i*10));
+ const chosen=[builds[1],builds[7],builds[19]];
+ const firstPlayer=chosen[0].picks.find(p=>p.slot===0).player;
+ Object.assign(firstPlayer,{points:42.25,source:"Custom CSV",projectionUpdatedAt:"2026-12-07T19:45:00Z"});
+ chosen[0].picks.find(p=>p.slot===1).player.projectionUpdatedAt="2026-12-07T20:45:00Z";
+ const output=fillFanDuelEntries(template,"137134-11",chosen);
+ const records=new Map();
+ const storage={getItem:key=>records.get(key)??null,setItem:(key,value)=>records.set(key,value)};
+ assert.deepEqual(readFanDuelExportHistory(storage),[]);
+ saveFanDuelExport(storage,template,"137134-11",output,now,lock);
+ firstPlayer.points=999;
+ const newResult=fillFanDuelEntries(template,"137134-11",[makeLineup("NBA",900)]);
+ saveFanDuelExport(storage,template,"137134-11",newResult,now+1000,lock);
+ const [latest,initial]=readFanDuelExportHistory(storage);
+ assert.equal(latest.entries.length,1);
+ assert.equal(initial.entries.length,3);
+ assert.equal(initial.status,"exported_not_confirmed");
+ assert.equal(initial.contestId,"137134-11");
+ assert.equal(initial.lockAt,"2026-12-07T20:01:00.000Z");
+ assert.deepEqual(initial.entries.map(x=>x.entryId),["102","103","101"]);
+ assert.deepEqual(initial.entries.map(x=>x.replacesOccupied),[false,false,true]);
+ assert.deepEqual(initial.entries.map(e=>e.slots.map(p=>p.playerId)),csvRecords(output.csv).slice(1).map(row=>row.slice(4)));
+ assert.equal(initial.entries[0].slots[0].projection,42.25);
+ assert.equal(initial.entries[0].slots[0].projectionSource,"Custom CSV");
+ assert.equal(initial.entries[0].slots[0].projectionUpdatedAt,"2026-12-07T19:45:00.000Z");
+ assert.equal(initial.entries[0].slots[1].projectionUpdatedAt,null);
+});
+test("real bulk export saves evidence only after guards and Review can retrieve it after lock",async ()=>{
+ const ui=await readFile(new URL("../fanduel-ui.js",import.meta.url),"utf8");
+ const bulk=ui.slice(ui.indexOf('bulkButton.addEventListener("click"'),ui.indexOf('exportButton.addEventListener("click"'));
+ assert.match(bulk,/verifyCurrentAvailability[\s\S]*if \(built!==lineups[\s\S]*removeIneligibleLineups[\s\S]*downloadCSV\(result.csv,result.filename\)[\s\S]*saveFanDuelExport/);
+ const review=ui.slice(ui.indexOf("exactExportDownload?.addEventListener"),ui.indexOf("function quickSelection"));
+ assert.match(review,/readFanDuelExportHistory\(localStorage\)/);
+ assert.doesNotMatch(review,/slateLockAt|fetch\(/);
 });

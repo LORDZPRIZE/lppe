@@ -408,6 +408,8 @@ textarea {
   <p id="fdNflSnapshotStatus" role="status"></p>
   <button type="button" id="fdBuildHistory">Download saved pre-lock builds</button>
   <p id="fdHistoryStatus" role="status"></p>
+  <button type="button" id="fdExactExportDownload" disabled>Download exact FanDuel exports</button>
+  <p id="fdExactExportStatus" role="status"></p>
   <form id="fdContestReview" class="controls">
    <label>FanDuel leaderboard CSV <input id="fdLeaderboard" type="file" accept=".csv,text/csv" required></label>
    <label>FanDuel username (optional) <input id="fdReviewUser" placeholder="Your exact FanDuel username"></label>
@@ -444,7 +446,7 @@ textarea {
  </section>
 </main>
 <script type="module">
-import("/fanduel-ui.js?release=nba-prelock-archive").catch(() => {
+import("/fanduel-ui.js?release=exact-export-history").catch(() => {
   document.getElementById("fdStatus").textContent =
     "The optimizer could not start. Reload the page and try again.";
 });
