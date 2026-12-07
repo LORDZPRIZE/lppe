@@ -270,6 +270,11 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <ul id="todayGameCoverageList"></ul>
   </details>
   <ol id="todayPicksCards" class="daily-picks"></ol>
+  <section class="daily-research" aria-labelledby="dailyPublishedHeading">
+   <h3 id="dailyPublishedHeading">Daily NBA Research</h3>
+   <p id="dailyPublishedStatus" class="sub" role="status">Checking the daily research list…</p>
+   <ol id="dailyPublishedList" class="daily-picks"></ol>
+  </section>
   <p class="sub"><a href="#nbaPropRankings">Full prop board</a> · <a href="#autoPropScorecard">Results</a> · <a href="https://prizepicksapi.com/?ref=attribution">PrizePicks board data</a></p>
  </section>
 </div>
@@ -2956,6 +2961,77 @@ function renderTodayGameCoverage(coverage,board) {
 }
 
 let dailyResearch = null;
+let dailyResearchState = "loading";
+const dailyResearchFeed = "https://raw.githubusercontent.com/LORDZPRIZE/lppe/daily-nba-research/data/daily-nba-props.json";
+
+function dailyPublishedResearch(report,now,isHeld) {
+ if (!report || report.version!==1 || !Array.isArray(report.props) || report.props.length>10 ||
+     report.slateDate!==outsideSlateDate(now)) return null;
+ const checked=Date.parse(report.researchedAt);
+ if (!(checked<=now && outsideSlateDate(checked)===report.slateDate)) return null;
+ const seen=new Set();
+ const rows=[];
+ for (const row of report.props) {
+  if (!row || typeof row.player!=="string" || !row.player.trim() || row.player.length>70 ||
+      typeof row.market!=="string" || !/^[A-Z]{2,3}$/.test(row.team ?? "") ||
+      !/^[A-Z]{2,3}$/.test(row.opponent ?? "") || modelTeamKey(row.team)===modelTeamKey(row.opponent) ||
+      !["MORE","LESS"].includes(row.side) || !Number.isFinite(row.line) || row.line<0 ||
+      row.line>150 || row.line%1!==.5 ||
+      typeof row.source?.url!=="string" || typeof row.source.label!=="string" ||
+      !row.source.label.trim() || row.source.label.length>60) continue;
+  const marketKey=row.market.trim().toLowerCase();
+  const market=supportedMarkets.get(marketKey) || (marketKey==="blocks" ? "blocks" : null);
+  const tip=Date.parse(row.startAt);
+  if (!market || !(tip>now) || outsideSlateDate(tip)!==report.slateDate) continue;
+  let link;
+  try {link=new URL(row.source.url);} catch {continue;}
+  if (link.protocol!=="https:" || link.username || link.password) continue;
+  const player= modelPlayerKey(row.player);
+  if (!player || seen.has(player) || isHeld({player:row.player,team:row.team,eventStart:row.startAt})) continue;
+  seen.add(player);
+  const {hits,games}=row.recentResults ?? {};
+  const history=Number.isInteger(hits) && Number.isInteger(games) && games>0 && games<=20 && hits>=0 && hits<=games ?
+   {hits,games} : null;
+  rows.push({player:row.player,market,tip,line:row.line,side:row.side,history,
+   source:{url:link.href,label:row.source.label}});
+ }
+ return {checked,rows,expiresAt:Math.min(...rows.map(row=>row.tip))};
+}
+
+function renderDailyPublishedResearch(now) {
+ const list=document.getElementById("dailyPublishedList");
+ const status=document.getElementById("dailyPublishedStatus");
+ list.replaceChildren();
+ const research=dailyPublishedResearch(dailyResearch,now,availabilityHold);
+ if (!research) {
+  status.textContent=dailyResearchState==="loading" ? "Checking the daily research list…" :
+   dailyResearchState==="error" ? "Daily research is temporarily unavailable. Board picks are separate." :
+   "No daily research has been published for this Pacific slate yet.";
+  return Infinity;
+ }
+ const count=research.rows.length;
+ status.textContent=count ? count+" of 10 research leads · Published "+pacificCheckTime.format(research.checked)+
+  " · Past results are not win probabilities. Confirm the exact PrizePicks line and player status." :
+  "No upcoming research leads remain for this slate.";
+ for (const row of research.rows) {
+  const item=document.createElement("li");
+  const name=document.createElement("strong");
+  name.textContent=row.player+" · "+row.side+" "+row.line+" "+row.market;
+  const detail=document.createElement("small");
+  detail.textContent="Research only · Tips "+pacificCheckTime.format(row.tip)+
+   (row.history ? " · "+row.history.hits+"/"+row.history.games+" recent games cleared" : "")+" · ";
+  const source=document.createElement("a");
+  source.href=row.source.url;
+  source.textContent=row.source.label;
+  source.rel="noopener noreferrer";
+  source.target="_blank";
+  detail.append(source);
+  item.append(name,detail);
+  list.append(item);
+ }
+ return research.expiresAt;
+}
+
 function renderTodayPicks() {
  clearTimeout(todayPicksExpiry);
  const status = document.getElementById("todayPicksStatus");
@@ -2970,7 +3046,8 @@ function renderTodayPicks() {
  const heading = document.getElementById("todayPicksHeading");
  heading.textContent = slateDate===today ? "Today’s Top 10 NBA Props" :
   "Next NBA Slate · "+new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",weekday:"short",month:"short",day:"numeric"}).format(Date.parse(nextGame.start));
- const rows = dailyPropCandidates(board,latestBoard?.sportsbook,latestModel,dailyResearch,now,latestBoard?.researchQuotes);
+ const researchExpiry=renderDailyPublishedResearch(now);
+ const rows = dailyPropCandidates(board,latestBoard?.sportsbook,latestModel,null,now,latestBoard?.researchQuotes);
  list.replaceChildren();
  timing.hidden = true;
  const health = document.getElementById("todayFeedHealth");
@@ -2989,7 +3066,8 @@ function renderTodayPicks() {
    modelState:nbaModelState,scheduleKnown:Array.isArray(latestModel?.schedule),hasUpcoming
   });
   showNextPrizePicksSnapshot(timing,now);
-  if (Number.isFinite(coverage.expiresAt)) todayPicksExpiry = setTimeout(renderTodayPicks,coverage.expiresAt-now+1);
+  const expiry=Math.min(coverage.expiresAt,researchExpiry);
+  if (Number.isFinite(expiry)) todayPicksExpiry = setTimeout(renderTodayPicks,expiry-now+1);
   return;
  }
  const verified = rows.filter(({pick,saved})=>!saved && automaticEvidence(pick,board,now) &&
@@ -2998,7 +3076,7 @@ function renderTodayPicks() {
  status.textContent = verified ? verified+" verified "+(verified===1 ? "pick" : "picks")+
   (research ? " and "+research+" research leads." : " from the current board.") :
   "No verified picks. Showing "+research+" research leads. Confirm the exact lines in PrizePicks.";
- const expiries = [coverage.expiresAt];
+ const expiries = [coverage.expiresAt,researchExpiry];
  for (const {pick,source,saved,report} of rows) {
   const item = document.createElement("li");
   const name = document.createElement("strong");
@@ -3708,21 +3786,31 @@ function refreshVisibleBoard() {
      sizeComparison.some(row=>row.inputs.some(({input})=>!input.disabled && input.value !== input.defaultValue))) return;
  scanAndRankProps();
 }
+let researchLoading=false;
+let lastResearchCheck=0;
 async function loadDailyPropResearch() {
+ if (document.hidden || researchLoading || Date.now()-lastResearchCheck<scanInterval) return;
+ researchLoading=true;
+ lastResearchCheck=Date.now();
+ const before=dailyResearch, beforeState=dailyResearchState;
  try {
-  const response = await fetch("/data/daily-nba-props.json",{cache:"no-store",signal:AbortSignal.timeout(8000)});
-  if (!response.ok) return;
-  const report = await response.json();
-  if (Array.isArray(report.props)) {
-   dailyResearch = report;
-   renderTodayPicks();
-  }
+  const response=await fetch(dailyResearchFeed,{cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(8000)});
+  if (!response.ok) throw new Error("Daily research unavailable");
+  const report=await response.json();
+  if (report?.version!==1 || !Array.isArray(report.props) || report.props.length>10) throw new Error("Invalid daily research");
+  dailyResearch=report;
+  dailyResearchState="ready";
  } catch {
-  // The current board and model results can still populate the list.
+  dailyResearchState="error";
+ } finally {
+  researchLoading=false;
  }
+ if (beforeState!==dailyResearchState || JSON.stringify(before)!==JSON.stringify(dailyResearch)) renderTodayPicks();
 }
 
 loadDailyPropResearch();
+setInterval(loadDailyPropResearch,scanInterval);
+document.addEventListener("visibilitychange",loadDailyPropResearch);
 
 setInterval(refreshVisibleBoard,scanInterval);
 document.addEventListener("visibilitychange",refreshVisibleBoard);
