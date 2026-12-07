@@ -208,6 +208,10 @@ function normalizePrizePicksOffer(offer) {
     observedAt:typeof offer.observed_at === "string" ? offer.observed_at : null};
 }
 
+// Compact requests are billed per 100 rows requested. Do not paginate or raise this limit.
+const prizePicksLeagues = "NBA,NFL,NHL,WNBA,CFB,SOCCER,TENNIS,CS2,LOL";
+const prizePicksRequestUrl = "https://prizepicksapi.com/api/v1/projections?league="+prizePicksLeagues+"&status=active&view=compact&limit=100";
+
 async function refreshPrizePicksBoard(env, saved) {
   const source = "prizepicksapi.com";
   function limited(details,saved) {
@@ -217,13 +221,10 @@ async function refreshPrizePicksBoard(env, saved) {
   try {
     const cooldown = await env.PRIZEPICKS_BOARD.get("cooldown", "json");
     if (cooldown && Date.parse(cooldown.retryAt) > Date.now()) return limited(cooldown,saved);
-    // Keep one request per scheduled refresh, including the supported leagues in the compact board.
-    const leagues = "NBA,NFL,NHL,WNBA,CFB,SOCCER,TENNIS,CS2,LOL";
-    const url = "https://prizepicksapi.com/api/v1/projections?league="+leagues+"&status=active&view=compact&limit=1000";
     const headers = {Authorization: `Bearer ${env.PRIZEPICKS_API_KEY}`, Accept:"application/json",
       "X-User-Request":"Load supported PrizePicks league lines for LPPE"};
     if (saved?.etag) headers["If-None-Match"] = saved.etag;
-    const response = await fetch(url,{headers,signal:AbortSignal.timeout(20000)});
+    const response = await fetch(prizePicksRequestUrl,{headers,signal:AbortSignal.timeout(20000)});
     if (response.status === 304 && saved?.board) {
       return new Response(null,{status:304});
     }
@@ -408,13 +409,13 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     const due = pregame ? await shouldRefreshPregame(scheduledTime,availableAt,recoveryTime) :
       fixedSnapshotTime(scheduledTime);
     if (!due || (pregame && !await reserve(scheduledAt))) return;
-    // The validator belongs to the last successfully saved board.
-    const saved = {board:previous.value,etag:previous.value ? previous.metadata?.etag : null};
+    // Reuse a validator only for a board saved from this exact query.
+    const saved = {board:previous.value,etag:previous.value && previous.metadata?.requestUrl === prizePicksRequestUrl ? previous.metadata?.etag : null};
     const response = await refreshPrizePicksBoard(env,saved);
     if (response.status === 304) {
       const archived=await archiveBoardEvidence(env,saved.board,scheduledAt);
       await env.PRIZEPICKS_BOARD.put("board",JSON.stringify(archived),{
-        metadata:{etag:saved.etag,scheduledAt}
+        metadata:{etag:saved.etag,scheduledAt,requestUrl:prizePicksRequestUrl}
       });
       await record("unchanged",{lineCount:saved.board.lines.length});
       return;
@@ -431,7 +432,7 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     }
     const archived=await archiveBoardEvidence(env,board,scheduledAt);
     await env.PRIZEPICKS_BOARD.put("board",JSON.stringify(archived),{
-      metadata:{etag:response.headers.get("ETag"),scheduledAt}
+      metadata:{etag:response.headers.get("ETag"),scheduledAt,requestUrl:prizePicksRequestUrl}
     });
     await record("saved",{lineCount:board.lines.length,observedAt:board.observedAt});
   } catch {
