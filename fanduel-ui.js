@@ -1,4 +1,4 @@
-import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries} from "./fanduel-entry-export.js";
+import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries,readFanDuelExportHistory,saveFanDuelExport} from "./fanduel-entry-export.js";
 import {initializeContestResultsHistory} from "./fanduel-results-history.js";
 import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-cfb-snapshot.js";
 import {makeNflSnapshot,saveNflSnapshot,readStoredNflSnapshots} from "./fanduel-nfl-snapshot.js";
@@ -1506,6 +1506,36 @@ function downloadCSV(csv,filename) {
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
+const exactExportDownload=byId("fdExactExportDownload");
+const exactExportStatus=byId("fdExactExportStatus");
+function updateExactExportHistory() {
+  if (!exactExportDownload || !exactExportStatus) return;
+  try {
+    const count=readFanDuelExportHistory(localStorage).length;
+    exactExportDownload.disabled=!count;
+    exactExportStatus.textContent=count ? count+" recent exports saved on this device. FanDuel acceptance is not checked." :
+      "No FanDuel exports saved on this device yet.";
+  } catch {
+    exactExportDownload.disabled=true;
+    exactExportStatus.textContent="Saved export history is unavailable on this device.";
+  }
+}
+exactExportDownload?.addEventListener("click",()=>{
+  try {
+    const records=readFanDuelExportHistory(localStorage);
+    if (!records.length) return;
+    const url=URL.createObjectURL(new Blob([JSON.stringify(records,null,2)],{type:"application/json"}));
+    const anchor=document.createElement("a");
+    anchor.href=url;
+    anchor.download="lppe-fanduel-exact-exports.json";
+    anchor.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  } catch {
+    exactExportStatus.textContent="Saved export history could not be downloaded.";
+  }
+});
+updateExactExportHistory();
+
 function quickSelection() {
   return bulkTemplate ? selectForEmptyFanDuelEntries(bulkTemplate,bulkContest.value,lineups) : [];
 }
@@ -1603,10 +1633,19 @@ bulkButton.addEventListener("click",async()=>{
       message = "A checked lineup was held out. Review the remaining checked lineups and export again.";
       return;
     }
+    const exportedAt=Date.now();
+    if (Number.isFinite(slateLockAt) && slateLockAt<=exportedAt) throw new Error("This slate has locked.");
     downloadCSV(result.csv,result.filename);
     downloaded=true;
+    let historySaved=false;
+    try {
+      saveFanDuelExport(localStorage,template,contestId,result,exportedAt,slateLockAt);
+      historySaved=true;
+    } catch {}
+    updateExactExportHistory();
     message="Downloaded "+result.filename+" ("+result.count+" "+(result.count===1 ? "entry" : "entries")+
-      "). In FanDuel, choose CSV edit and select this file.";
+      "). In FanDuel, choose CSV edit and select this file."+
+      (historySaved ? " Exact export saved under Review." : " This device could not save the export record.");
     try {
       fanDuelTab?.location.replace(bulkUpcoming.href);
     } catch {
