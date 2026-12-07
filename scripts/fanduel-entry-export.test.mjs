@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
-import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries,readFanDuelExportHistory,saveFanDuelExport} from "../fanduel-entry-export.js";
+import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries,readFanDuelExportHistory,saveFanDuelExport,matchFanDuelExportReview} from "../fanduel-entry-export.js";
 import {csvRecords,profiles} from "../fanduel-optimizer.js";
 
 const metadata="entry_id,contest_id,contest_name,entry_fee";
@@ -113,4 +113,35 @@ test("real bulk export saves evidence only after guards and Review can retrieve 
  const review=ui.slice(ui.indexOf("exactExportDownload?.addEventListener"),ui.indexOf("function quickSelection"));
  assert.match(review,/readFanDuelExportHistory\(localStorage\)/);
  assert.doesNotMatch(review,/slateLockAt|fetch\(/);
+});
+
+test("automatically matches only exact FanDuel contest, Entry ID and same-player rosters",()=>{
+ const data=readFanDuelEntries(template("NBA")+"104,137134-11,\"Contest, Saturday\",0.25\n","NBA");
+ const chosen=[makeLineup("NBA",10),makeLineup("NBA",30),makeLineup("NBA",50)];
+ for (const {player} of chosen[0].picks) Object.assign(player,{points:20,source:"Manual CSV"});
+ const out=fillFanDuelEntries(data,"137134-11",chosen);
+ const history=saveFanDuelExport({getItem:()=>null,setItem:()=>{}},data,"137134-11",out,Date.parse("2026-12-07T20:00:00Z"),null);
+ const lineup=slots=>slots.map(slot=>`P Name (${slot.playerId})`).join(" ");
+ const [first,second,third]=history[0].entries;
+ const rows=[
+  {entryid:first.entryId,lineup:lineup([...first.slots].reverse())},
+  {entryid:second.entryId,lineup:lineup(chosen[0].picks.map(({player})=>({playerId:player.id})))},
+  {entryid:third.entryId,lineup:""}
+ ];
+ const report=matchFanDuelExportReview(history,"leaderboard_137134-11 (1).csv",rows);
+ assert.deepEqual([report.matched,report.changed,report.unknown],[1,1,1]);
+ assert.equal(report.entries[0].projectedPoints,180);
+ assert.equal(matchFanDuelExportReview(history,"leaderboard_137134-12.csv",rows),null);
+ assert.equal(matchFanDuelExportReview(history,"renamed.csv",rows),null);
+ assert.equal(matchFanDuelExportReview(history,"137134-11.csv",[...rows,rows[0]]).matched,0);
+ const alternate=structuredClone(history[0]);
+ alternate.entries[0].slots[0].projection=25;
+ const ambiguous=matchFanDuelExportReview([alternate,...history],"137134-11.csv",rows);
+ assert.equal(ambiguous.matched,1);
+ assert.equal(ambiguous.ambiguousProjection,1);
+ assert.equal(ambiguous.entries[0].projectedPoints,null);
+});
+test("Review automatically reads current-device export history on leaderboard import",async ()=>{
+ const ui=await readFile(new URL("../fanduel-ui.js",import.meta.url),"utf8");
+ assert.match(ui,/const savedExports=readFanDuelExportHistory\(localStorage\);\s+const audit=matchFanDuelExportReview\(savedExports,file.name,rows\)/);
 });
