@@ -1,4 +1,5 @@
 import {selectCfbSnapshot} from "../fanduel-cfb-snapshot.js";
+import {selectNflSnapshot} from "../fanduel-nfl-snapshot.js";
 import {createHash} from "node:crypto";
 import {finalizedField, percentilePlaces, wilsonInterval} from "../fanduel-contest-metrics.js";
 import {readFileSync} from "node:fs";
@@ -27,8 +28,13 @@ function benchmarkSlate(slate,root,count,sport,target) {
   const archived=slate.archive ? selectCfbSnapshot(JSON.parse(readSlateFile("archive")),{
     lockAt,count,slateLabel:slate.slateLabel,target
   }) : null;
+  const prelock=slate.snapshot ? selectNflSnapshot(JSON.parse(readSlateFile("snapshot")),{
+    lockAt,slateId:slate.slateId
+  }) : null;
+  if (archived && prelock) throw new Error("Use either a CFB archive or an NFL pre-lock snapshot, not both.");
   if (archived && sport!=="CFB") throw new Error("Paired snapshot archives are only supported for CFB.");
-  const timed = Boolean(archived) || captureFields.every(key => timestamp(slate[key+"CapturedAt"]) < lockAt);
+  if (prelock && sport!=="NFL") throw new Error("NFL pre-lock snapshots require an NFL benchmark.");
+  const timed = Boolean(archived || prelock) || captureFields.every(key => timestamp(slate[key+"CapturedAt"]) < lockAt);
   let cutoff=slate.topThreePercentScore;
   let top1Cutoff=slate.topOnePercentScore;
   let fieldSize=null;
@@ -87,15 +93,20 @@ function benchmarkSlate(slate,root,count,sport,target) {
       summarize("Projection",toLineups(archived.baseline),archived.limited)
     ],[]);
   }
-  const salary=readSlateFile("salary");
-  if (timed && parseCSV(salary).some(row=>row.projectionupdatedat &&
-      !(timestamp(row.projectionupdatedat)<=timestamp(slate.salaryCapturedAt)))) {
-    throw new Error("Salary snapshot contains a forecast updated after capture or without a verified time zone.");
+  let players;
+  if (prelock) {
+    players=prelock.players;
+  } else {
+    const salary=readSlateFile("salary");
+    if (timed && parseCSV(salary).some(row=>row.projectionupdatedat &&
+        !(timestamp(row.projectionupdatedat)<=timestamp(slate.salaryCapturedAt)))) {
+      throw new Error("Salary snapshot contains a forecast updated after capture or without a verified time zone.");
+    }
+    const {players:salaryPlayers} = importPlayers(salary,"",sport,{slateKey:slate.slateKey});
+    ({players} = slate.projections ? applyPlayerProjections(salaryPlayers,readSlateFile("projections"),sport,{
+      date:slate.date,asOf:timed ? timestamp(slate.projectionsCapturedAt) : undefined
+    }) : {players:salaryPlayers});
   }
-  const {players:salaryPlayers} = importPlayers(salary,"",sport,{slateKey:slate.slateKey});
-  const {players} = slate.projections ? applyPlayerProjections(salaryPlayers,readSlateFile("projections"),sport,{
-    date:slate.date,asOf:timed ? timestamp(slate.projectionsCapturedAt) : undefined
-  }) : {players:salaryPlayers};
   if (Boolean(slate.scenarios) !== Boolean(slate.field)) {
     throw new Error("Contest simulation requires both scenarios and field CSVs.");
   }
@@ -143,6 +154,11 @@ function benchmarkSlate(slate,root,count,sport,target) {
     const strategy=cfbStrategy;
     strategies.push(allTop10.lineups.length===count ? summarize(strategy,allTop10.lineups,allTop10.limited) :
       {strategy,built:allTop10.lineups.length,limited:allTop10.limited,skipped:"Could not fill the requested portfolio."});
+  }
+  if (prelock) {
+    const playerById=new Map(players.map(player=>[player.id,player]));
+    const savedLineups=prelock.lineups.map(ids=>({picks:ids.map(id=>({player:playerById.get(id)}))}));
+    strategies.push(summarize("Saved LPPE build",savedLineups,false));
   }
   if (simulate && candidates.length) {
     const unique = new Map(candidates.map(lineup => [JSON.stringify([...lineup.ids].sort()),lineup]));

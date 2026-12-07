@@ -25,6 +25,27 @@ Paths are relative to the manifest. Use archived pre-kickoff salary, injury stat
 
 Cutoffs are optional. Replace the sample numbers with actual contest scores. Hits include ties at the cutoff and do not measure exact payout or ROI. The diversified strategy combines a two-player minimum difference with a QB plus one teammate at WR or TE. Hold out later slates from any tuning before comparing strategies.
 
+For a live NFL slate, a successful LPPE build made before lock automatically saves the exact player pool, projection sources and update times, build settings, and generated lineup IDs on that device. In **FanDuel → Review**, select **Download NFL pre-lock snapshots**. LPPE keeps the latest snapshot for each of up to 12 slates. The export is local to that browser until downloaded.
+
+To benchmark that saved slate, use the snapshot export in place of salary and projection CSVs and provide its exact `slateId`, `lockAt`, and an `actuals` file:
+
+```json
+{
+  "count": 5,
+  "slates": [
+    {
+      "name": "NFL Main",
+      "snapshot": "lppe-nfl-prelock-snapshots.json",
+      "slateId": "137393",
+      "lockAt": "2026-12-06T18:00:00Z",
+      "actuals": "actuals.csv"
+    }
+  ]
+}
+```
+
+The benchmark checks that the snapshot belongs to that slate and predates lock. Its report includes the actual score of **Saved LPPE build** alongside portfolios rebuilt from the archived projections. The actuals CSV needs `ID,Actual FPTS`, including defenses and players with zero points.
+
 ### Contest simulation inputs
 
 To simulate a benchmark slate against an opponent field, add both `"scenarios": "scenarios.csv"` and `"field": "field.csv"` to that slate in the manifest.

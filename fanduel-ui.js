@@ -1,6 +1,7 @@
 import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries} from "./fanduel-entry-export.js";
 import {initializeContestResultsHistory} from "./fanduel-results-history.js";
 import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-cfb-snapshot.js";
+import {makeNflSnapshot,saveNflSnapshot,readStoredNflSnapshots} from "./fanduel-nfl-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
 import { AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
@@ -120,6 +121,8 @@ let loadedSlateKey;
 let inspectedFile;
 let inspectedSalary;
 let importedSlateName;
+const nflSnapshotDownload=byId("fdNflSnapshotDownload");
+const nflSnapshotStatus=byId("fdNflSnapshotStatus");
 const savedSlateKey = "lppe-fanduel-import-v1";
 const savedSlateLifetime = 48 * 60 * 60 * 1000;
 const tournamentTargets = {NBA:"top20",NFL:"first",CFB:"allTop10"};
@@ -981,7 +984,8 @@ function buildVerifiedLineups(news=null) {
     return;
   }
   const gpp = mode.value === "gpp";
-  const candidates = poolForBuild().filter(p=>p.selection!=="exclude");
+  const preBuildPool = poolForBuild();
+  const candidates = preBuildPool.filter(p=>p.selection!=="exclude");
   const {warnings} = checkSlate(candidates,profiles[sport.value],sport.value);
   if (warnings.length) {
     clearLineups();
@@ -1028,6 +1032,10 @@ function buildVerifiedLineups(news=null) {
   const pool = gpp ? candidates : candidates.map(player => ({...player,maxExposure:100}));
   const payload={players:pool,highCeiling,tournament,count:requested,difference:gpp ? difference.valueAsNumber : 1,
     sport:sport.value,deep:gpp && depth.value === "deep",options};
+  const nflCapture=payload.sport==="NFL" && loadedLiveSlate && Number.isFinite(slateLockAt) && Date.now()<slateLockAt ? {
+    capturedAt:Date.now(),lockAt:slateLockAt,slateId:String(loadedLiveSlate.id),name:loadedLiveSlate.name
+  } : null;
+  const nflSnapshotRequest=nflCapture ? {...payload,players:preBuildPool} : null;
   const cfbCapture=tournament && payload.sport==="CFB" && loadedLiveSlate && Number.isFinite(slateLockAt) ? {
     startedAt:Date.now(),lockAt:slateLockAt,slateId:String(loadedLiveSlate.id),slate:loadedLiveSlate.name,
     excluded:poolForBuild().filter(player=>player.selection==="exclude")
@@ -1085,6 +1093,16 @@ function buildVerifiedLineups(news=null) {
           byId("fdCfbSnapshotDownload").hidden=false;
         } catch {
           byId("fdHistoryStatus").textContent="The paired CFB snapshot could not be saved on this device.";
+        }
+      }
+      if (nflCapture && lineups.length) {
+        try {
+          const snapshot=makeNflSnapshot(nflCapture,nflSnapshotRequest,data,Date.now());
+          saveNflSnapshot(localStorage,snapshot);
+          nflSnapshotStatus.textContent="Pre-lock NFL projections and the LPPE build were saved on this device.";
+          nflSnapshotDownload.hidden=false;
+        } catch {
+          nflSnapshotStatus.textContent="The pre-lock NFL snapshot could not be saved on this device.";
         }
       }
       if (news) showNewsComparison(news,data.simulation?.newsComparison);
@@ -1839,6 +1857,20 @@ document.addEventListener("visibilitychange",startAutomaticSession);
 try {
   byId("fdCfbSnapshotDownload").hidden=!readStoredCfbSnapshots(localStorage).length;
 } catch {}
+try { nflSnapshotDownload.hidden=!readStoredNflSnapshots(localStorage).length; } catch {}
+nflSnapshotDownload.addEventListener("click",()=>{
+  try {
+    const snapshots=readStoredNflSnapshots(localStorage);
+    const url=URL.createObjectURL(new Blob([JSON.stringify(snapshots)],{type:"application/json"}));
+    const link=document.createElement("a");
+    link.href=url;
+    link.download="lppe-nfl-prelock-snapshots.json";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  } catch {
+    nflSnapshotStatus.textContent="Saved NFL snapshots could not be downloaded.";
+  }
+});
 byId("fdCfbSnapshotDownload").addEventListener("click",()=>{
   try {
     const snapshots=readStoredCfbSnapshots(localStorage);
