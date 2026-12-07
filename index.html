@@ -259,6 +259,10 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <p id="todayPicksStatus" class="sub" role="status">Checking for today’s NBA props…</p>
   <p id="todayPicksTiming" class="sub" hidden></p>
   <p id="todayFeedHealth" class="sub" hidden></p>
+  <details id="todayGameCoverage" class="sub" hidden>
+   <summary id="todayGameCoverageSummary"></summary>
+   <ul id="todayGameCoverageList"></ul>
+  </details>
   <ol id="todayPicksCards" class="daily-picks"></ol>
   <p class="sub"><a href="#nbaPropRankings">Full prop board</a> · <a href="#autoPropScorecard">Results</a> · <a href="https://prizepicksapi.com/?ref=attribution">PrizePicks board data</a></p>
  </section>
@@ -2788,6 +2792,57 @@ function todayPropsEmptyMessage({modelState,scheduleKnown,hasUpcoming}) {
   : "No NBA games are scheduled in the next 36 hours, so there are no props to list yet.";
 }
 
+function todayGameCoverage(schedule,board,now,slateDate) {
+ const games = (Array.isArray(schedule) ? schedule : []).map(game=>({
+  start:Date.parse(game?.start),teams:Array.isArray(game?.teams) ? game.teams.map(code=>modelTeamKey(String(code??"").trim().toUpperCase())) : []
+ })).filter(game=>game.start>now && pacificDay.format(game.start)===slateDate &&
+  game.teams.length===2 && game.teams.every(Boolean) && game.teams[0]!==game.teams[1])
+  .sort((a,b)=>a.start-b.start);
+ const distinct = [...new Map(games.map(game=>[game.start+" "+[...game.teams].sort().join("/"),game])).values()];
+ const counts = distinct.map(game=>({...game,offers:0,freshOffers:0}));
+ const expires = counts.map(game=>game.start);
+ for (const prop of Array.isArray(board?.lines) ? board.lines : []) {
+  if (prop.league && prop.league!=="NBA") continue;
+  if (typeof prop.team!=="string" || typeof prop.opponent!=="string") continue;
+  const team = modelTeamKey(prop.team.trim().toUpperCase()), opponent = modelTeamKey(prop.opponent.trim().toUpperCase());
+  if (!team || !opponent || team===opponent) continue;
+  const start = Date.parse(prop.eventStart);
+  if (!(start>now) || pacificDay.format(start)!==slateDate) continue;
+  const matches = counts.filter(game=>Math.abs(game.start-start)<=maxTipoffDifference &&
+   game.teams.includes(team) && game.teams.includes(opponent));
+  if (matches.length!==1) continue;
+  const [match] = matches;
+  match.offers++;
+  if (board.savedBoard || typeof prop.market!=="string" || typeof prop.period!=="string" ||
+      comparisonIssue(prop,now,slateDate)) continue;
+  match.freshOffers++;
+  expires.push(start,Date.parse(prop.observedAt)+maxQuoteAge);
+ }
+ return {games:counts,expiresAt:Math.min(...expires.filter(time=>time>now))};
+}
+
+function renderTodayGameCoverage(coverage,board) {
+ const panel = document.getElementById("todayGameCoverage");
+ const summary = document.getElementById("todayGameCoverageSummary");
+ const list = document.getElementById("todayGameCoverageList");
+ panel.hidden = !coverage.games.length;
+ const covered = coverage.games.filter(game=>game.freshOffers).length;
+ summary.textContent = "Fresh comparable lines for "+covered+" of "+coverage.games.length+" NBA games";
+ list.replaceChildren();
+ for (const game of coverage.games) {
+  const item = document.createElement("li");
+  const tip = new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",hour:"numeric",minute:"2-digit"}).format(game.start);
+  const state = game.freshOffers ? game.freshOffers+" fresh comparable "+(game.freshOffers===1 ? "offer" : "offers") :
+   !board || board.connected===false ? "Feed unavailable" :
+   board.scheduled ? "Waiting for first snapshot" :
+   board.savedBoard ? "Saved snapshot only" :
+   !game.offers ? "No matching offers in "+(board.partial ? "the partial feed" : "the current feed") :
+   "Matching offers are stale or outside comparison coverage";
+  item.textContent = game.teams.join(" / ")+" · "+tip+" Pacific · "+state;
+  list.append(item);
+ }
+}
+
 let dailyResearch = null;
 function renderTodayPicks() {
  clearTimeout(todayPicksExpiry);
@@ -2814,12 +2869,15 @@ function renderTodayPicks() {
  if (Number.isFinite(observed)) parts.push("Feed observed "+new Date(observed).toLocaleString()+".");
  health.textContent = parts.join(" ");
  health.hidden = !parts.length;
+ const coverage = todayGameCoverage(latestModel?.schedule,board,now,slateDate);
+ renderTodayGameCoverage(coverage,board);
  if (!rows.length) {
   const hasUpcoming = Boolean(nextGame);
   status.textContent = todayPropsEmptyMessage({
    modelState:nbaModelState,scheduleKnown:Array.isArray(latestModel?.schedule),hasUpcoming
   });
   showNextPrizePicksSnapshot(timing,now);
+  if (Number.isFinite(coverage.expiresAt)) todayPicksExpiry = setTimeout(renderTodayPicks,coverage.expiresAt-now+1);
   return;
  }
  const live = rows.filter(row=>!row.saved).length;
@@ -2828,7 +2886,7 @@ function renderTodayPicks() {
    (board?.lines?.some(prop=>!board.savedBoard && !comparisonIssue(prop,now,slateDate))
     ? "Showing "+rows.length+" research leads. Confirm the exact lines in PrizePicks."
     : "No fresh PrizePicks lines. Showing "+rows.length+" research leads. Confirm the exact lines in PrizePicks.");
- const expiries = [];
+ const expiries = [coverage.expiresAt];
  for (const {pick,source,saved,report} of rows) {
   const item = document.createElement("li");
   const name = document.createElement("strong");
