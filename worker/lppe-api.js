@@ -1,6 +1,6 @@
 import {archivedNBAProjections,captureNBAPrelock,validArchiveDate} from "./nba-prelock.js";
 import {handleAvailabilityRequest,syncPlayerAvailability} from "./player-availability.js";
-import {captureOffers,updateScorecard,market as nbaPropMarket,team as nbaTeamCode} from "./prop-evidence.js";
+import {captureOffers,mergePropHistory,updateScorecard,market as nbaPropMarket,team as nbaTeamCode} from "./prop-evidence.js";
 import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
 // LPPE Cloudflare Worker — deploy this separately to lppe-api after configuring secrets.
 // THE_ODDS_API_KEY: Cloudflare Worker secret (never store a key in GitHub).
@@ -155,8 +155,7 @@ async function loadPropContext(env,board) {
   const parts=[first,second].filter(data=>Array.isArray(data?.schedule) && Array.isArray(data?.players));
   const schedule=[...new Map(parts.flatMap(data=>data.schedule).filter(row=>row.id)
     .map(row=>[row.id,row])).values()];
-  const players=[...new Map(parts.flatMap(data=>data.players).filter(row=>row.id)
-    .map(row=>[JSON.stringify([row.id,row.team]),row])).values()];
+  const players=mergePropHistory(parts);
   return {schedule,players,availability,starters:starters?.teams,quotes:sportsbook?.lines};
 }
 
