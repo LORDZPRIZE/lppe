@@ -1,285 +1,177 @@
 {
-  "researchedAt": "2026-12-03T17:51:19Z",
+  "version": 1,
+  "slateDate": "2026-12-07",
+  "researchedAt": "2026-12-07T15:04:29Z",
   "props": [
     {
-      "player": "Alex Sarr",
-      "team": "WAS",
-      "market": "3-pointers made",
+      "player": "Moussa Diabaté",
+      "team": "CHA",
+      "opponent": "TOR",
+      "market": "assists",
       "side": "MORE",
-      "line": 0.5,
-      "startAt": "2026-12-04T00:30:00Z",
-      "verification": "external",
-      "reason": "This side cleared the same threshold in 10 of the last 10 games. Confirm the available line and price.",
+      "line": 1.5,
+      "startAt": "2026-12-08T00:30:00Z",
+      "source": {
+        "url": "https://blog.statsbench.com/nba-prop-picks-today/",
+        "label": "StatsBench"
+      },
       "recentResults": {
         "hits": 10,
         "games": 10
-      },
-      "sources": [
-        {
-          "label": "Sportsbook lines and recent results",
-          "url": "https://www.haterpicks.app/us/nba/player-props"
-        },
-        {
-          "label": "Consensus sportsbook lines",
-          "url": "https://www.gapodds.com/nba/player-props"
-        },
-        {
-          "label": "NBA injury report (12:30 p.m. Eastern)",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
-        }
-      ]
+      }
     },
     {
-      "player": "Donovan Mitchell",
-      "team": "CLE",
-      "market": "rebounds",
-      "side": "LESS",
-      "line": 4.5,
-      "startAt": "2026-12-04T01:00:00Z",
-      "verification": "external",
-      "reason": "This side cleared the same threshold in 9 of the last 10 games. Confirm the available line and price.",
+      "player": "Kelly Oubre Jr.",
+      "team": "IND",
+      "opponent": "MIA",
+      "market": "points + assists",
+      "side": "MORE",
+      "line": 13.5,
+      "startAt": "2026-12-08T00:00:00Z",
+      "source": {
+        "url": "https://blog.statsbench.com/nba-prop-picks-today/",
+        "label": "StatsBench"
+      },
       "recentResults": {
         "hits": 9,
         "games": 10
+      }
+    },
+    {
+      "player": "Saddiq Bey",
+      "team": "NOP",
+      "opponent": "GSW",
+      "market": "rebounds + assists",
+      "side": "MORE",
+      "line": 6.5,
+      "startAt": "2026-12-08T01:00:00Z",
+      "source": {
+        "url": "https://blog.statsbench.com/nba-prop-picks-today/",
+        "label": "StatsBench"
       },
-      "sources": [
-        {
-          "label": "Sportsbook lines and recent results",
-          "url": "https://www.haterpicks.app/us/nba/player-props"
-        },
-        {
-          "label": "Consensus sportsbook lines",
-          "url": "https://www.gapodds.com/nba/player-props"
-        },
-        {
-          "label": "NBA injury report (12:30 p.m. Eastern)",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
-        }
-      ]
+      "recentResults": {
+        "hits": 9,
+        "games": 10
+      }
+    },
+    {
+      "player": "Herbert Jones",
+      "team": "NOP",
+      "opponent": "GSW",
+      "market": "assists",
+      "side": "MORE",
+      "line": 1.5,
+      "startAt": "2026-12-08T01:00:00Z",
+      "source": {
+        "url": "https://blog.statsbench.com/nba-prop-picks-today/",
+        "label": "StatsBench"
+      },
+      "recentResults": {
+        "hits": 9,
+        "games": 10
+      }
+    },
+    {
+      "player": "Ryan Kalkbrenner",
+      "team": "CHA",
+      "opponent": "TOR",
+      "market": "points + rebounds + assists",
+      "side": "MORE",
+      "line": 8.5,
+      "startAt": "2026-12-08T00:30:00Z",
+      "source": {
+        "url": "https://blog.statsbench.com/nba-prop-picks-today/",
+        "label": "StatsBench"
+      },
+      "recentResults": {
+        "hits": 9,
+        "games": 10
+      }
+    },
+    {
+      "player": "Danny Wolf",
+      "team": "BKN",
+      "opponent": "CHI",
+      "market": "three-pointers",
+      "side": "MORE",
+      "line": 0.5,
+      "startAt": "2026-12-08T01:00:00Z",
+      "source": {
+        "url": "https://blog.statsbench.com/nba-prop-picks-today/",
+        "label": "StatsBench"
+      },
+      "recentResults": {
+        "hits": 10,
+        "games": 10
+      }
     },
     {
       "player": "Davion Mitchell",
       "team": "MIA",
+      "opponent": "IND",
+      "market": "assists",
+      "side": "MORE",
+      "line": 8.5,
+      "startAt": "2026-12-08T00:00:00Z",
+      "source": {
+        "url": "https://cleatz.com/nba/player-props/",
+        "label": "CLEATZ"
+      },
+      "recentResults": {
+        "hits": 8,
+        "games": 10
+      }
+    },
+    {
+      "player": "Derik Queen",
+      "team": "NOP",
+      "opponent": "GSW",
       "market": "points",
       "side": "MORE",
-      "line": 13.5,
-      "startAt": "2026-12-04T00:30:00Z",
-      "verification": "external",
-      "reason": "This side cleared the same threshold in 9 of the last 10 games. Confirm the available line and price.",
-      "recentResults": {
-        "hits": 9,
-        "games": 10
+      "line": 9.5,
+      "startAt": "2026-12-08T01:00:00Z",
+      "source": {
+        "url": "https://cleatz.com/nba/player-props/",
+        "label": "CLEATZ"
       },
-      "sources": [
-        {
-          "label": "Sportsbook lines and recent results",
-          "url": "https://www.haterpicks.app/us/nba/player-props"
-        },
-        {
-          "label": "Consensus sportsbook lines",
-          "url": "https://www.gapodds.com/nba/player-props"
-        },
-        {
-          "label": "NBA injury report (12:30 p.m. Eastern)",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
-        }
-      ]
-    },
-    {
-      "player": "Bam Adebayo",
-      "team": "MIA",
-      "market": "points + rebounds + assists",
-      "side": "LESS",
-      "line": 32.5,
-      "startAt": "2026-12-04T00:30:00Z",
-      "verification": "external",
-      "reason": "This side cleared the same threshold in 8 of the last 10 games. Confirm the available line and price.",
       "recentResults": {
         "hits": 8,
         "games": 10
-      },
-      "sources": [
-        {
-          "label": "Sportsbook lines and recent results",
-          "url": "https://www.haterpicks.app/us/nba/player-props"
-        },
-        {
-          "label": "Consensus sportsbook lines",
-          "url": "https://www.gapodds.com/nba/player-props"
-        },
-        {
-          "label": "NBA injury report (12:30 p.m. Eastern)",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
-        }
-      ]
+      }
     },
     {
-      "player": "Isaac Okoro",
+      "player": "Andrew Nembhard",
+      "team": "IND",
+      "opponent": "MIA",
+      "market": "points",
+      "side": "LESS",
+      "line": 14.5,
+      "startAt": "2026-12-08T00:00:00Z",
+      "source": {
+        "url": "https://cleatz.com/nba/player-props/",
+        "label": "CLEATZ"
+      },
+      "recentResults": {
+        "hits": 7,
+        "games": 10
+      }
+    },
+    {
+      "player": "Nic Claxton",
       "team": "CHI",
-      "market": "rebounds",
+      "opponent": "BKN",
+      "market": "blocks",
       "side": "MORE",
-      "line": 2.5,
-      "startAt": "2026-12-04T01:00:00Z",
-      "verification": "external",
-      "reason": "This side cleared the same threshold in 8 of the last 10 games. Confirm the available line and price.",
-      "recentResults": {
-        "hits": 8,
-        "games": 10
+      "line": 0.5,
+      "startAt": "2026-12-08T01:00:00Z",
+      "source": {
+        "url": "https://www.pickfinder.app/best-prizepicks-picks/nba",
+        "label": "PickFinder"
       },
-      "sources": [
-        {
-          "label": "Sportsbook lines and recent results",
-          "url": "https://www.haterpicks.app/us/nba/player-props"
-        },
-        {
-          "label": "Consensus sportsbook lines",
-          "url": "https://www.gapodds.com/nba/player-props"
-        },
-        {
-          "label": "NBA injury report (12:30 p.m. Eastern)",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
-        }
-      ]
-    },
-    {
-      "player": "Jarrett Allen",
-      "team": "CLE",
-      "market": "points + assists",
-      "side": "LESS",
-      "line": 17.5,
-      "startAt": "2026-12-04T01:00:00Z",
-      "verification": "external",
-      "reason": "This side cleared the same threshold in 8 of the last 10 games. Confirm the available line and price.",
       "recentResults": {
-        "hits": 8,
+        "hits": 5,
         "games": 10
-      },
-      "sources": [
-        {
-          "label": "Sportsbook lines and recent results",
-          "url": "https://www.haterpicks.app/us/nba/player-props"
-        },
-        {
-          "label": "Consensus sportsbook lines",
-          "url": "https://www.gapodds.com/nba/player-props"
-        },
-        {
-          "label": "NBA injury report (12:30 p.m. Eastern)",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
-        }
-      ]
-    },
-    {
-      "player": "Deni Avdija",
-      "team": "POR",
-      "market": "points + assists",
-      "side": "MORE",
-      "line": 29.5,
-      "startAt": "2026-12-04T03:00:00Z",
-      "verification": "external",
-      "reason": "This side cleared the same threshold in 7 of the last 10 games. Confirm the available line and price.",
-      "recentResults": {
-        "hits": 7,
-        "games": 10
-      },
-      "sources": [
-        {
-          "label": "Sportsbook lines and recent results",
-          "url": "https://www.haterpicks.app/us/nba/player-props"
-        },
-        {
-          "label": "Consensus sportsbook lines",
-          "url": "https://www.gapodds.com/nba/player-props"
-        },
-        {
-          "label": "NBA injury report (12:30 p.m. Eastern)",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
-        }
-      ]
-    },
-    {
-      "player": "Donovan Clingan",
-      "team": "POR",
-      "market": "rebounds",
-      "side": "MORE",
-      "line": 11.5,
-      "startAt": "2026-12-04T03:00:00Z",
-      "verification": "external",
-      "reason": "This side cleared the same threshold in 7 of the last 10 games. Confirm the available line and price.",
-      "recentResults": {
-        "hits": 7,
-        "games": 10
-      },
-      "sources": [
-        {
-          "label": "Sportsbook lines and recent results",
-          "url": "https://www.haterpicks.app/us/nba/player-props"
-        },
-        {
-          "label": "Consensus sportsbook lines",
-          "url": "https://www.gapodds.com/nba/player-props"
-        },
-        {
-          "label": "NBA injury report (12:30 p.m. Eastern)",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
-        }
-      ]
-    },
-    {
-      "player": "Brice Sensabaugh",
-      "team": "UTA",
-      "market": "points + rebounds + assists",
-      "side": "LESS",
-      "line": 22.5,
-      "startAt": "2026-12-04T03:00:00Z",
-      "verification": "external",
-      "reason": "This side cleared the same threshold in 7 of the last 10 games. Confirm the available line and price.",
-      "recentResults": {
-        "hits": 7,
-        "games": 10
-      },
-      "sources": [
-        {
-          "label": "Sportsbook lines and recent results",
-          "url": "https://www.haterpicks.app/us/nba/player-props"
-        },
-        {
-          "label": "Consensus sportsbook lines",
-          "url": "https://www.gapodds.com/nba/player-props"
-        },
-        {
-          "label": "NBA injury report (12:30 p.m. Eastern)",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
-        }
-      ]
-    },
-    {
-      "player": "Jalen Smith",
-      "team": "CHI",
-      "market": "rebounds",
-      "side": "LESS",
-      "line": 8.5,
-      "startAt": "2026-12-04T01:00:00Z",
-      "verification": "external",
-      "reason": "This side cleared the same threshold in 7 of the last 10 games. Confirm the available line and price.",
-      "recentResults": {
-        "hits": 7,
-        "games": 10
-      },
-      "sources": [
-        {
-          "label": "Sportsbook lines and recent results",
-          "url": "https://www.haterpicks.app/us/nba/player-props"
-        },
-        {
-          "label": "Consensus sportsbook lines",
-          "url": "https://www.gapodds.com/nba/player-props"
-        },
-        {
-          "label": "NBA injury report (12:30 p.m. Eastern)",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-03_12_30PM.pdf"
-        }
-      ]
+      }
     }
   ]
 }
