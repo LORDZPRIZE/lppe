@@ -86,13 +86,44 @@ export function fillFanDuelEntries(template,contestId,lineups) {
   const {roster}=profiles[template.sport];
   const fixture=contest.id.split("-")[0];
   const rows=[];
+  const assignments=[];
   const targets=[...contest.entries.filter(e=>!e.occupied),...contest.entries.filter(e=>e.occupied)];
   for (const [index,lineup] of lineups.entries()) {
     const ids=exportPlayerIds(lineup,roster,fixture);
     const entry=targets[index].meta;
     const safeName=/^[=+@\-\t\r]/.test(entry[2]) ? "'"+entry[2] : entry[2];
     rows.push([entry[0],entry[1],safeName,entry[3],...ids]);
+    const players = [...lineup.picks].sort((a,b)=>a.slot-b.slot);
+    assignments.push({entryId:entry[0],replacesOccupied:targets[index].occupied,
+      slots:players.map(({player},slot)=>({slot,position:template.header[meta.length+slot],playerId:ids[slot],
+        projection:Number.isFinite(player.points) ? player.points : null,
+        projectionSource:typeof player.source==="string" ? player.source.slice(0,160) : null,
+        projectionUpdatedAt:typeof player.projectionUpdatedAt==="string" ? player.projectionUpdatedAt.slice(0,64) : null
+      }))});
   }
   return {filename:"UPLOAD-TO-FANDUEL-"+contest.id+".csv",csv:[template.header,...rows].map(row=>row.map(escapeCell).join(",")).join("\r\n")+"\r\n",
-    count:rows.length,replaced:targets.slice(0,rows.length).filter(e=>e.occupied).length};
+    count:rows.length,assignments,replaced:targets.slice(0,rows.length).filter(e=>e.occupied).length};
+}
+
+const exportHistoryKey = "lppe-fanduel-export-history-v1";
+export function readFanDuelExportHistory(storage) {
+  const entries=JSON.parse(storage.getItem(exportHistoryKey) ?? "[]");
+  if (!Array.isArray(entries)) throw new Error("Saved FanDuel export history is unreadable.");
+  return entries;
+}
+
+export function saveFanDuelExport(storage,template,contestId,result,now,lockAt) {
+  const record={version:1,status:"exported_not_confirmed",sport:template.sport,
+    slateId:contestId.split("-")[0],contestId,filename:result.filename,
+    exportedAt:new Date(now).toISOString(),
+    lockAt:Number.isFinite(lockAt) ? new Date(lockAt).toISOString() : null,
+    entries:result.assignments.map(entry=>({...entry,slots:entry.slots.map(slot=>{
+      const sourceTime=Date.parse(slot.projectionUpdatedAt);
+      return {...slot,projectionUpdatedAt:Number.isFinite(sourceTime) && sourceTime<=now ?
+        new Date(sourceTime).toISOString() : null};
+    })}))};
+  // Keep prior versions for the same contest, not just the latest build or export.
+  const history=[record,...readFanDuelExportHistory(storage)].slice(0,25);
+  storage.setItem(exportHistoryKey,JSON.stringify(history));
+  return history;
 }
