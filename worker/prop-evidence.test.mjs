@@ -37,6 +37,8 @@ test("eligibility requires exact matchup, fresh prices, stable role and agreemen
     [x=>x.players[0].games[0].minutes=4,"role_uncertain"],
     [x=>{x.availability=null;},"availability_unverified"],
     [x=>x.availability.reports.push({player:"José Example",team:"BOS",status:"Questionable",updatedAt:stamp}),"availability_hold"],
+    ...["Questionable (ankle)","Out — injury","Doubtful: knee","Day-to-day (wrist)","GTD"].map(status=>[
+      x=>x.availability.reports.push({player:"José Example",team:"BOS",status,updatedAt:stamp}),"availability_hold"]),
     [x=>x.quotes[0].awayTeam="Los Angeles Lakers","too_few_two_sided_books"],
     [x=>x.quotes=[],"no_fresh_exact_quote"],
     [x=>x.quotes[0].eventId="different-event","ambiguous_sportsbook_event"]
