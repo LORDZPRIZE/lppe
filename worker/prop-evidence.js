@@ -27,6 +27,36 @@ export function market(value) {
   const key=String(value ?? "").trim().toLowerCase();
   return Object.hasOwn(aliases,key) ? aliases[key] : key;
 }
+// A player can appear in both schedule shards. Keep both sets of games so
+// pregameObservations can deduplicate matches and drop disagreeing box scores.
+export function mergePropHistory(parts) {
+  const players = new Map();
+  for (const row of parts.flatMap(part => part.players)) {
+    const club = team(row.team), player = name(row.player);
+    if (!row.id || !club || !player) continue;
+    const key = JSON.stringify([String(row.id),club]);
+    const prior = players.get(key);
+    if (prior === null) continue;
+    if (prior && name(prior.player)!==player) {
+      players.set(key,null);
+      continue;
+    }
+    const games = Array.isArray(row.games) ? row.games : [];
+    if (prior) prior.games.push(...games);
+    else players.set(key,{...row,games:[...games]});
+  }
+  return [...players.values()].filter(Boolean);
+}
+
+function pregameStarter(starters,club,gameStart,now) {
+  const matching = starters.filter(item => team(item?.team)===club && Date.parse(item.start)===gameStart &&
+    fresh(item.checkedAt,now) && Array.isArray(item.starters));
+  if (matching.length!==1) return null;
+  const [row] = matching;
+  const names = new Set(row.starters.filter(player => typeof player==="string").map(name).filter(Boolean));
+  return row.starters.length===5 && names.size===5 ? {names,checkedAt:row.checkedAt} : null;
+}
+
 const average = values => values.reduce((sum,n)=>sum+n,0)/values.length;
 const fresh = (value,now) => {
   const age = now-Date.parse(value);
@@ -132,9 +162,8 @@ export function assessOffers(lines,context,now) {
       .filter(item=>Number.isFinite(value(item.values ?? [])));
     const values=gamesBefore.map(item=>value(item.values));
     const model=values.length>=4 ? boxProbability(offer.line,values,floor) : null;
-    const matchingStarters=starters.filter(item=>team(item.team)===club && Math.abs(Date.parse(item.start)-row.start)<=15*60000);
-    const starter=matchingStarters.length===1 && Array.isArray(matchingStarters[0].starters) ?
-      matchingStarters[0].starters.some(player=>name(player)===name(offer.player)) : undefined;
+    const lineup=pregameStarter(starters,club,row.start,now);
+    const starter=lineup?.names.has(name(offer.player));
     const {forecast:baseline=null,reason:marketIssue}=consensus(quotes,offer,game,now);
     const roleModel=minutesAdjustedMarket(gamesBefore,value,{starter,marketFloor:floor});
     row.forecasts={stats:model,market:baseline,roleChallenger:discreteMarketProbabilities(roleModel,offer.line)};
@@ -153,9 +182,8 @@ export function assessOffers(lines,context,now) {
       Math.abs(average(current.map(item=>item.minutes))-average(prior.map(item=>item.minutes)))>=7 ||
       (starter!==undefined && current.some(item=>item.starter!==starter)) ||
       (starter===undefined && new Set(gamesBefore.map(item=>item.starter)).size>1);
-    const starterCheckedAt=matchingStarters[0]?.checkedAt;
     const availableUntil=Math.max(propAvailabilityExpiry(availability,offer.player,club,row.start,now),
-      starter===true && fresh(starterCheckedAt,now) ? Date.parse(starterCheckedAt)+ageLimit : 0);
+      starter===true ? Date.parse(lineup.checkedAt)+ageLimit : 0);
     const reasons= held ? "availability_hold" : !availableUntil ? "availability_unverified" :
       !model ? "insufficient_games" : roleUncertain ? "role_uncertain" : marketIssue;
     return {...row,decisions:offer.sides.map(side=>{

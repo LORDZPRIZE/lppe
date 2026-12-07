@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
-import {assessOffers,captureOffers,updateScorecard} from "./prop-evidence.js";
+import {assessOffers,captureOffers,mergePropHistory,updateScorecard} from "./prop-evidence.js";
 import worker from "./lppe-api.js";
 
 const now=Date.parse("2026-11-27T23:45:00Z");
@@ -19,7 +19,7 @@ function context() {
     americanOdds:side==="MORE" ? -175 : 175,updatedAt:stamp,homeTeam:"Boston Celtics",awayTeam:"New York Knicks"
   })));
   return {schedule:[{id:"59",start,teams:["BOS","NYK"]}],players,quotes,
-    availability:{checkedAt:stamp,reports:[]},starters:[{team:"BOS",start,checkedAt:stamp,starters:["Jose Example"]}]};
+    availability:{checkedAt:stamp,reports:[]},starters:[{team:"BOS",start,checkedAt:stamp,starters:["Jose Example","Player Two","Player Three","Player Four","Player Five"]}]};
 }
 
 test("eligibility requires exact matchup, fresh prices, stable role and agreement",()=>{
@@ -115,4 +115,38 @@ test("fresh explicit availability is valid only for the matching game",()=>{
  assert.equal(decision.expiresAt,now+60000);
  c.availability.reports[0].eventStart="2026-11-29T00:00:00Z";
  assert.equal(assessOffers([offer],c,now)[0].decisions[0].reason,"availability_unverified");
+});
+
+test("only a fresh, complete, exact-game lineup can establish a starter",()=>{
+  for (const change of [
+    c=>c.starters[0].starters.pop(),
+    c=>c.starters[0].starters[4]="José Example",
+    c=>c.starters[0].start=new Date(Date.parse(start)+60000).toISOString(),
+    c=>c.starters[0].checkedAt=new Date(now+1000).toISOString(),
+    c=>c.starters[0].checkedAt=new Date(now-30*60000).toISOString(),
+    c=>c.starters.push({...c.starters[0]})
+  ]) {
+    const c=context();
+    change(c);
+    const [row]=assessOffers([offer],c,now);
+    assert.equal(row.starter,null);
+    assert.equal(row.decisions[0].reason,"availability_unverified");
+  }
+});
+
+test("combines split box scores without counting identical or disputed games",()=>{
+  const c=context();
+  const [player]=c.players;
+  const [a,b,d,e,f,g]=player.games;
+  const left={players:[{...player,games:[a,b,d,e]}]};
+  const right={players:[{...player,games:[{...b},{...d,values:[3,2,3,1]},f,g]}]};
+  for (const parts of [[left,right],[right,left]]) {
+    const [row]=assessOffers([offer],{...c,players:mergePropHistory(parts)},now);
+    assert.deepEqual(row.history.map(game=>game.date),[a,b,e,f,g].map(game=>game.date));
+    assert(row.forecasts.stats);
+    assert(row.forecasts.roleChallenger);
+  }
+  assert.equal(mergePropHistory([left,{players:[{...player,player:"Different Person"}]}]).length,0);
+  assert.equal(left.players[0].games.length,4);
+  assert.equal(right.players[0].games.length,4);
 });
