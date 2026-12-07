@@ -31,6 +31,7 @@ test("scheduled refresh saves compact live offers and reuses the validator witho
   const request = new Request("https://worker.example/api/prizepicks");
   assert.equal((await (await worker.fetch(request,env)).json()).scheduled,true);
   const provider = t.mock.method(globalThis,"fetch",async (url,options) => {
+    assert.equal(new URL(url).searchParams.get("league"),"NBA,NFL,NHL,WNBA,CFB,SOCCER,TENNIS,CS2,LOL");
     assert.equal(new URL(url).searchParams.get("view"),"compact");
     assert.equal(new URL(url).searchParams.get("limit"),"1000");
     if (options.headers["If-None-Match"]) {
@@ -44,7 +45,7 @@ test("scheduled refresh saves compact live offers and reuses the validator witho
   await worker.scheduled({scheduledTime:firstSlot},env);
   const first = await (await worker.fetch(request,env)).json();
   assert.equal(first.partial,true);
-  assert.deepEqual(first.lines,[{id:"pp_1",player:"José Smith",team:"BOS",market:"Points",
+  assert.deepEqual(first.lines,[{id:"pp_1",league:"NBA",player:"José Smith",team:"BOS",market:"Points",
     period:"Full Game",line:20.5,sides:[{side:"more",tier:"standard"},{side:"less",tier:"standard"}],
     eventStart,opponent:"NYK",openingLine:19.5,observedAt}]);
   assert.equal(first.lastRefresh.outcome,"saved");
@@ -90,6 +91,21 @@ test("scheduled refresh captures more than 100 NBA offers in one full-board requ
   assert.equal(board.lines.length,150);
   assert.equal(board.partial,false);
   assert.equal(board.scanStatus,"complete");
+});
+
+test("the shared PrizePicks snapshot retains distinct supported league identifiers", async t => {
+  const env={PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV()};
+  const request=new Request("https://worker.example/api/prizepicks");
+  const provider=t.mock.method(globalThis,"fetch",async url=>{
+    assert.equal(new URL(url).searchParams.get("league"),"NBA,NFL,NHL,WNBA,CFB,SOCCER,TENNIS,CS2,LOL");
+    return Response.json({data:[compactOffer,{...compactOffer,id:"nfl_1",league:"NFL",stat:"Pass Yards"}],
+      meta:{mode:"live",source_status:"fresh",observed_at:observedAt}});
+  });
+  await worker.scheduled({scheduledTime:firstSlot},env);
+  const board=await (await worker.fetch(request,env)).json();
+  assert.equal(provider.mock.callCount(),1);
+  assert.deepEqual(board.lines.map(line=>[line.id,line.league]),[["pp_1","NBA"],["nfl_1","NFL"]]);
+  assert.equal(board.evidence.some(row=>row.league==="NFL"),false);
 });
 
 test("scheduled refresh keeps a compact page with a continuation cursor marked partial", async t => {
@@ -165,8 +181,8 @@ test("an empty board recovers before tipoff while concurrent scans and cron shar
   await worker.fetch(scanRequest,env,ctx);
   assert.equal(recovery.length,10);
 
-  for (const hour of [21,22,23]) {
-    time = Date.parse("2026-12-01T"+hour+":15:00Z");
+  for (const slot of ["21:30","22:30"]) {
+    time = Date.parse("2026-12-01T"+slot+":00Z");
     await worker.scheduled({scheduledTime:time},env);
   }
   assert.equal(reads.length,3);
@@ -315,6 +331,9 @@ test("market ranks the median of fresh and complete exact-line sportsbook quotes
   assert.equal(ranked[0].chance,0.6);
   assert.equal(ranked[0].books,3);
   assert.equal(ranked[1].chance,0.4);
+  const nonBasketball = rank([{...prop,league:"NFL"}],odds,now);
+  assert.equal(nonBasketball[0].chance,null);
+  assert.match(nonBasketball[0].unavailable,/not validated for this league/);
   assert.equal(rank([prop],odds,Date.parse(observedAt)+1800000)[0].chance,null);
   assert.equal(rank([prop],[...odds,quote("Book F","MORE",-100,{eventId:"ambiguous"})],now)[0].chance,null);
 });
@@ -343,7 +362,7 @@ test("outside research uses only an unambiguous upcoming game and retains push c
   assert.equal(inspect({...data,players:[player,{...player,team:"NYK"}]},pick,now),null);
 });
 
-test("NBA slate partitions remain disjoint even when scoreboards overlap or arrive out of order", async () => {
+test("NBA slate partitions include today and the next slate without overlap", async () => {
   const code = await readFile(new URL("../functions/api/nba/model.js",import.meta.url),"utf8");
   const schedule = code.slice(code.indexOf("function slateGames"),code.indexOf("async function recentNBA"));
   const split = vm.runInNewContext(schedule+"\nslateGames",{
@@ -356,8 +375,10 @@ test("NBA slate partitions remain disjoint even when scoreboards overlap or arri
   const tomorrow = game("4","2026-11-24T00:00Z");
   const events = [third,first,tomorrow,second,second];
   const date = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles",dateStyle:"short"}).format(now);
-  assert.deepEqual(Array.from(split(events,date,0),game => game.id),["1","3"]);
-  assert.deepEqual(Array.from(split(events,date,1),game => game.id),["2"]);
+  const through = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles",dateStyle:"short"})
+    .format(Date.parse("2026-11-24T12:00:00Z"));
+  assert.deepEqual(Array.from(split(events,date,through,0),game => game.id),["1","3"]);
+  assert.deepEqual(Array.from(split(events,date,through,1),game => game.id),["2","4"]);
 });
 
 test("half-point estimates react to the spread and sum to one across sides", async () => {
@@ -377,7 +398,7 @@ test("half-point estimates react to the spread and sum to one across sides", asy
   assert.equal(push.chance,0.625);
 });
 
-test("pregame scheduling checks before tipoff and limits provider reads across schedule changes", async t => {
+test("pregame scheduling checks about an hour before tipoff and limits provider reads", async t => {
   const env = {PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV(),PRIZEPICKS_PREGAME_REFRESH:"1"};
   const day = "2026-11-22";
   const game = hour => ({id:String(hour),date:day+"T"+hour+":30:00Z",season:{type:2}});
@@ -391,16 +412,16 @@ test("pregame scheduling checks before tipoff and limits provider reads across s
   async function tick(slot) {
     await worker.scheduled({scheduledTime:Date.parse(day+"T"+slot+":00Z")},env);
   }
-  await tick("18:00");
+  await tick("17:15");
   assert.equal(requests,0);
-  await tick("18:15");
-  await tick("18:15");
+  await tick("17:30");
+  await tick("17:30");
   assert.equal(requests,1);
-  await tick("20:15");
-  await tick("22:15");
+  await tick("19:30");
+  await tick("21:30");
   assert.equal(requests,3);
   upcoming = [game(23)];
-  await tick("23:15");
+  await tick("22:30");
   assert.equal(requests,3);
   const request = new Request("https://worker.example/api/prizepicks");
   const board = await (await worker.fetch(request,env)).json();
@@ -528,6 +549,30 @@ test("pregame refresh skips a monthly limit and reclocks a still-upcoming game a
   const board = await (await worker.fetch(new Request("https://worker.example/api/prizepicks"),env)).json();
   assert.equal(board.quotaRemaining,42);
   assert.equal(board.quotaUnit,"credits");
+});
+
+test("daily props switch to the next Pacific slate when today's games are over", async () => {
+  const html = await readFile(new URL("../index.html",import.meta.url),"utf8");
+  const source = (from,to) => html.slice(html.indexOf(from),html.indexOf(to));
+  const now = Date.parse("2026-12-03T05:00:00Z");
+  const start = "2026-12-03T10:00:00Z";
+  const prop = {id:"next",player:"Next Slate Player",market:"Points",period:"Full Game",line:19.5,
+    side:"MORE",tier:"standard",eventStart:start,observedAt:new Date(now-5*60000).toISOString(),chance:.68};
+  let options;
+  const build = vm.runInNewContext(
+    source("function pickResearchCandidates","function automaticEvidence")+
+    source("function dailySportsbookResearch","function dailyBuilderButton")+"\ndailyPropCandidates",{
+      pacificDay:new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles"}),
+      supportedMarkets:new Map([["points","points"]]),
+      rankMarketProps:(_lines,_books,_now,opts)=>{options=opts;return [prop];},
+      estimateNBAProps:()=>({sides:[]}),availabilityHold:()=>false,
+      offerEvidenceDecision:()=>({reason:"market_below_threshold"}),
+      comparisonIssue:()=>"",modelPlayerKey:name=>name.toLowerCase(),pickKey:row=>row.id
+    });
+  const rows=build({lines:[prop]},[],{players:[],schedule:[{start,teams:["BOS","NYK"]}]},null,now);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].pick.id,"next");
+  assert.equal(options.slateDate,new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles"}).format(Date.parse(start)));
 });
 
 test("NBA stats estimates require the correct game, verified team and compatible opponent", async () => {
