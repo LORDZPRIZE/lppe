@@ -34,6 +34,24 @@ const fresh = (value,now) => {
 };
 const riskyAvailabilityStatus = status =>
   /^(?:out|doubtful|questionable|gtd|day[\s-]+to[\s-]+day|game[\s-]+time decision)\b/i.test(String(status ?? "").trim());
+const bookAliases = new Map([["thescorebet","penn"],["scorebet","penn"],["espnbet","penn"],["barstool","penn"],["fanduelus","fanduel"],["draftkingsus","draftkings"]]);
+export function canonicalPropBook(quote) {
+  const key = name(quote?.bookmakerKey).replace(/sportsbook$/,"");
+  const display = name(quote?.bookmaker).replace(/sportsbook$/,"");
+  const normalized = bookAliases.get(key) ?? key;
+  const label = bookAliases.get(display) ?? display;
+  return ["fanduel","draftkings","penn"].includes(label) ? label : normalized || label;
+}
+
+export function propAvailabilityExpiry(availability,player,club,gameStart,now) {
+  if (!fresh(availability?.checkedAt,now) || !Array.isArray(availability.reports)) return 0;
+  const verified = availability.reports.filter(report=>report && name(report.player)===name(player) &&
+    team(report.team)===team(club) && /^(?:available|active|confirmed available)$/i.test(String(report.status).trim()) &&
+    fresh(report.updatedAt,now) && Date.parse(report.eventStart)===gameStart);
+  if (!verified.length) return 0;
+  return Math.min(Date.parse(availability.checkedAt),Math.max(...verified.map(report=>Date.parse(report.updatedAt))))+ageLimit;
+}
+
 const outAvailabilityStatus = status => /^out\b/i.test(String(status ?? "").trim());
 const east = new Intl.DateTimeFormat("en-US",{year:"numeric",month:"2-digit",day:"2-digit",timeZone:"America/New_York"});
 function dateKey(time) {
@@ -58,15 +76,16 @@ function boxProbability(line,values,floor) {
 function consensus(quotes,offer,game,now) {
   if (offer.line%1 !== .5) return {reason:"line_not_half_point"};
   const expected = game.teams.map(team).sort().join("/");
-  const matching = quotes.filter(row=>name(row.player)===name(offer.player) && market(row.market)===market(offer.market) &&
-    row.line===offer.line && fresh(row.updatedAt,now) && Date.parse(row.eventStart)>now &&
+  const matching = quotes.filter(row=>row && (row.period==null || String(row.period).trim().toLowerCase()==="full game") &&
+    name(row.player)===name(offer.player) && market(row.market)===market(offer.market) &&
+    row.line===offer.line && Boolean(row.eventId) && fresh(row.updatedAt,now) && Date.parse(row.eventStart)>now &&
     Math.abs(Date.parse(row.eventStart)-Date.parse(game.start))<=15*60000 &&
     [row.homeTeam,row.awayTeam].map(team).sort().join("/")===expected);
   if (!matching.length) return {reason:"no_fresh_exact_quote"};
   if (new Set(matching.map(row=>row.eventId)).size !== 1) return {reason:"ambiguous_sportsbook_event"};
   const books = new Map();
   for (const quote of matching) {
-    const key = (quote.bookmakerKey || quote.bookmaker)?.trim().toLowerCase();
+    const key = canonicalPropBook(quote);
     if (!key || !["MORE","LESS"].includes(quote.side) || !Number.isFinite(quote.americanOdds) ||
         Math.abs(quote.americanOdds)<100) continue;
     const time = Date.parse(quote.updatedAt);
@@ -99,7 +118,7 @@ export function assessOffers(lines,context,now) {
     const club = team(offer.team), opponent = team(offer.opponent);
     const games = schedule.filter(game=>game.id && Math.abs(Date.parse(game.start)-start)<=15*60000 &&
       Date.parse(game.start)>now && game.teams.map(team).includes(club));
-    if (games.length!==1 || (opponent && !games[0].teams.map(team).some(code=>code===opponent && code!==club))) return pass("ambiguous_matchup");
+    if (games.length!==1 || !opponent || !games[0].teams.map(team).some(code=>code===opponent && code!==club)) return pass("ambiguous_matchup");
     const game = games[0];
     row.eventId=String(game.id);
     row.start=Date.parse(game.start);
@@ -121,7 +140,7 @@ export function assessOffers(lines,context,now) {
     row.forecasts={stats:model,market:baseline,roleChallenger:discreteMarketProbabilities(roleModel,offer.line)};
     row.history=gamesBefore;
     row.starter=starter ?? null;
-    const injuries=(availability?.reports ?? []).filter(report=>team(report.team)===club && name(report.player)===name(offer.player));
+    const injuries=(Array.isArray(availability?.reports) ? availability.reports : []).filter(report=>report && team(report.team)===club && name(report.player)===name(offer.player));
     const injury=injuries.filter(item=>Date.parse(item.updatedAt)<=now).sort((a,b)=>
       Date.parse(b.updatedAt)-Date.parse(a.updatedAt) || Number(riskyAvailabilityStatus(b.status))-Number(riskyAvailabilityStatus(a.status)))[0];
     row.availability=injury ?? null;
@@ -134,15 +153,17 @@ export function assessOffers(lines,context,now) {
       Math.abs(average(current.map(item=>item.minutes))-average(prior.map(item=>item.minutes)))>=7 ||
       (starter!==undefined && current.some(item=>item.starter!==starter)) ||
       (starter===undefined && new Set(gamesBefore.map(item=>item.starter)).size>1);
-    const hasAvailability=Array.isArray(availability?.reports) && fresh(availability.checkedAt,now);
-    const reasons= !hasAvailability ? "availability_unverified" : held ? "availability_hold" :
+    const starterCheckedAt=matchingStarters[0]?.checkedAt;
+    const availableUntil=Math.max(propAvailabilityExpiry(availability,offer.player,club,row.start,now),
+      starter===true && fresh(starterCheckedAt,now) ? Date.parse(starterCheckedAt)+ageLimit : 0);
+    const reasons= held ? "availability_hold" : !availableUntil ? "availability_unverified" :
       !model ? "insufficient_games" : roleUncertain ? "role_uncertain" : marketIssue;
     return {...row,decisions:offer.sides.map(side=>{
       const reason=reasons || (side.tier!=="standard" ? "alternate_tier" :
         baseline[side.side]<.60 ? "market_below_threshold" : model[side.side]<=.50 ? "stats_opposes" :
         Math.abs(baseline[side.side]-model[side.side])>.15 ? "models_disagree" : null);
       return {...side,status:reason ? "pass" : "eligible",reason,expiresAt:reason ? null :
-        Math.min(row.start,start,Date.parse(offer.observedAt)+ageLimit,baseline.expiresAt)};
+        Math.min(row.start,start,Date.parse(offer.observedAt)+ageLimit,baseline.expiresAt,availableUntil)};
     })};
   });
 }
