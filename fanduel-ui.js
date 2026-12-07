@@ -3,7 +3,7 @@ import {initializeContestResultsHistory} from "./fanduel-results-history.js";
 import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-cfb-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
-import { availabilityHold, availabilityHoldIds, availabilityLeagueForSport, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
+import { AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
@@ -293,15 +293,16 @@ async function verifyCurrentAvailability(selectedSport=sport.value) {
   if (!response.ok) throw new Error("Saved "+selectedSport+" availability reports are unavailable.");
   const data = await response.json();
   const latest = data.syncRuns?.find(run => run.leagueKey === leagueKey);
-  const observedAt = Date.parse(latest?.completedAt || latest?.observedAt);
-  const age = Date.now()-observedAt;
-  if (latest?.status !== "ok" || !Number.isFinite(observedAt) || age < -30000 || age > 36*60*60*1000 ||
+  const freshness = availabilitySyncFreshness(latest);
+  const observedAt = freshness.observedAt;
+  if (!freshness.fresh ||
       data.truncated === true || !Array.isArray(data.records)) throw new Error(selectedSport+" availability report is stale or could not be verified.");
   if (pool!==players || sport.value!==selectedSport) throw new Error("Player pool changed; retry.");
   availabilityHolds = availabilityHoldIds(pool,data.records,selectedSport);
   renderPlayers();
   byId("fdNewsStatus").textContent="PropLine "+selectedSport+" report updated "+new Date(observedAt).toLocaleString()+
-    " · "+availabilityHolds.size+" matching unavailable players held out.";
+    " · "+availabilityHolds.size+" matching unavailable players held out. Sync must be within "+
+    Math.round(AVAILABILITY_SYNC_MAX_AGE_MS/60000)+" minutes of lineup build.";
 }
 function injuryBlocked(error) {
   clearLineups();

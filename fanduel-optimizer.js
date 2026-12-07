@@ -6,6 +6,15 @@ export const roster = [
   ["UTIL", ["PG", "SG", "SF", "PF", "C"]], ["UTIL", ["PG", "SG", "SF", "PF", "C"]]
 ];
 export const salaryCap = 60000;
+export const AVAILABILITY_SYNC_MAX_AGE_MS = 45 * 60 * 1000;
+
+export function availabilitySyncFreshness(syncRun, now = Date.now(), maxAgeMs = AVAILABILITY_SYNC_MAX_AGE_MS) {
+  const observedAt = Date.parse(syncRun?.completedAt || syncRun?.observedAt || "");
+  const ageMs = now - observedAt;
+  const fresh = syncRun?.status === "ok" && Number.isFinite(observedAt) &&
+    ageMs >= -30_000 && ageMs <= maxAgeMs;
+  return {fresh, observedAt: Number.isFinite(observedAt) ? observedAt : null, ageMs};
+}
 
 export function automaticSlateChoice(slates,sport,selectedId,now = Date.now()) {
   const upcoming = slates.filter(slate => slate.lockAt == null || slate.lockAt > now);
