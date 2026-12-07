@@ -147,7 +147,7 @@ The report covers paired Brier score and log loss by sport and market. Exact tie
 
 Open **Board → Raw lines and results scorecard → Automatic Prop Scorecard**. The scheduled Cloudflare Worker records each available snapshot's received NBA offers, including passed sides, and preserves the original provider observation time. The archive can retain pregame exact-line sportsbook snapshots, team and starter evidence, availability, recent player history, and the stats and role-challenger forecasts. The existing capped sportsbook reader shares a 15-minute snapshot between the dashboard and scheduled job.
 
-Boards carry short-lived eligibility decisions tied to the exact offer ID, line, observation, tier and side. Automatic suggestions require a standard half-point line, an unambiguous game and player, a current availability feed, a stable role and agreement with fresh two-book consensus. The displayed evidence expires with the earliest source or game deadline. Passed lines can still be researched.
+Boards carry short-lived eligibility decisions tied to the exact offer ID, line, observation, tier and side. Automatic suggestions require a standard half-point line, an unambiguous game and player, fresh same-game availability confirmation (or a verified, freshly captured starter), a stable role and agreement with fresh two-book consensus. The displayed evidence expires with the earliest source or game deadline. Passed lines can still be researched.
 
 Once an hour, the Worker checks complete NBA box scores against recent private archive entries. It leaves missing or ambiguous results ungraded and records exact ties. The scorecard shows first captured observations per offer, line, tier and side over 14 days, while storage retains every captured snapshot for 90 days. Scorecards report eligibility, paper win/loss/tie results, calibration bins, and paired forecast errors. PrizePicks-specific settlements and payoffs require separate official records. The NBA role model is evaluated without changing published estimates. Continue collecting real offers and validate new markets on unseen games before enabling their automatic suggestions.
 
@@ -166,16 +166,16 @@ Supply up to 100 distinct local JSON files or HTTPS JSON feeds using repeatable
 `--quotes` arguments. Supplying explicit feeds replaces the default odds cache.
 Use a quote array or an object with a `lines` array. Each quote requires
 `player`, `market`, numeric `line`, `homeTeam`, `awayTeam`, `eventStart`,
-`updatedAt`, `bookmakerKey` (or `bookmaker`), `side` (`MORE` or `LESS`),
+`updatedAt`, `eventId`, `period` (`full game`), canonical `bookmakerKey` (or `bookmaker`), `side` (`MORE` or `LESS`),
 and numeric `americanOdds`. Use compatible source adapters to normalize other
 feed formats before importing them.
 
 The report counts input sources separately from bookmakers. It rejects stale
 quotes, started or mismatched games, alternate thresholds and incomplete price
-pairs. An eligible pick uses the median of at least two bookmakers' paired
+pairs. Both sides must come from one source-market snapshot (supply a common `snapshotId` if the source uses one). Mirrored books count once. A research estimate uses the median of at least two bookmakers' paired
 probabilities after removing their margins. The report requires a current
 standard PrizePicks offer at the same line and side. It builds two- and three-pick
-research lineups from distinct games when the availability check succeeds and
-enough eligible games exist. Estimates are single-leg market estimates.
+research lineups from distinct games only when each player has a fresh, explicit
+availability confirmation for that game. An empty injury list never verifies a player. Estimates are single-leg market estimates.
 The command makes no entries and reports an empty lineup list when evidence is
 insufficient.
