@@ -19,7 +19,7 @@ function context() {
     americanOdds:side==="MORE" ? -175 : 175,updatedAt:stamp,homeTeam:"Boston Celtics",awayTeam:"New York Knicks"
   })));
   return {schedule:[{id:"59",start,teams:["BOS","NYK"]}],players,quotes,
-    availability:{checkedAt:stamp,reports:[]},starters:[{team:"BOS",start,starters:["Jose Example"]}]};
+    availability:{checkedAt:stamp,reports:[]},starters:[{team:"BOS",start,checkedAt:stamp,starters:["Jose Example"]}]};
 }
 
 test("eligibility requires exact matchup, fresh prices, stable role and agreement",()=>{
@@ -35,7 +35,12 @@ test("eligibility requires exact matchup, fresh prices, stable role and agreemen
     [x=>x.schedule[0].teams[1]="LAL","ambiguous_matchup"],
     [x=>x.players.push({...x.players[0],id:"102"}),"ambiguous_player"],
     [x=>x.players[0].games[0].minutes=4,"role_uncertain"],
-    [x=>{x.availability=null;},"availability_unverified"],
+    [x=>{x.availability=null;x.starters=[];},"availability_unverified"],
+    [x=>{x.starters=[];},"availability_unverified"],
+    [x=>{x.starters[0].checkedAt="2026-11-26T23:00:00Z";},"availability_unverified"],
+    [x=>{x.starters=[];x.availability.reports.push({player:"Someone Else",team:"LAL",status:"Available",updatedAt:stamp,eventStart:start});},"availability_unverified"],
+    [x=>{x.starters=[];x.availability.reports.push({player:"José Example",team:"BOS",status:"Available",updatedAt:stamp,eventStart:"2026-11-29T00:00:00Z"});},"availability_unverified"],
+    [x=>{x.quotes[0].period="First Half";},"too_few_two_sided_books"],
     [x=>x.availability.reports.push({player:"José Example",team:"BOS",status:"Questionable",updatedAt:stamp}),"availability_hold"],
     ...["Questionable (ankle)","Out — injury","Doubtful: knee","Day-to-day (wrist)","GTD"].map(status=>[
       x=>x.availability.reports.push({player:"José Example",team:"BOS",status,updatedAt:stamp}),"availability_hold"]),
@@ -98,4 +103,16 @@ test("the dashboard drops approvals after line moves, recalls or evidence expiry
   assert.equal(diagnose(prop,board,Date.parse(start)).reason,"assessment_expired");
   assert.equal(diagnose({...prop,line:21},board,now).reason,"assessment_unavailable");
   assert.equal(label(diagnose({...prop,side:"LESS"},board,now).reason),"Sportsbook estimate is below 60%");
+});
+
+test("fresh explicit availability is valid only for the matching game",()=>{
+ const c=context();
+ c.starters=[];
+ c.availability.reports=[{player:"José Example",team:"BOS",status:"Available",updatedAt:stamp,eventStart:start}];
+ c.availability.reports[0].updatedAt=new Date(now-29*60000).toISOString();
+ const decision=assessOffers([offer],c,now)[0].decisions[0];
+ assert.equal(decision.status,"eligible");
+ assert.equal(decision.expiresAt,now+60000);
+ c.availability.reports[0].eventStart="2026-11-29T00:00:00Z";
+ assert.equal(assessOffers([offer],c,now)[0].decisions[0].reason,"availability_unverified");
 });
