@@ -33,7 +33,7 @@ test("scheduled refresh saves compact live offers and reuses the validator witho
   const provider = t.mock.method(globalThis,"fetch",async (url,options) => {
     assert.equal(new URL(url).searchParams.get("league"),"NBA,NFL,NHL,WNBA,CFB,SOCCER,TENNIS,CS2,LOL");
     assert.equal(new URL(url).searchParams.get("view"),"compact");
-    assert.equal(new URL(url).searchParams.get("limit"),"1000");
+    assert.equal(new URL(url).searchParams.get("limit"),"100");
     if (options.headers["If-None-Match"]) {
       assert.equal(options.headers["If-None-Match"],'"1"');
       return new Response(null,{status:304});
@@ -67,20 +67,22 @@ test("scheduled refresh saves compact live offers and reuses the validator witho
   assert.equal(provider.mock.callCount(),calls);
 });
 
-test("scheduled refresh captures more than 100 NBA offers in one full-board request", async t => {
+test("scheduled refresh never paginates a one-credit compact board or reuses a previous query validator", async t => {
   const env = {PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV()};
   const request = new Request("https://worker.example/api/prizepicks");
-  const rows = Array.from({length:150},(_,index)=>({...compactOffer,
+  const rows = Array.from({length:100},(_,index)=>({...compactOffer,
     id:"pp_full_"+index,player:"Player "+index
   }));
   assert.equal((await (await worker.fetch(request,env)).json()).scheduled,true);
-  const provider = t.mock.method(globalThis,"fetch",async url => {
+  await env.PRIZEPICKS_BOARD.put("board",JSON.stringify({lines:[]}),{metadata:{etag:'"old-large-page"'}});
+  const provider = t.mock.method(globalThis,"fetch",async (url,options) => {
     const parsed = new URL(url);
-    assert.equal(parsed.searchParams.get("limit"),"1000");
+    assert.equal(parsed.searchParams.get("limit"),"100");
     assert.equal(parsed.searchParams.get("cursor"),null);
+    assert.equal(options.headers["If-None-Match"],undefined);
     return Response.json({data:rows,meta:{
-      mode:"live",source_status:"fresh",observed_at:observedAt
-    }});
+      mode:"live",source_status:"fresh",next_cursor:"pp_next_page",observed_at:observedAt
+    }},{headers:{"X-Credits-Cost":"1","X-Credits-Remaining":"96"}});
   });
 
   await worker.scheduled({scheduledTime:firstSlot},env);
@@ -88,9 +90,11 @@ test("scheduled refresh captures more than 100 NBA offers in one full-board requ
   const board = await (await worker.fetch(request,env)).json();
   assert.equal(provider.mock.callCount(),1);
   assert.equal(board.lastRefresh.outcome,"saved");
-  assert.equal(board.lines.length,150);
-  assert.equal(board.partial,false);
-  assert.equal(board.scanStatus,"complete");
+  assert.equal(board.lines.length,100);
+  assert.equal(board.partial,true);
+  assert.equal(board.scanStatus,"page_limit");
+  assert.equal(board.quotaRemaining,96);
+  assert.equal(board.quotaUnit,"credits");
 });
 
 test("the shared PrizePicks snapshot retains distinct supported league identifiers", async t => {
@@ -113,7 +117,7 @@ test("scheduled refresh keeps a compact page with a continuation cursor marked p
   const request = new Request("https://worker.example/api/prizepicks");
   assert.equal((await (await worker.fetch(request,env)).json()).scheduled,true);
   const provider = t.mock.method(globalThis,"fetch",async url => {
-    assert.equal(new URL(url).searchParams.get("limit"),"1000");
+    assert.equal(new URL(url).searchParams.get("limit"),"100");
     return Response.json({data:[compactOffer],meta:{
       mode:"live",source_status:"partial",next_cursor:"pp_next_page",observed_at:observedAt
     }});
