@@ -1063,3 +1063,26 @@ test("delayed cron timestamps use the nominal prop slot and never spend twice",a
  assert.equal(providerReads,1);
  assert.deepEqual(entries.get("budget").slots,[scheduledAt]);
 });
+
+test("board evidence exposes canonical IDs and source-time start for a paper capture, without player history",async t=>{
+ const slot=Date.parse("2026-12-01T18:00:00Z");
+ const start="2026-12-01T18:15:00Z";
+ t.mock.method(Date,"now",()=>slot);
+ const env={PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV()};
+ t.mock.method(globalThis,"fetch",async url=>{
+  if (url.includes("prizepicksapi.com")) return Response.json({
+   data:[{...compactOffer,line:20,starts_at:start,observed_at:new Date(slot).toISOString()}],meta:{mode:"live"}
+  });
+  return Response.json({players:[{player:"José Smith",id:"13",team:"BOS",games:[]}],
+   schedule:[{id:"game-10",start,teams:["BOS","NYK"]}]});
+ });
+ await worker.scheduled({scheduledTime:slot},env);
+ const board=await (await worker.fetch(new Request("https://worker.example/api/prizepicks"),env)).json();
+ const [row]=board.evidence;
+ assert.equal(row.eventId,"game-10");
+ assert.equal(row.playerId,"13");
+ assert.equal(row.stat,"points");
+ assert.equal(row.start,Date.parse(start));
+ assert.equal(row.history,undefined);
+ assert.equal(row.forecasts,undefined);
+});

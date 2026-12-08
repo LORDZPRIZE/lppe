@@ -272,6 +272,10 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <ul id="todayGameCoverageList"></ul>
   </details>
   <ol id="todayPicksCards" class="daily-picks"></ol>
+  <details id="sportCoverage" class="disclosure daily-research">
+   <summary>Prop coverage by sport</summary>
+   <div id="sportCoverageContent" style="overflow-x:auto"><p class="sub">Loading feed coverage…</p></div>
+  </details>
   <section class="daily-research" aria-labelledby="dailyReviewHeading">
    <h3 id="dailyReviewHeading">Daily NBA Review · Target: 10</h3>
    <p id="dailyReviewStatus" class="sub" role="status">Checking fresh PrizePicks offers…</p>
@@ -282,7 +286,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <p id="dailyPublishedStatus" class="sub" role="status">Checking the daily research list…</p>
    <ol id="dailyPublishedList" class="daily-picks"></ol>
   </section>
-  <p class="sub"><a href="#nbaPropRankings">Full prop board</a> · <a href="#autoPropScorecard">Results</a> · <a href="https://prizepicksapi.com/?ref=attribution">PrizePicks board data</a></p>
+  <p class="sub"><a href="#nbaPropRankings">Full prop board</a> · <a href="#paperCapture">Save a paper card</a> · <a href="#autoPropScorecard">Results</a> · <a href="https://prizepicksapi.com/?ref=attribution">PrizePicks board data</a></p>
  </section>
 </div>
 <div data-view="nbaPropRankings" hidden>
@@ -511,6 +515,11 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <ul id="builderRecheckResults" hidden></ul>
   </div>
  </section>
+ <section class="section" id="paperCapture" aria-labelledby="paperCaptureHeading">
+  <h2 id="paperCaptureHeading">Save a paper card</h2>
+  <p class="sub">Record the exact line, side, and quoted returns before tipoff. This is a private practice record, not a PrizePicks entry.</p>
+  <div id="paperCaptureContent"><p class="sub">Loading paper capture…</p></div>
+ </section>
  <section class="section" aria-labelledby="entryCompareHeading">
   <h2 id="entryCompareHeading">Compare PrizePicks Entries</h2>
   <p class="sub">Select 2 to 6 ranked props from different games, then enter the total return shown for each paying outcome on PrizePicks. Estimates assume independent games and full settlement. Whole-number lines are excluded because they can tie.</p>
@@ -657,6 +666,8 @@ function setAPIStatus(message, color) {
 let props=[];
 let nextPropId=0;
 let selected=[];
+let paperCaptureUI;
+let renderCoveragePanel;
 let lastResult=null;
 const MAX_PICKS = 6;
 function normalCDF(x){
@@ -819,6 +830,7 @@ function render(){
   button.setAttribute("aria-pressed",String(active));
  }
  renderBuilderEstimate();
+ paperCaptureUI?.refresh();
 }
 
 function builderGame(offer) {
@@ -3219,6 +3231,7 @@ function renderTodayPicks() {
  list.replaceChildren();
  timing.hidden = true;
  renderFeedRefresh(board || latestFeedHealth,now);
+ const sportCoverageExpiry=updatePropCoverage(now)?.expiresAt ?? Infinity;
  const passSummary = document.getElementById("todayPassSummary");
  passSummary.textContent = summarizePropPasses(board,now,slateDate);
  passSummary.hidden = !passSummary.textContent;
@@ -3230,7 +3243,7 @@ function renderTodayPicks() {
    modelState:nbaModelState,scheduleKnown:Array.isArray(latestModel?.schedule),hasUpcoming
   });
   showNextPrizePicksSnapshot(timing,now);
-  const expiry=Math.min(coverage.expiresAt,researchExpiry,reviewExpiry);
+  const expiry=Math.min(coverage.expiresAt,researchExpiry,reviewExpiry,sportCoverageExpiry);
   if (Number.isFinite(expiry)) todayPicksExpiry = setTimeout(renderTodayPicks,expiry-now+1);
   return;
  }
@@ -3240,7 +3253,7 @@ function renderTodayPicks() {
  status.textContent = verified ? verified+" "+(verified===1 ? "side passed" : "sides passed")+" LPPE’s checks"+
   (research ? " and "+research+" research leads." : " from the current board.") :
   "No sides passed LPPE’s checks. Showing "+research+" research leads only.";
- const expiries = [coverage.expiresAt,researchExpiry,reviewExpiry];
+ const expiries = [coverage.expiresAt,researchExpiry,reviewExpiry,sportCoverageExpiry];
  for (const {pick,source,saved,report} of rows) {
   const item = document.createElement("li");
   const name = document.createElement("strong");
@@ -3656,6 +3669,7 @@ for (const id of ["researchPlayer","researchMarket","researchSide","researchLine
 }
 
 function useLatestBoard() {
+ paperCaptureUI?.refresh();
  renderNBAResearch();
  renderSportsbookOpportunities();
  renderBuilderEstimate();
@@ -3986,6 +4000,29 @@ document.addEventListener("visibilitychange",loadDailyPropResearch);
 setInterval(refreshVisibleBoard,scanInterval);
 document.addEventListener("visibilitychange",refreshVisibleBoard);
 window.addEventListener("pageshow",refreshVisibleBoard);
+
+function updatePropCoverage(now = Date.now()) {
+ if (!renderCoveragePanel) return;
+ return renderCoveragePanel(document.getElementById("sportCoverageContent"),latestBoard?.prizePicks ?? latestFeedHealth,{
+  now,decide:offerEvidenceDecision,hold:availabilityHold,labelReason:passReasonLabel
+ });
+}
+import("/prop-sport-coverage.js?v=1").then(({renderSportCoverage})=>{
+ renderCoveragePanel=renderSportCoverage;
+ updatePropCoverage();
+}).catch(()=>{
+ document.getElementById("sportCoverageContent").textContent="Sport coverage could not load. Refresh the page to retry.";
+});
+import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
+ paperCaptureUI=mountPaperCapture(document.getElementById("paperCaptureContent"),{
+  getBoard:()=>latestBoard?.prizePicks,
+  getSelected:()=>props.filter(prop=>selected.includes(prop.id)).map(prop=>prop.offer).filter(Boolean)
+ });
+ paperCaptureUI?.refresh();
+}).catch(()=>{
+ document.getElementById("paperCaptureContent").textContent="Paper capture could not load. Refresh the page to retry.";
+});
+
 </script>
 </body>
 </html>
