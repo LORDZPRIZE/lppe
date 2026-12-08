@@ -406,6 +406,9 @@ textarea {
   <button type="button" id="fdCfbSnapshotDownload" hidden>Download CFB contest snapshots</button>
   <button type="button" id="fdNflSnapshotDownload" hidden>Download NFL pre-lock snapshots</button>
   <p id="fdNflSnapshotStatus" role="status"></p>
+  <label class="checkbox-label"><input type="checkbox" id="fdPaperAuto"> Automatically save a 20-lineup NBA Main paper benchmark</label>
+  <p>Load NBA Main and keep this tab visible and the computer awake in the last 30 minutes before lock. LPPE saves two paper builds on this device. The final leaderboard CSV is still imported manually. No entries are submitted.</p>
+  <p id="fdPaperAutoStatus" role="status">Automatic paper benchmark is off.</p>
   <button type="button" id="fdBuildHistory">Download saved pre-lock builds</button>
   <p id="fdHistoryStatus" role="status"></p>
   <button type="button" id="fdExactExportDownload" disabled>Download exact FanDuel exports</button>
@@ -446,7 +449,7 @@ textarea {
  </section>
 </main>
 <script type="module">
-import("/fanduel-ui.js?release=paired-nba-review").catch(() => {
+import("/fanduel-ui.js?release=automatic-paper-nba").catch(() => {
   document.getElementById("fdStatus").textContent =
     "The optimizer could not start. Reload the page and try again.";
 });

@@ -1,3 +1,4 @@
+import {paperNBAReady,paperNBARecord,runPaperWorker} from "./fanduel-nba-paper-auto.js";
 import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries,readFanDuelExportHistory,saveFanDuelExport,matchFanDuelExportReview} from "./fanduel-entry-export.js";
 import {initializeContestResultsHistory} from "./fanduel-results-history.js";
 import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-cfb-snapshot.js";
@@ -1325,7 +1326,8 @@ async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "") 
     clearLineups();
     clearRemoval();
     slateLockAt = data.lockAt;
-    loadedLiveSlate = {id:previousId,updatedAt:data.updatedAt,date:data.date,name:data.label+" · "+data.date,baseline,projectionText};
+    loadedLiveSlate = {id:previousId,updatedAt:data.updatedAt,date:data.date,name:data.label+" · "+data.date,label:data.label,
+      completeSalaryPool:data.poolType==="salary feed" && data.listedPlayerCount===data.players.length,baseline,projectionText};
     loadedSalaryFile = loadedSlateKey = undefined;
     importedSlateName = undefined;
     players = selectedPlayers;
@@ -2018,6 +2020,76 @@ function saveBuildHistory(baseline,ownershipForecast,comparison,news,newsCompari
     byId("fdHistoryStatus").textContent = "Build history could not be saved on this device.";
   }
 }
+const paperAuto=byId("fdPaperAuto");
+const paperStatus=byId("fdPaperAutoStatus");
+const paperPreference="lppe-nba-paper-auto-v1";
+try { paperAuto.checked=localStorage.getItem(paperPreference)==="on"; } catch {}
+let paperBusy=false;
+async function maybeFreezeNBAPaper() {
+  const slate=loadedLiveSlate, lockAt=slateLockAt, now=Date.now();
+  if (!paperAuto.checked) {paperStatus.textContent="Automatic paper benchmark is off.";return;}
+  if (!paperNBAReady({enabled:sport.value==="NBA",visible:!document.hidden,slate,lockAt,now,
+    busy:paperBusy || autoRequest || optimizer || build.disabled})) return;
+  const key=historyPrefix+JSON.stringify(["NBA",slate.id,lockAt]);
+  const attempt=key+"/auto-attempt";
+  // Keep attempt markers outside the history prefix: only records belong in exports.
+  const markerKey="lppe-paper-attempt/"+attempt.slice(historyPrefix.length);
+  const run=async ()=>{
+    if (paperBusy || document.hidden || !paperAuto.checked || loadedLiveSlate!==slate || lockAt-Date.now()<180000) return;
+    paperBusy=true;
+    try {
+      const existing=JSON.parse(localStorage.getItem(key)) || {};
+      if (existing.automaticTop3 && existing.automaticTop3Baseline) {
+        paperStatus.textContent="Automatic NBA paper pair is saved on this device.";
+        return;
+      }
+      if (localStorage.getItem(markerKey)) return;
+      localStorage.setItem(markerKey,String(now));
+      for (let index=localStorage.length-1;index>=0;index--) {
+        const prior=localStorage.key(index);
+        if (prior?.startsWith("lppe-paper-attempt/") && now-Number(localStorage.getItem(prior))>7*86400000) localStorage.removeItem(prior);
+      }
+      paperStatus.textContent="Checking NBA availability and building two paper portfolios…";
+      const selected=players;
+      const response=await fetch("https://lppe-api.lord-joseph.workers.dev/api/availability?league=nba",
+        {cache:"no-store",signal:AbortSignal.timeout(12000)});
+      if (!response.ok) throw new Error("NBA availability is unavailable.");
+      const availability=await response.json();
+      const last=availability.syncRuns?.find(row=>row.leagueKey==="nba");
+      if (!availabilitySyncFreshness(last).fresh || availability.truncated===true || !Array.isArray(availability.records)) {
+        throw new Error("NBA availability is stale or incomplete.");
+      }
+      if (!paperAuto.checked || loadedLiveSlate!==slate || players!==selected || Date.now()>=lockAt) {
+        throw new Error("The NBA slate changed while checking availability.");
+      }
+      const held=availabilityHoldIds(selected,availability.records,"NBA");
+      const pool=selected.filter(p=>!held.has(p.id) && !availabilityHold(p.status) && !unavailable(p.status) &&
+        p.selection!=="exclude" && Number.isFinite(p.points)).map(p=>({...p,selection:"available",maxExposure:60}));
+      const preferred=Number(byId("fdFieldSize").value);
+      const fieldSize=Number.isInteger(preferred) && preferred>20 && preferred<=50000 ? preferred : 19841;
+      const startedAt=Date.now();
+      const data=await runPaperWorker(pool,fieldSize);
+      const pair=paperNBARecord({data,slate,lockAt,startedAt,finishedAt:Date.now(),fieldSize});
+      if (!pair) throw new Error("Both complete 20-lineup builds must finish before lock.");
+      if (!paperAuto.checked || loadedLiveSlate!==slate) throw new Error("The automatic build was turned off or the slate changed.");
+      const latest=JSON.parse(localStorage.getItem(key)) || {};
+      localStorage.setItem(key,JSON.stringify({...latest,...pair}));
+      paperStatus.textContent="Saved 20 tournament and 20 projected-points paper lineups. Nothing was submitted.";
+    } catch(error) {paperStatus.textContent="Paper build not saved: "+error.message;}
+    finally {paperBusy=false;}
+  };
+  if (navigator.locks) await navigator.locks.request(key,{ifAvailable:true},lock=>lock ? run() : undefined);
+  else await run();
+}
+paperAuto.addEventListener("change",()=>{
+  try { localStorage.setItem(paperPreference,paperAuto.checked ? "on" : "off"); } catch {}
+  if (paperAuto.checked) paperStatus.textContent="Waiting for the pre-lock window on a loaded NBA Main slate.";
+  void maybeFreezeNBAPaper();
+});
+setInterval(maybeFreezeNBAPaper,60000);
+document.addEventListener("visibilitychange",maybeFreezeNBAPaper);
+if (paperAuto.checked) paperStatus.textContent="Waiting for the pre-lock window on a loaded NBA Main slate.";
+
 function readBuildHistory() {
   return Object.keys(localStorage).filter(key => key.startsWith(historyPrefix))
     .map(key => JSON.parse(localStorage.getItem(key)));

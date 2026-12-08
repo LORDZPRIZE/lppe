@@ -148,7 +148,7 @@ export function enteredNBAIds(text) {
 export function readNBAArchive(text) {
   const records=JSON.parse(text);
   if (!Array.isArray(records)) throw new Error("Choose a downloaded LPPE NBA build history JSON.");
-  const versions=["first","latest","tournament","projection","initialTournament","initialBaseline","initialTop3","initialTop3Baseline","initialTop100","initialComparison"];
+  const versions=["first","latest","tournament","projection","initialTournament","initialBaseline","initialTop3","initialTop3Baseline","automaticTop3","automaticTop3Baseline","initialTop100","initialComparison"];
   const valid=[];
   for (const record of records) {
     const accepted={};
@@ -179,13 +179,13 @@ export function pairHeldOut(rows,replay,target) {
   const label=value=>String(value || "").trim().toLowerCase().replace(/\s*·\s*\d{4}-\d{2}-\d{2}$/, "")
     .replace(/^(?:fanduel\s+)?nba\s+/, "").replace(/\s+slate$/, "").trim();
   const complete=item=>item.total>0 && item.scored===item.total && item.requested===item.total && Number.isInteger(item.hits);
-  const baselineVersions=target === "top3" ? {initialTop3:"initialTop3Baseline"} :
+  const baselineVersions=target === "top3" ? {automaticTop3:"automaticTop3Baseline",initialTop3:"initialTop3Baseline"} :
     {initialTournament:"initialBaseline",initialTop100:"initialComparison"};
   const candidates=replay.filter(item=>Object.hasOwn(baselineVersions,item.version) &&
     (target !== "top3" || (item.target === "top3" && item.top3?.top3Places > 0)) &&
     complete(item) && Date.parse(item.capturedAt)<Date.parse(item.lockAt) &&
     easternLockLabel(item.lockAt)===info["Start Time"] && label(item.slate)===label(info.Slate))
-    .sort((a,b)=>Date.parse(a.capturedAt)-Date.parse(b.capturedAt));
+    .sort((a,b)=>Number(b.version==="automaticTop3")-Number(a.version==="automaticTop3") || Date.parse(a.capturedAt)-Date.parse(b.capturedAt));
   for (const tournament of candidates) {
     const baselineVersion=baselineVersions[tournament.version];
     const projection=replay.find(item=>item.recordIndex===tournament.recordIndex && item.version===baselineVersion &&
