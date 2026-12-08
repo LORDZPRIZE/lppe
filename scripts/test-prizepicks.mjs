@@ -1037,3 +1037,29 @@ test("board snapshot is readable before evidence enrichment finishes",async t=>{
  assert.equal(provider.mock.calls.filter(call=>call.arguments[0].includes("prizepicksapi.com")).length,1);
  assert.equal((await (await worker.fetch(request,env)).json()).evidence.length,1);
 });
+
+
+test("delayed cron timestamps use the nominal prop slot and never spend twice",async t=>{
+ const scheduledAt="2026-12-08T23:45:00.000Z";
+ const slot=Date.parse(scheduledAt);
+ t.mock.method(Date,"now",()=>slot+15000);
+ const env={PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV(),PRIZEPICKS_PREGAME_REFRESH:"1"};
+ const entries=new Map();
+ const coordinator=new PrizePicksRefresh({storage:{get:async k=>entries.get(k),put:async(k,v)=>entries.set(k,v)}},env);
+ env.PRIZEPICKS_REFRESH={getByName:()=>({fetch:(url,opts)=>coordinator.fetch(new Request(url,opts))})};
+ let providerReads=0;
+ t.mock.method(globalThis,"fetch",async url=>{
+  if (url.includes("espn.com")) return Response.json({events:[{id:"tip",date:"2026-12-09T00:00:00Z",season:{type:2}}]});
+  assert.equal(new URL(url).searchParams.get("league"),"NBA");
+  providerReads++;
+  return Response.json({data:[{...compactOffer,starts_at:"2026-12-09T00:00:00Z",
+    line:20,observed_at:new Date(slot+15000).toISOString()}],meta:{mode:"live"}});
+ });
+ await worker.scheduled({scheduledTime:slot+15000},env);
+ await worker.scheduled({scheduledTime:slot+24000},env);
+ const board=await (await worker.fetch(new Request("https://worker.example/api/prizepicks"),env)).json();
+ assert.equal(board.lastSuccessfulCheckAt,scheduledAt);
+ assert.equal(board.lastRefresh.outcome,"saved");
+ assert.equal(providerReads,1);
+ assert.deepEqual(entries.get("budget").slots,[scheduledAt]);
+});
