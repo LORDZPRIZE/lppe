@@ -2,7 +2,7 @@ import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries,readF
 import {initializeContestResultsHistory} from "./fanduel-results-history.js";
 import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-cfb-snapshot.js";
 import {makeNflSnapshot,saveNflSnapshot,readStoredNflSnapshots} from "./fanduel-nfl-snapshot.js";
-import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
+import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,comparePairedNBAResults,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
 import { AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
 
@@ -1840,6 +1840,35 @@ byId("fdContestReview").addEventListener("submit",async event => {
         output.append(note);
       }
       const top3Pair=pairHeldOut(rows,replay,"top3");
+      const comparison=comparePairedNBAResults(rows,records,top3Pair || paired);
+      if (comparison) {
+        const panel=document.createElement("section");
+        const title=document.createElement("h3");
+        title.textContent="Tournament vs projected points";
+        const context=document.createElement("p");
+        context.textContent="Same slate, original pre-lock builds, same number of lineups. Both are hypothetical replays, not actual entries.";
+        panel.append(title,context);
+        const table=document.createElement("table"), head=table.createTHead().insertRow();
+        for (const label of ["Metric","Tournament","Projected points"]) {
+          const th=document.createElement("th");th.scope="col";th.textContent=label;head.append(th);
+        }
+        const body=table.createTBody();
+        for (const [label,read] of [
+          ["Lineups",a=>a.size],["Best fantasy points",a=>a.bestPoints.toFixed(1)],["Best paper finish",a=>a.bestRank],
+          ["Lineups in top 1%",a=>a.top1],["Lineups in top 3%",a=>a.top3],["Distinct rosters",a=>a.distinct],
+          ["Lineups also found in actual field",a=>a.matchingField]
+        ]) {
+          const row=body.insertRow();
+          for (const value of [label,read(comparison.tournament),read(comparison.projection)]) row.insertCell().textContent=value ?? "Unavailable";
+        }
+        const wrap=document.createElement("div");wrap.className="tablewrap";wrap.append(table);panel.append(wrap);
+        if (comparison.covered!==comparison.fieldSize) {
+          const coverage=document.createElement("p");
+          coverage.textContent="Field duplication unavailable: only "+comparison.covered+" of "+comparison.fieldSize+" scored entries include all nine player IDs.";
+          panel.append(coverage);
+        }
+        output.append(panel);
+      }
       if (top3Pair) {
         const key="lppe-fd-top3-benchmark-v1";
         const history=JSON.parse(localStorage.getItem(key) || "{}");

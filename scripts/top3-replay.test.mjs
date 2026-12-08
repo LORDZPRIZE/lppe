@@ -6,7 +6,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {finalizedField,wilsonInterval} from "../fanduel-contest-metrics.js";
 import {reviewContest,scoreSavedBuilds} from "../fanduel-optimizer.js";
-import {pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "../fanduel-nba-review.js";
+import {comparePairedNBAResults,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "../fanduel-nba-review.js";
 
 function fixture() {
   const lineup=Array.from({length:9},(_,i)=>({id:"123-"+i}));
@@ -80,4 +80,29 @@ test("NBA contest command reproduces paired holdout results from files and rejec
  } finally {
    rmSync(root,{recursive:true,force:true});
  }
+});
+
+test("paired NBA report includes top one percent and verifies exact field roster coverage",()=>{
+ const {rows,records}=fixture();
+ const tournament=records[0].initialTop3.lineups[0].map(x=>x.id);
+ const other=records[0].initialTop3Baseline.lineups[0].map(x=>x.id);
+ const lineup=ids=>ids.map(id=>"Player ("+id+")").join(" ");
+ rows.forEach((row,i)=>{
+  // Complete but distinct opponent rosters, with one actual match to the tournament.
+  row.lineup=lineup(i===0 ? [...tournament].reverse() : [...other.slice(0,8),"999-"+i]);
+ });
+ const result=scoreSavedBuilds(rows,records,reviewContest(rows).cutoff);
+ const pair=pairHeldOut(rows,result,"top3");
+ const comparison=comparePairedNBAResults(rows,records,pair);
+ assert.equal(comparison.tournament.top1,1);
+ assert.equal(comparison.projection.top1,0);
+ assert.equal(comparison.tournament.bestRank,1);
+ assert.equal(comparison.tournament.matchingField,1);
+ assert.equal(comparison.projection.matchingField,0);
+ rows[3].lineup=lineup(Array(9).fill(other[0]));
+ const partial=comparePairedNBAResults(rows,records,pair);
+ assert.equal(partial.covered,99);
+ assert.equal(partial.tournament.matchingField,null);
+ assert.equal(partial.projection.matchingField,null);
+ assert.equal(comparePairedNBAResults(rows.slice(0,-1),records,pair),null);
 });

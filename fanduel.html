@@ -415,7 +415,7 @@ textarea {
    <label>FanDuel username (optional) <input id="fdReviewUser" placeholder="Your exact FanDuel username"></label>
    <label>LPPE lineup review CSV (optional, for projection source and timestamp audit) <input id="fdProjectionReview" type="file" accept=".csv,text/csv"></label>
    <label>Saved NBA builds from another device (optional JSON) <input id="fdReplayArchive" type="file" accept=".json,application/json"></label>
-   <button type="submit">Compare with first and top 20</button>
+   <button type="submit">Review standings and compare saved builds</button>
   </form>
   <p id="fdContestResult" role="status"></p>
   <details id="fdContestHistoryPanel" open>
@@ -446,7 +446,7 @@ textarea {
  </section>
 </main>
 <script type="module">
-import("/fanduel-ui.js?release=automatic-export-matching").catch(() => {
+import("/fanduel-ui.js?release=paired-nba-review").catch(() => {
   document.getElementById("fdStatus").textContent =
     "The optimizer could not start. Reload the page and try again.";
 });

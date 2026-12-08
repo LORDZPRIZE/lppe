@@ -208,3 +208,33 @@ export function summarizeTop3Pairs(pairs, target) {
   return {count,tournament,projection,improved,regressed,
     tournamentInterval:wilsonInterval(tournament,count),projectionInterval:wilsonInterval(projection,count)};
 }
+
+
+// Replay metrics use the same finalized field and first matched pre-lock pair.
+// Missing exact roster IDs never count as evidence that a lineup was unique.
+export function comparePairedNBAResults(rows,records,pair) {
+  const field=finalizedField(rows);
+  if (!field || !pair) return null;
+  const rosterKey=ids=>ids.length===9 && new Set(ids).size===9 &&
+    ids.every(id=>typeof id==="string" && /^\d+-\d+$/.test(id)) ? [...ids].sort().join("|") : null;
+  const fieldKeys=new Map();
+  let covered=0;
+  for (const row of field) {
+    const ids=Array.from((row.lineup || "").matchAll(/\((\d+-\d+)\)/g),match=>match[1]);
+    const key=rosterKey(ids);
+    if (!key) continue;
+    covered++;
+    fieldKeys.set(key,(fieldKeys.get(key) || 0)+1);
+  }
+  const summary=item=>{
+    const lineups=records[item.recordIndex]?.[item.version]?.lineups;
+    if (!lineups || lineups.length!==item.total) return null;
+    const keys=lineups.map(lineup=>rosterKey(lineup.map(player=>player.id)));
+    if (keys.some(key=>!key)) return null;
+    return {size:keys.length,bestPoints:item.best,bestRank:item.top3?.bestRank ?? null,
+      top1:item.top1?.count ?? null,top3:item.top3?.top3Count ?? null,distinct:new Set(keys).size,
+      matchingField:covered===field.length ? keys.filter(key=>fieldKeys.has(key)).length : null};
+  };
+  const tournament=summary(pair.tournament), projection=summary(pair.projection);
+  return tournament && projection ? {tournament,projection,covered,fieldSize:field.length} : null;
+}
