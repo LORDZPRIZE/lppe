@@ -951,3 +951,33 @@ test("pass explanations distinguish old lines, unavailable players, roles, and m
  assert.equal(summary(board,now,"today",approved,()=>false),"");
  assert.match(html,/explanation.textContent="Why LPPE passed:/);
 });
+
+
+test("daily review fills ten distinct current props without treating a pass as a pick",async ()=>{
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const source=html.slice(html.indexOf("function passReasonLabel("),html.indexOf("// Display-only comparison"));
+ const review=vm.runInNewContext(source+"\nbuildDailyReview",{
+  maxQuoteAge:30*60000,pacificDay:{format:()=>"today"},modelPlayerKey:name=>name.toLowerCase(),
+  supportedMarkets:new Map([["points","points"]])
+ });
+ const make=(i,extra={})=>({id:String(i),league:"NBA",player:"Player "+i,market:"Points",period:"Full Game",
+  line:20.5,eventStart,observedAt,sides:[{side:"more",tier:"standard"},{side:"less",tier:"standard"}],...extra});
+ const rows=Array.from({length:14},(_,i)=>make(i));
+ rows.push(make(20,{player:"Player 1"}),make(21,{league:"NFL"}),make(22,{observedAt:new Date(now-31*60000).toISOString()}),
+  make(23,{eventStart:new Date(now).toISOString()}));
+ const decide=({id,side})=>id==="3" && side==="less" ? {status:"eligible",expiresAt:now+1000} :
+  {status:"pass",reason:"availability_unverified"};
+ const board={connected:true,lines:rows};
+ const got=review(board,now,"today",decide,p=>p.id==="4");
+ assert.equal(got.length,10);
+ assert.equal(new Set(got.map(row=>row.offer.player)).size,10);
+ assert.equal(got[0].offer.id,"3");
+ assert.equal(got[0].expiresAt,now+1000);
+ assert.equal(got.filter(row=>row.eligible).length,1);
+ assert.equal(got[0].sides.find(x=>x.name==="MORE").decision.status,"pass");
+ assert.ok(got.every(row=>!["20","21","22","23"].includes(row.offer.id)));
+ assert.equal(review({...board,lines:rows.slice(0,4)},now,"today",decide,()=>false).length,4);
+ assert.equal(review({...board,savedBoard:true},now,"today",decide,()=>false).length,0);
+ assert.ok(review(board,now,"today",decide,()=>true).every(row=>!row.eligible));
+ assert.doesNotMatch(source,/fetch\(/);
+});

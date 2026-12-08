@@ -271,6 +271,11 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <ul id="todayGameCoverageList"></ul>
   </details>
   <ol id="todayPicksCards" class="daily-picks"></ol>
+  <section class="daily-research" aria-labelledby="dailyReviewHeading">
+   <h3 id="dailyReviewHeading">Daily NBA Review · Target: 10</h3>
+   <p id="dailyReviewStatus" class="sub" role="status">Checking fresh PrizePicks offers…</p>
+   <ol id="dailyReviewList" class="daily-picks"></ol>
+  </section>
   <section class="daily-research" aria-labelledby="dailyPublishedHeading">
    <h3 id="dailyPublishedHeading">Daily NBA Research</h3>
    <p id="dailyPublishedStatus" class="sub" role="status">Checking the daily research list…</p>
@@ -2760,6 +2765,71 @@ function summarizePropPasses(board,now,slateDate,decide = offerEvidenceDecision,
  return "None of "+examined+" fresh NBA offer sides on this board passed the automatic checks. Most common reasons: "+top.join("; ")+".";
 }
 
+// This list reports checks, not picks. It never feeds the builder or a wagering action.
+function buildDailyReview(board,now,slateDate,decide = offerEvidenceDecision,hold = availabilityHold) {
+ if (board?.connected !== true || board.savedBoard || board.scheduled) return [];
+ const marketsByPlayer = new Map();
+ for (const offer of board.lines ?? []) {
+  const start=Date.parse(offer.eventStart), observed=Date.parse(offer.observedAt);
+  const market=supportedMarkets.get(offer.market?.trim().toLowerCase());
+  if (offer.league!=="NBA" || !(start>now) || pacificDay.format(start)!==slateDate ||
+      !(observed<=now && now-observed<maxQuoteAge) || !market || !offer.player ||
+      !Number.isFinite(offer.line) || offer.period?.trim().toLowerCase()!=="full game") continue;
+  const player=JSON.stringify([modelPlayerKey(offer.player),String(offer.team??"").trim().toUpperCase()]);
+  const key=JSON.stringify([player,market]);
+  const sides=(offer.sides ?? []).filter(side=>["more","less"].includes(side.side)).map(side=>{
+   const pick={...offer,...side};
+   const decision=decide(pick,board,now);
+   const held=Boolean(hold(pick));
+   return {name:side.side.toUpperCase(),decision,held,explanation:propPassExplanation(pick,decision,now,{held})};
+  });
+  if (!sides.length) continue;
+  const eligible=sides.some(side=>side.decision.status==="eligible" && !side.held);
+  const standard=(offer.sides ?? []).some(side=>side.tier==="standard");
+  const row={offer,player,sides,eligible,rank:eligible ? 0 : standard ? 1 : 2,observed,
+    expiresAt:Math.min(start,observed+maxQuoteAge,...sides
+     .filter(side=>side.decision.status==="eligible" && !side.held && Number.isFinite(side.decision.expiresAt))
+     .map(side=>side.decision.expiresAt))};
+  const previous=marketsByPlayer.get(key);
+  if (!previous || row.rank<previous.rank || (row.rank===previous.rank && observed>previous.observed)) marketsByPlayer.set(key,row);
+ }
+ const ordered=Array.from(marketsByPlayer.values()).sort((a,b)=>a.rank-b.rank || b.observed-a.observed ||
+  a.offer.player.localeCompare(b.offer.player));
+ const used = new Set(), first=[], extra=[];
+ for (const row of ordered) {
+  if (row.eligible || !used.has(row.player)) first.push(row);
+  else extra.push(row);
+  used.add(row.player);
+ }
+ return [...first,...extra].slice(0,10);
+}
+
+function renderDailyReview(board,now,slateDate) {
+ const list=document.getElementById("dailyReviewList");
+ const status=document.getElementById("dailyReviewStatus");
+ const rows=buildDailyReview(board,now,slateDate);
+ list.replaceChildren();
+ const eligible=rows.filter(row=>row.eligible).length;
+ status.textContent=rows.length ?
+  rows.length+" of 10 props reviewed · "+eligible+" qualified · "+(rows.length-eligible)+" did not qualify."+
+   (rows.length<10 ? " There aren’t ten distinct fresh props in the current feed page." : "") :
+  "0 of 10 props reviewed. No fresh, supported PrizePicks offers for this NBA slate in the current page.";
+ for (const row of rows) {
+  const item=document.createElement("li");
+  const title=document.createElement("strong");
+  title.textContent=row.offer.player+" · "+row.offer.market+" "+row.offer.line;
+  item.append(title);
+  for (const side of row.sides) {
+   const note=document.createElement("small");
+   const eligible=side.decision.status==="eligible" && !side.held;
+   note.textContent=side.name+" · "+(eligible ? "Passed LPPE’s evidence checks." : "Pass: "+side.explanation.message);
+   item.append(note);
+  }
+  list.append(item);
+ }
+ return Math.min(...rows.map(row=>row.expiresAt));
+}
+
 // Display-only comparison from the already-loaded, single-provider odds cache.
 function pickCardQuoteEvidence(pick,board,quotes,now) {
  const observed=Date.parse(pick.observedAt), tip=Date.parse(pick.eventStart);
@@ -3134,6 +3204,7 @@ function renderTodayPicks() {
  heading.textContent = slateDate===today ? "Today’s Top 10 NBA Props" :
   "Next NBA Slate · "+new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",weekday:"short",month:"short",day:"numeric"}).format(Date.parse(nextGame.start));
  const researchExpiry=renderDailyPublishedResearch(now);
+ const reviewExpiry=renderDailyReview(board,now,slateDate);
  const rows = dailyPropCandidates(board,latestBoard?.sportsbook,latestModel,null,now,latestBoard?.researchQuotes);
  list.replaceChildren();
  timing.hidden = true;
@@ -3149,7 +3220,7 @@ function renderTodayPicks() {
    modelState:nbaModelState,scheduleKnown:Array.isArray(latestModel?.schedule),hasUpcoming
   });
   showNextPrizePicksSnapshot(timing,now);
-  const expiry=Math.min(coverage.expiresAt,researchExpiry);
+  const expiry=Math.min(coverage.expiresAt,researchExpiry,reviewExpiry);
   if (Number.isFinite(expiry)) todayPicksExpiry = setTimeout(renderTodayPicks,expiry-now+1);
   return;
  }
@@ -3159,7 +3230,7 @@ function renderTodayPicks() {
  status.textContent = verified ? verified+" verified "+(verified===1 ? "pick" : "picks")+
   (research ? " and "+research+" research leads." : " from the current board.") :
   "No verified picks. Showing "+research+" research leads. Confirm the exact lines in PrizePicks.";
- const expiries = [coverage.expiresAt,researchExpiry];
+ const expiries = [coverage.expiresAt,researchExpiry,reviewExpiry];
  for (const {pick,source,saved,report} of rows) {
   const item = document.createElement("li");
   const name = document.createElement("strong");
