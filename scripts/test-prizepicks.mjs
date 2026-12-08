@@ -993,6 +993,8 @@ test("a working scoreboard date still triggers a refresh when the neighboring da
    Response.json({events:[{id:"current",date:"2026-12-08T01:00:00Z",season:{type:2}}]}) :
    new Response(null,{status:503});
   assert.match(url,/^https:\/\/prizepicksapi\.com/);
+  assert.equal(new URL(url).searchParams.get("league"),"NBA");
+  assert.equal(new URL(url).searchParams.get("limit"),"100");
   providerReads++;
   return Response.json({data:[{...compactOffer,observed_at:new Date(slot).toISOString(),starts_at:"2026-12-08T01:00:00Z",line:20}],meta:{mode:"live"}});
  });
@@ -1000,6 +1002,7 @@ test("a working scoreboard date still triggers a refresh when the neighboring da
  const snapshot=await (await worker.fetch(new Request("https://worker.example/api/prizepicks"),env)).json();
  assert.equal(snapshot.lastSchedule.outcome,"attempted");
  assert.equal(snapshot.lastRefresh.outcome,"saved");
+ assert.equal(snapshot.scope,"nba");
  assert.equal(providerReads,1);
 });
 

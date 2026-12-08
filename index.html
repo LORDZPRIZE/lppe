@@ -302,7 +302,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <label>Side <select id="rankSide"><option value="all">MORE and LESS</option><option value="more">MORE only</option><option value="less">LESS only</option></select></label>
   <label>Books required for entry suggestions <select id="minBooks"><option value="2">2 or more</option><option value="3">3 or more</option><option value="4">4 or more</option></select></label>
    </div>
-  <p class="sub">LPPE reads one capped page of the all-leagues feed per refresh. A league may not appear in that page. NBA comparisons and automatic checks are active; other leagues are visible for review while sport-specific models are validated.</p>
+  <p class="sub">Scheduled NBA pregame checks request one capped NBA page. Other leagues won’t appear in an NBA-only snapshot. NBA comparisons and automatic checks are active; other leagues are visible for review while sport-specific models are validated.</p>
   <p class="sub">Market estimate colors: Green 60% and above, Yellow 55% to under 60%, Red below 55%, Gray when a market estimate is unavailable.</p>
   </details>
   <p id="boardFeedHealth" class="sub" role="status" hidden></p>
@@ -1927,6 +1927,7 @@ function prizePicksFeedMessage(board,now) {
  else if (nba.length) messages.push("No fresh upcoming NBA offers. Saved lines are for reference only.");
  else if (board.savedBoard || board.retryAt) messages.push("No current NBA offers verified while the provider is limited.");
  else messages.push("No NBA offers in the latest feed page.");
+ if (board.scope === "nba") messages.push("NBA-only snapshot.");
  if (board.partial) messages.push(board.scanStatus === "page_limit" ?
   "Partial coverage: one capped page, not the full board." :
   "Partial coverage: the provider reports an incomplete board.");
