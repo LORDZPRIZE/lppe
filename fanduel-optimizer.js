@@ -1,4 +1,4 @@
-import {contestHandle, finalizedField, rankSummary} from "./fanduel-contest-metrics.js";
+import {contestHandle, finalizedField, percentilePlaces, rankSummary} from "./fanduel-contest-metrics.js";
 
 export const roster = [
   ["PG", ["PG"]], ["SG", ["SG"]], ["SF", ["SF"]], ["PF", ["PF"]], ["C", ["C"]],
@@ -744,9 +744,12 @@ export function scoreSavedBuilds(rows,records,cutoff) {
       const bestRank = 1+field.filter(value=>value>best).length;
       // Insert the entire synthetic portfolio; the benchmark retains all observed entries.
       const paperField = (finalScores?.length ?? 0)+rounded.length;
-      const top3 = finalized && rounded.length === build.lineups.length
-        ? rankSummary(rounded.map(value => 1+finalScores.filter(n=>n>value).length+rounded.filter(n=>n>value).length),paperField)
+      const paperRanks = finalized && rounded.length === build.lineups.length
+        ? rounded.map(value => 1+finalScores.filter(n=>n>value).length+rounded.filter(n=>n>value).length)
         : null;
+      const top3 = paperRanks ? rankSummary(paperRanks,paperField) : null;
+      const top1Places = percentilePlaces(paperField,1);
+      const top1 = paperRanks && top1Places ? {places:top1Places,count:paperRanks.filter(rank=>rank<=top1Places).length} : null;
       let gross = 0;
       for (const value of rounded) {
         const rank = 1+field.filter(n=>n>value).length+rounded.filter(n=>n>value).length;
@@ -754,7 +757,7 @@ export function scoreSavedBuilds(rows,records,cutoff) {
         for (let place=rank;place<rank+ties;place++) gross+=(payouts.get(place)||0)/ties;
       }
       results.push({version,recordIndex,slate:build.slate,capturedAt:build.capturedAt,lockAt:build.lockAt,requested:build.requested,target:build.target,scored:scores.length,total:build.lineups.length,
-        best,bestRank,top3,gapToFirst:Math.max(0,(field[0]??best)-best),
+        best,bestRank,top3,top1,gapToFirst:Math.max(0,(field[0]??best)-best),
         net:rounded.length===build.lineups.length && payouts.size && Number.isFinite(fee) ? gross-fee*rounded.length : null,hits:cutoff === null ? null : scores.filter(score => Math.round(score*100) >= Math.round(cutoff*100)).length});
     }
   }
