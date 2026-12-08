@@ -981,3 +981,56 @@ test("daily review fills ten distinct current props without treating a pass as a
  assert.ok(review(board,now,"today",decide,()=>true).every(row=>!row.eligible));
  assert.doesNotMatch(source,/fetch\(/);
 });
+
+
+test("a working scoreboard date still triggers a refresh when the neighboring date fails",async t=>{
+ const slot=Date.parse("2026-12-08T00:45:00Z");
+ t.mock.method(Date,"now",()=>slot);
+ const env={PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV(),PRIZEPICKS_PREGAME_REFRESH:"1"};
+ let providerReads=0;
+ t.mock.method(globalThis,"fetch",async url=>{
+  if (url.includes("espn.com")) return url.endsWith("20261207") ?
+   Response.json({events:[{id:"current",date:"2026-12-08T01:00:00Z",season:{type:2}}]}) :
+   new Response(null,{status:503});
+  assert.match(url,/^https:\/\/prizepicksapi\.com/);
+  providerReads++;
+  return Response.json({data:[{...compactOffer,observed_at:new Date(slot).toISOString(),starts_at:"2026-12-08T01:00:00Z",line:20}],meta:{mode:"live"}});
+ });
+ await worker.scheduled({scheduledTime:slot},env);
+ const snapshot=await (await worker.fetch(new Request("https://worker.example/api/prizepicks"),env)).json();
+ assert.equal(snapshot.lastSchedule.outcome,"attempted");
+ assert.equal(snapshot.lastRefresh.outcome,"saved");
+ assert.equal(providerReads,1);
+});
+
+test("board snapshot is readable before evidence enrichment finishes",async t=>{
+ const kv=mockKV(),slot=Date.parse("2026-12-01T18:00:00Z");
+ t.mock.method(Date,"now",()=>slot);
+ let unlock,arrived;
+ const pending=new Promise(resolve=>unlock=resolve);
+ const reached=new Promise(resolve=>arrived=resolve);
+ const get=kv.get.bind(kv);
+ t.mock.method(kv,"get",async key=>{
+  if (key.startsWith("prop-evidence/capture/")) {arrived();await pending;}
+  return get(key);
+ });
+ const env={PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:kv};
+ const provider=t.mock.method(globalThis,"fetch",async url=>{
+  if (!url.includes("prizepicksapi.com")) return Response.json({players:[],schedule:[]});
+  return Response.json({data:[{...compactOffer,observed_at:new Date(slot).toISOString(),
+    starts_at:"2026-12-01T18:15:00Z",line:20}],meta:{mode:"live"}});
+ });
+ const job=worker.scheduled({scheduledTime:slot},env);
+ const request=new Request("https://worker.example/api/prizepicks");
+ try {
+  await reached;
+  const raw=await (await worker.fetch(request,env)).json();
+  assert.equal(raw.lines.length,1);
+  assert.equal(raw.lastRefresh.outcome,"saved");
+  assert.deepEqual(raw.evidence,[]);
+  await kv.put("boardEvidence",JSON.stringify({scheduledAt:"2026-12-01T17:00:00Z",rows:["stale"]}));
+  assert.deepEqual((await (await worker.fetch(request,env)).json()).evidence,[]);
+ } finally {unlock();await job;}
+ assert.equal(provider.mock.calls.filter(call=>call.arguments[0].includes("prizepicksapi.com")).length,1);
+ assert.equal((await (await worker.fetch(request,env)).json()).evidence.length,1);
+});
