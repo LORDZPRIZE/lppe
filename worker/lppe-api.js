@@ -218,7 +218,7 @@ function normalizePrizePicksOffer(offer) {
 // league string exceeds the provider's query length limit; normalize locally.
 const prizePicksRequestUrl = "https://prizepicksapi.com/api/v1/projections?status=active&view=compact&limit=100";
 
-async function refreshPrizePicksBoard(env, saved) {
+async function refreshPrizePicksBoard(env,saved,{requestUrl,scope}) {
   const source = "prizepicksapi.com";
   function limited(details,saved) {
     if (saved?.board?.lines.length) return json({...saved.board,savedBoard:true,...details});
@@ -230,7 +230,7 @@ async function refreshPrizePicksBoard(env, saved) {
     const headers = {Authorization: `Bearer ${env.PRIZEPICKS_API_KEY}`, Accept:"application/json",
       "X-User-Request":"Load supported PrizePicks league lines for LPPE"};
     if (saved?.etag) headers["If-None-Match"] = saved.etag;
-    const response = await fetch(prizePicksRequestUrl,{headers,signal:AbortSignal.timeout(20000)});
+    const response = await fetch(requestUrl,{headers,signal:AbortSignal.timeout(20000)});
     if (response.status === 304 && saved?.board) {
       return new Response(null,{status:304});
     }
@@ -265,12 +265,12 @@ async function refreshPrizePicksBoard(env, saved) {
     const offerIds = new Set();
     for (const offer of offers) {
       const prop = normalizePrizePicksOffer(offer);
-      if (!prop || offerIds.has(prop.id)) continue;
+      if (!prop || (scope==="nba" && prop.league!=="NBA") || offerIds.has(prop.id)) continue;
       offerIds.add(prop.id);
       lines.push(prop);
     }
     const partial = Boolean(data.meta.next_cursor) || sourceStatus === "partial";
-    const board = {connected:true,source,lines,partial,observedAt,pages:1,
+    const board = {connected:true,source,lines,partial,observedAt,pages:1,scope,
       scanStatus:data.meta.next_cursor ? "page_limit" : partial ? "partial" : "complete"};
     if (offers.length && !lines.length) {
       return json({error:"PrizePicks provider returned no usable live rows"},502);
@@ -421,11 +421,11 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     try { await env.PRIZEPICKS_BOARD.put("lastSchedule",JSON.stringify({scheduledAt,outcome})); }
     catch { log("schedule_status_not_saved"); }
   };
-  const publish = async (board,etag,outcome) => {
+  const publish = async (board,etag,outcome,requestUrl) => {
     const {evidence:_prior,...raw}=board;
     // Persist the provider snapshot before any optional enrichment can timeout.
     await env.PRIZEPICKS_BOARD.put("board",JSON.stringify({...raw,evidence:[]}),{
-      metadata:{etag,scheduledAt,requestUrl:prizePicksRequestUrl}
+      metadata:{etag,scheduledAt,requestUrl}
     });
     await record(outcome,{lineCount:raw.lines.length,observedAt:raw.observedAt});
     const archived=await archiveBoardEvidence(env,raw,scheduledAt);
@@ -447,10 +447,14 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     if (!timing.due) return noteSchedule(timing.unavailable ? "schedule_unavailable" : timing.partial ? "schedule_partial" : "not_due");
     if (pregame && !await reserve(scheduledAt)) return noteSchedule("budget_or_duplicate");
     await noteSchedule("attempted");
+    // A capped all-sports page can be entirely NFL during an NBA slate.
+    // Keep the same request budget but scope NBA-timed refreshes to NBA.
+    const scope = pregame ? "nba" : "all";
+    const requestUrl = pregame ? prizePicksRequestUrl+"&league=NBA" : prizePicksRequestUrl;
     // Reuse a validator only for a board saved from this exact query.
-    const saved = {board:previous.value,etag:previous.value && previous.metadata?.requestUrl === prizePicksRequestUrl ? previous.metadata?.etag : null};
-    const response = await refreshPrizePicksBoard(env,saved);
-    if (response.status === 304) return await publish(saved.board,saved.etag,"unchanged");
+    const saved = {board:previous.value,etag:previous.value && previous.metadata?.requestUrl === requestUrl ? previous.metadata?.etag : null};
+    const response = await refreshPrizePicksBoard(env,saved,{requestUrl,scope});
+    if (response.status === 304) return await publish(saved.board,saved.etag,"unchanged",requestUrl);
     const board = await response.json();
     if (!response.ok) {
       await record("refresh_failed",{status:response.status,reason:board.error,providerStatus:board.providerStatus,
@@ -461,7 +465,7 @@ async function runPrizePicksRefresh(env,scheduledTime,{
       await record("retained_previous_board",{providerCode:board.providerCode,retryAt:board.retryAt});
       return;
     }
-    await publish(board,response.headers.get("ETag"),"saved");
+    await publish(board,response.headers.get("ETag"),"saved",requestUrl);
   } catch {
     await noteSchedule("handler_failed");
     log("scheduled_handler_failed");
