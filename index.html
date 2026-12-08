@@ -265,6 +265,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <p id="todayPicksStatus" class="sub" role="status">Checking for today’s NBA props…</p>
   <p id="todayPicksTiming" class="sub" hidden></p>
   <p id="todayFeedHealth" class="sub" role="status" hidden></p>
+  <p id="todayPassSummary" class="sub" hidden></p>
   <details id="todayGameCoverage" class="sub" hidden>
    <summary id="todayGameCoverageSummary"></summary>
    <ul id="todayGameCoverageList"></ul>
@@ -2708,6 +2709,57 @@ function rankedPassReasons(counts) {
  return Object.entries(counts ?? {}).sort(([left,a],[right,b])=>b-a || left.localeCompare(right));
 }
 
+// Explain the evidence without changing the automatic decision.
+function propPassExplanation(pick,decision,now,{held = false} = {}) {
+ const start = Date.parse(pick.eventStart);
+ const seen = Date.parse(pick.observedAt);
+ if (pick.league && pick.league !== "NBA") return {code:"unsupported_market",message:"Automatic picks are only evaluated for NBA props."};
+ if (!Number.isFinite(start)) return {code:"ambiguous_matchup",message:"LPPE could not verify the game time."};
+ if (start <= now) return {code:"game_started",message:"The game has already started."};
+ if (!(seen <= now)) return {code:"observation_unverified",message:"No verified PrizePicks observation time for this exact offer."};
+ if (now-seen >= maxQuoteAge) return {code:"offer_stale",message:"This PrizePicks line was last observed at least 30 minutes ago."};
+ if (held) return {code:"availability_hold",message:"The latest availability report flags this player. LPPE is holding the prop."};
+ const code = decision.reason || (decision.status === "eligible" ? "display_threshold" : "assessment_unavailable");
+ const details = {
+  availability_unverified:"No fresh, same-game availability confirmation was found. An empty injury list does not confirm the player is active.",
+  role_uncertain:"Recent minutes or starting role changed enough that LPPE could not verify a stable role.",
+  insufficient_games:"Fewer than four usable recent games were available for this estimate.",
+  no_fresh_exact_quote:"No fresh sportsbook price matched this player, game, market, and exact line.",
+  too_few_two_sided_books:"Fewer than two distinct books had both MORE and LESS prices at this exact line.",
+  display_threshold:"The displayed estimate did not meet the verified-pick threshold."
+ };
+ return {code,message:Object.hasOwn(details,code) ? details[code] : passReasonLabel(code)+"."};
+}
+
+function summarizePropPasses(board,now,slateDate,decide = offerEvidenceDecision,hold = availabilityHold) {
+ if (!board?.lines?.length || board.savedBoard || board.scheduled) return "";
+ const groups = new Map();
+ let examined=0, qualified=0;
+ const seen = new Set();
+ for (const offer of board.lines) {
+  const start=Date.parse(offer.eventStart);
+  const observed=Date.parse(offer.observedAt);
+  if (offer.league!=="NBA" || !(start>now) || pacificDay.format(start)!==slateDate ||
+      !(observed<=now && now-observed<maxQuoteAge)) continue;
+  for (const item of offer.sides ?? []) {
+   const key=JSON.stringify([offer.id,offer.line,offer.observedAt,item.side,item.tier]);
+   if (seen.has(key)) continue;
+   seen.add(key);
+   const pick={...offer,...item};
+   const decision=decide(pick,board,now);
+   const held=Boolean(hold(pick));
+   examined++;
+   if (decision.status==="eligible" && !held) {qualified++;continue;}
+   const {code}=propPassExplanation(pick,decision,now,{held});
+   groups.set(code,(groups.get(code) ?? 0)+1);
+  }
+ }
+ if (qualified || !examined) return "";
+ const top=rankedPassReasons(Object.fromEntries(groups)).slice(0,3)
+  .map(([code,count])=>passReasonLabel(code)+" ("+count+")");
+ return "None of "+examined+" fresh NBA offer sides on this board passed the automatic checks. Most common reasons: "+top.join("; ")+".";
+}
+
 // Display-only comparison from the already-loaded, single-provider odds cache.
 function pickCardQuoteEvidence(pick,board,quotes,now) {
  const observed=Date.parse(pick.observedAt), tip=Date.parse(pick.eventStart);
@@ -2778,9 +2830,7 @@ function renderPickCardEvidence(pick,decision,verifiedPick,quotes,board,now) {
  const tip=stamp(Date.parse(pick.eventStart)), observed=stamp(Date.parse(pick.observedAt));
  if (tip || observed) note([tip && "Tip "+tip,observed && "PrizePicks line observed "+observed].filter(Boolean).join(" · "));
  if (verifiedPick) note("Passed LPPE’s checks at the recorded time. Recheck the exact line before using it.");
- else note("Why it isn’t verified: "+(decision.status==="eligible" ?
-  "this card’s estimate is below the verified-pick threshold" :
-  passReasonLabel(decision.reason))+".");
+
  const evidence=pickCardQuoteEvidence(pick,board,quotes,now);
  note("Cached sportsbook prices are a separate comparison, not PrizePicks payouts.");
  if (evidence.note) note(evidence.note);
@@ -3088,6 +3138,9 @@ function renderTodayPicks() {
  list.replaceChildren();
  timing.hidden = true;
  renderFeedRefresh(board || latestFeedHealth,now);
+ const passSummary = document.getElementById("todayPassSummary");
+ passSummary.textContent = summarizePropPasses(board,now,slateDate);
+ passSummary.hidden = !passSummary.textContent;
  const coverage = todayGameCoverage(latestModel?.schedule,board,now,slateDate);
  renderTodayGameCoverage(coverage,board);
  if (!rows.length) {
@@ -3122,6 +3175,12 @@ function renderTodayPicks() {
   const summary = document.createElement("summary");
   summary.textContent = "Exact-line evidence";
   const evidenceDecision=offerEvidenceDecision(pick,board,now);
+  if (!verifiedPick) {
+   const explanation=document.createElement("p");
+   explanation.className="sub";
+   explanation.textContent="Why LPPE passed: "+propPassExplanation(pick,evidenceDecision,now).message;
+   item.append(explanation);
+  }
   const cardEvidence=renderPickCardEvidence(pick,evidenceDecision,verifiedPick,latestBoard?.researchQuotes,board,now);
   details.append(summary,cardEvidence.panel);
   expiries.push(cardEvidence.expiresAt);
@@ -3661,9 +3720,10 @@ function renderMarketBoard(prizePicks,sportsbook,needsOdds,{searchOnly = false} 
    }
    const decision = document.createElement("p");
    const assessment=offerEvidenceDecision(prop,prizePicks,now);
-   const reason=availabilityHold(prop) ? "availability_hold" : assessment.reason;
-   decision.textContent=assessment.status==="eligible" && !reason ? "Automatic evidence checks passed." :
-    "Pass · "+passReasonLabel(reason)+".";
+   const held=Boolean(availabilityHold(prop));
+   const explanation=propPassExplanation(prop,assessment,now,{held});
+   decision.textContent=assessment.status==="eligible" && explanation.code==="display_threshold" ?
+    "Automatic evidence checks passed." : "Why LPPE passed: "+explanation.message;
    details.append(decision);
    const formatOdds = odds => odds > 0 ? "+" + odds : String(odds);
    for (const quote of prop.estimates) {

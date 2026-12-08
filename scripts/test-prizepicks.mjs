@@ -832,7 +832,7 @@ test("NBA pick cards show only fresh paired cash prices for the exact offer",asy
  assert.equal(evidence(pick,board,[...fan,{...fan[0],americanOdds:-130}],now).pairs.length,0);
  assert.equal(evidence(pick,board,[...fan,{...draft[1],updatedAt:iso(now-60000)},draft[0]],now).pairs.length,1);
  const held=render(pick,{status:"pass",reason:"availability_unverified"},false,prices,board,now).panel.text;
- assert.match(held,/Why it isn’t verified: Player availability is not confirmed/);
+ assert.match(held,/Cash|Cached sportsbook prices/);
  assert.match(held,/DraftKings -125 \+105/);
  assert.match(held,/Updated \(Pacific\)/);
  const incomplete=render(pick,{reason:"too_few_two_sided_books"},false,fan,board,now).panel.text;
@@ -926,4 +926,28 @@ test("Picks and Board distinguish fresh rows, stale rows and a failed refresh", 
   render({...board,readFailed:true},now);
   assert.match(statuses.todayFeedHealth.textContent,/Cannot check/);
   assert.doesNotMatch(statuses.todayFeedHealth.textContent,/Fresh upcoming/);
+});
+
+test("pass explanations distinguish old lines, unavailable players, roles, and missing exact-line prices",async ()=>{
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const source=html.slice(html.indexOf("function passReasonLabel("),html.indexOf("// Display-only comparison"));
+ const {explain,summary}=vm.runInNewContext(source+"\n({explain:propPassExplanation,summary:summarizePropPasses})",{
+  maxQuoteAge:30*60000,pacificDay:{format:()=>"today"}
+ });
+ const side={side:"more",tier:"standard"};
+ const pick={id:"pp-test",league:"NBA",line:20.5,eventStart,observedAt,sides:[side,side]};
+ const fresh=code=>explain(pick,{reason:code},now).message;
+ assert.match(fresh("availability_unverified"),/same-game availability/);
+ assert.match(fresh("role_uncertain"),/minutes or starting role/);
+ assert.match(fresh("too_few_two_sided_books"),/two distinct books had both MORE and LESS/);
+ assert.match(explain(pick,{},now,{held:true}).message,/flags this player/);
+ assert.match(explain({...pick,eventStart:new Date(now).toISOString()}, {},now).message,/already started/);
+ assert.match(explain(pick,{reason:"no_fresh_exact_quote"},now+30*60000).message,/30 minutes ago/);
+ const board={partial:true,lines:[pick]};
+ const rejected=()=>({status:"pass",reason:"role_uncertain"});
+ const approved=()=>({status:"eligible",expiresAt:now+1000});
+ assert.match(summary(board,now,"today",rejected,()=>false),/None of 1 fresh NBA offer sides.*Recent role/);
+ assert.equal(summary({...board,savedBoard:true},now,"today",rejected,()=>false),"");
+ assert.equal(summary(board,now,"today",approved,()=>false),"");
+ assert.match(html,/explanation.textContent="Why LPPE passed:/);
 });
