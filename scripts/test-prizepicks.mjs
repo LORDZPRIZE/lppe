@@ -764,15 +764,52 @@ test("Picks shows a near-tip NBA game with missing coverage even when a later ga
  assert.equal(coverage([],board,now,slate).games.length,0);
 });
 
-test("pregame clusters share a fresh window and are not repeated across UTC midnight",()=>{
+test("pregame scheduling skips only the specific NBA matchups a recent board covered",()=>{
  const before = Date.parse("2026-12-07T23:30:00Z");
- const event=(id,time)=>({id,date:"2026-12-"+time,season:{type:2}});
- const events=[event("a","07T23:58:00Z"),event("b","08T00:04:00Z"),event("c","08T01:00:00Z")];
- const saved=Date.parse("2026-12-07T23:45:00Z");
+ const event=(id,time,teams)=>({id,date:"2026-12-"+time,season:{type:2},
+  competitions:[{competitors:teams.map(abbreviation=>({team:{abbreviation}}))}]});
+ const events=[event("a","07T23:58:00Z",["BOS","NY"]),event("b","08T00:04:00Z",["ATL","CHI"]),
+  event("c","08T00:04:00Z",["GS","SAS"]),event("d","08T01:00:00Z",["ORL","MIA"])];
+ const saved = Date.parse("2026-12-07T23:45:00Z");
+ const midnight = Date.parse("2026-12-08T00:00:00Z");
+ const later = Date.parse("2026-12-08T00:45:00Z");
+ const offer=(game,team,opponent,extra={})=>({league:"NBA",team,opponent,eventStart:game.date,
+  observedAt:new Date(saved).toISOString(),sides:[{side:"more",tier:"standard"}],...extra});
+ const atl=offer(events[1],"CHI","ATL");
+ const gs=offer(events[2],"GSW","SA");
+
  assert.deepEqual(pregameWindows(events,before,0),[saved]);
- assert.deepEqual(pregameWindows(events,Date.parse("2026-12-08T00:00:00Z"),0,saved),
-  [Date.parse("2026-12-08T00:45:00Z")]);
+ assert.deepEqual(pregameWindows(events,midnight,0,{lines:[atl,gs]}),[later]);
+ for (const lines of [[],[{...atl,league:"NFL"}],[atl],[gs],
+   [atl,{...gs,eventStart:events[3].date}],[atl,{...gs,sides:[]}],
+   [atl,{...gs,observedAt:"2026-12-07T23:00:00Z"}],[atl,{...gs,observedAt:"2026-12-08T00:02:00Z"}]]) {
+  assert.deepEqual(pregameWindows(events,midnight,0,{lines}),[midnight,later]);
+ }
 });
+
+test("a recently saved NFL-only snapshot does not suppress a due NBA refresh",async t=>{
+ const env={PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV(),PRIZEPICKS_PREGAME_REFRESH:"1"};
+ const previous="2026-12-07T23:45:00.000Z",start="2026-12-08T00:04:00.000Z";
+ const slot=Date.parse("2026-12-08T00:00:00.000Z");
+ await env.PRIZEPICKS_BOARD.put("board",JSON.stringify({lines:[{league:"NFL",team:"BOS",opponent:"NYK",
+  eventStart:start,observedAt:previous,sides:[{side:"more"}]}]}),{metadata:{scheduledAt:previous}});
+ const matchup={id:"nba",date:start,season:{type:2},competitions:[{competitors:
+  ["BOS","NY"].map(abbreviation=>({team:{abbreviation}}))}]};
+ let paid=0;
+ t.mock.method(globalThis,"fetch",async url=>{
+  if(url.includes("espn.com"))return Response.json({events:[matchup]});
+  assert.match(url,/[&?]league=NBA/);
+  paid++;
+  return Response.json({data:[{...compactOffer,starts_at:start,observed_at:new Date(slot).toISOString()}],
+   meta:{mode:"live",source_status:"fresh",observed_at:new Date(slot).toISOString()}});
+ });
+ await worker.scheduled({scheduledTime:slot},env);
+ await worker.scheduled({scheduledTime:slot},env);
+ assert.equal(paid,1);
+ const latest=await (await worker.fetch(new Request("https://worker.example/api/prizepicks"),env)).json();
+ assert.equal(latest.lines[0].league,"NBA");
+});
+
 test("automatic Picks scans only use cached sportsbook odds",async ()=>{
  const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
  const scan=html.slice(html.indexOf("async function scanAndRankProps()"),html.indexOf("async function scanAndRankProps()")+5000);

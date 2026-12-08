@@ -304,12 +304,37 @@ function easternDateKey(time) {
 }
 
 const pregameCoverageMs = 25*60000;
-export function pregameWindows(events,time,availableAt,lastSavedAt) {
+const pregameMatchStartToleranceMs = 5*60000;
+
+function pregameMatchup(teams) {
+  const codes=teams.map(nbaTeamCode);
+  return codes.length===2 && codes.every(Boolean) && codes[0]!==codes[1] ? codes.sort().join("/") : null;
+}
+
+export function pregameWindows(events,time,availableAt,previousBoard) {
   const dayStart = Math.floor(time/86400000)*86400000;
-  const starts = [...new Map(events.filter(event => event?.id && [2,3].includes(event.season?.type) &&
+  const covered=new Map();
+  for (const row of previousBoard?.lines ?? []) {
+    if (row.league!=="NBA" || !row.sides?.length) continue;
+    const matchup=pregameMatchup([row.team,row.opponent]);
+    const observed=Date.parse(row.observedAt),start=Date.parse(row.eventStart);
+    if (!matchup || !(observed<=time && start>time)) continue;
+    if (!covered.has(matchup)) covered.set(matchup,[]);
+    covered.get(matchup).push({observed,start});
+  }
+  const scheduled=[...new Map(events.filter(event => event?.id && [2,3].includes(event.season?.type) &&
     !["STATUS_CANCELED","STATUS_POSTPONED"].includes(event.status?.type?.name))
-    .map(event => [event.id,Date.parse(event.date)])).values()].filter(start =>
-    Number.isFinite(start) && !(start>lastSavedAt && start-lastSavedAt<=pregameCoverageMs));
+    .map(event => [event.id,event])).values()];
+  // A snapshot timestamp alone does not establish that the previous provider
+  // page had any playable NBA lines for this specific game.
+  const starts=scheduled.flatMap(event=>{
+    const start=Date.parse(event.date);
+    if (!(start>time)) return [];
+    const matchup=pregameMatchup((event.competitions?.[0]?.competitors ?? []).map(item=>item.team?.abbreviation));
+    const alreadyCovered=covered.get(matchup)?.some(row=>Math.abs(row.start-start)<=pregameMatchStartToleranceMs &&
+      start>row.observed && start-row.observed<=pregameCoverageMs);
+    return alreadyCovered ? [] : [start];
+  });
   const firstAvailableSlot = Math.max(Math.ceil(time/pregameInterval)*pregameInterval,
     availableAt ? Math.ceil(availableAt/pregameInterval)*pregameInterval : 0);
   const windows = [...new Set(starts.map(start => {
@@ -336,7 +361,7 @@ function fixedSnapshotTime(time) {
   return date.getUTCMinutes() === 0 && [2,18,23].includes(date.getUTCHours());
 }
 
-async function shouldRefreshPregame(time,availableAt,recoveryTime,lastSavedAt) {
+async function shouldRefreshPregame(time,availableAt,recoveryTime,previousBoard) {
   const scheduleUrl = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=";
   const dayStart = Math.floor(time/86400000)*86400000;
   const dates = [...new Set([easternDateKey(dayStart),easternDateKey(dayStart+86399999)])];
@@ -356,7 +381,7 @@ async function shouldRefreshPregame(time,availableAt,recoveryTime,lastSavedAt) {
         !["STATUS_CANCELED","STATUS_POSTPONED"].includes(event.status?.type?.name) &&
         Date.parse(event.date) > recoveryTime && Date.parse(event.date) <= recoveryTime + 2*pregameInterval)};
     }
-    return {due:pregameWindows(events,time,availableAt,lastSavedAt).includes(time),partial:available.length !== dates.length};
+    return {due:pregameWindows(events,time,availableAt,previousBoard).includes(time),partial:available.length !== dates.length};
   } catch {
     // Retain the original snapshots when the schedule cannot be checked.
     return {due:recoveryTime === undefined && fixedSnapshotTime(time),unavailable:true};
@@ -445,7 +470,7 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     if (previous.metadata?.scheduledAt >= scheduledAt) return noteSchedule("already_refreshed");
     const pregame = env.PRIZEPICKS_PREGAME_REFRESH === "1";
     if (recoveryTime !== undefined && (!pregame || hasFreshUpcomingLines(previous.value,recoveryTime))) return;
-    const timing = pregame ? await shouldRefreshPregame(scheduledTime,availableAt,recoveryTime,Date.parse(previous.metadata?.scheduledAt)) :
+    const timing = pregame ? await shouldRefreshPregame(scheduledTime,availableAt,recoveryTime,previous.value) :
       {due:fixedSnapshotTime(scheduledTime)};
     if (!timing.due) return noteSchedule(timing.unavailable ? "schedule_unavailable" : timing.partial ? "schedule_partial" : "not_due");
     if (pregame && !await reserve(scheduledAt)) return noteSchedule("budget_or_duplicate");
