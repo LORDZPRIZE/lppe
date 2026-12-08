@@ -264,7 +264,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   </div>
   <p id="todayPicksStatus" class="sub" role="status">Checking for today’s NBA props…</p>
   <p id="todayPicksTiming" class="sub" hidden></p>
-  <p id="todayFeedHealth" class="sub" hidden></p>
+  <p id="todayFeedHealth" class="sub" role="status" hidden></p>
   <details id="todayGameCoverage" class="sub" hidden>
    <summary id="todayGameCoverageSummary"></summary>
    <ul id="todayGameCoverageList"></ul>
@@ -296,9 +296,10 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <label>Side <select id="rankSide"><option value="all">MORE and LESS</option><option value="more">MORE only</option><option value="less">LESS only</option></select></label>
   <label>Books required for entry suggestions <select id="minBooks"><option value="2">2 or more</option><option value="3">3 or more</option><option value="4">4 or more</option></select></label>
    </div>
-  <p class="sub">LPPE imports the supported PrizePicks leagues in one scheduled snapshot. NBA comparisons and automatic checks are active; other leagues are visible for review while sport-specific models are validated.</p>
+  <p class="sub">LPPE reads one capped page of the all-leagues feed per refresh. A league may not appear in that page. NBA comparisons and automatic checks are active; other leagues are visible for review while sport-specific models are validated.</p>
   <p class="sub">Market estimate colors: Green 60% and above, Yellow 55% to under 60%, Red below 55%, Gray when a market estimate is unavailable.</p>
   </details>
+  <p id="boardFeedHealth" class="sub" role="status" hidden></p>
   <p id="todayPropsStatus" class="sub" role="status"></p>
   <details class="disclosure" id="nbaResearch">
    <summary>NBA prop research · saved data only</summary>
@@ -927,14 +928,14 @@ async function loadPrizePicksLines(scan = false) {
   const response = await fetch("/api/prizepicks-board" + (scan ? "?scan=1" : ""), {signal:controller.signal});
   if (response.status === 429) {
    const limit = await response.json().catch(() => ({}));
-   renderFeedRefresh(limit.lastRefresh);
+   renderFeedRefresh(limit);
    prizePicksRefreshPolicy = limit.refreshPolicy || "fixed";
    status.textContent = showPrizePicksLimit(limit);
    return;
   }
   if (!response.ok) throw new Error("PrizePicks request failed");
   const data = await response.json();
-  renderFeedRefresh(data.lastRefresh);
+  renderFeedRefresh(data);
   prizePicksRefreshPolicy = data.refreshPolicy || "fixed";
   if (data.connected === false) {
    status.textContent = "The PrizePicks feed is awaiting configuration.";
@@ -963,6 +964,7 @@ async function loadPrizePicksLines(scan = false) {
   if (data.savedBoard) status.textContent = showPrizePicksLimit(data) + " Showing the last saved board. " + status.textContent;
   return data;
  } catch {
+  renderFeedRefresh({...latestFeedHealth,readFailed:true});
   status.textContent = "PrizePicks lines are temporarily unavailable.";
  } finally {
   clearTimeout(timer);
@@ -1899,23 +1901,62 @@ const resultsDate = new Intl.DateTimeFormat("en-US",{
  timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"
 });
 
-function renderFeedRefresh(refresh) {
- const status = document.getElementById("todayFeedHealth");
- const time = Date.parse(refresh?.scheduledAt);
- status.hidden = !Number.isFinite(time);
- if (status.hidden) return;
- const checked = new Date(time).toLocaleString([],{
-  month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"
+function prizePicksFeedMessage(board,now) {
+ if (!board) return "";
+ const format = value => {
+  const time=Date.parse(value);
+  return Number.isFinite(time) ? pacificCheckTime.format(time) : "";
+ };
+ const nba = (board.lines || []).filter(line => line.league === "NBA");
+ const upcoming = nba.filter(line => Date.parse(line.eventStart) > now);
+ const hasFresh = !board.savedBoard && !board.readFailed && upcoming.some(line => {
+  const age = now-Date.parse(line.observedAt);
+  return age >= 0 && age < maxQuoteAge;
  });
- let outcome = "";
- if (refresh.outcome === "saved") outcome = refresh.lineCount + " offers saved";
- if (refresh.outcome === "unchanged") outcome = "snapshot unchanged";
- if (refresh.outcome === "retained_previous_board") outcome = "provider limit reached";
- if (refresh.outcome === "refresh_failed") {
-  outcome = refresh.providerStatus === 401 || refresh.providerStatus === 403 ?
-   "provider rejected authentication" : refresh.reason || "provider request failed";
+ const messages = [];
+ if (board.readFailed) messages.push("Cannot check the PrizePicks board right now. Previous feed details are not current.");
+ else if (board.connected === false) messages.push("PrizePicks feed is not connected.");
+ else if (board.scheduled) messages.push("Waiting for the first PrizePicks snapshot.");
+ else if (hasFresh) messages.push("Fresh upcoming NBA offers received.");
+ else if (nba.length) messages.push("No fresh upcoming NBA offers. Saved lines are for reference only.");
+ else if (board.savedBoard || board.retryAt) messages.push("No current NBA offers verified while the provider is limited.");
+ else messages.push("No NBA offers in the latest feed page.");
+ if (board.partial) messages.push(board.scanStatus === "page_limit" ?
+  "Partial coverage: one capped page, not the full board." :
+  "Partial coverage: the provider reports an incomplete board.");
+ const observed = format(board.observedAt);
+ if (observed) messages.push("Provider observed: "+observed+".");
+ const success = format(board.lastSuccessfulCheckAt);
+ if (success) messages.push("Last successful check: "+success+".");
+ const refresh = board.lastRefresh;
+ const attempted = format(refresh?.scheduledAt);
+ if (attempted) {
+  let result = refresh.outcome === "saved" ? refresh.lineCount+" offers saved" :
+   refresh.outcome === "unchanged" ? "provider reported no change; offer ages unchanged" :
+   refresh.outcome === "retained_previous_board" ? "provider limit reached; kept the previous board" : "";
+  if (refresh.outcome === "refresh_failed") {
+   result = refresh.providerStatus === 400 ? "provider rejected the request (HTTP 400)" :
+    [401,403].includes(refresh.providerStatus) ? "provider rejected authentication" :
+    refresh.sourceStatus ? "provider reported no current board" :
+    Number.isInteger(refresh.providerStatus) ? "provider returned HTTP "+refresh.providerStatus :
+    refresh.reason || "provider request failed";
+  }
+  if (result) messages.push("Last refresh attempt: "+attempted+" · "+result+".");
  }
- status.textContent = "Last feed refresh " + checked + (outcome ? " · " + outcome : "") + ".";
+ const retry = format(board.retryAt);
+ if (retry) messages.push("Provider retry after "+retry+".");
+ return messages.join(" ");
+}
+
+let latestFeedHealth = null;
+function renderFeedRefresh(board,now = Date.now()) {
+ latestFeedHealth = board;
+ const message = prizePicksFeedMessage(board,now);
+ for (const id of ["todayFeedHealth","boardFeedHealth"]) {
+  const status = document.getElementById(id);
+  status.textContent = message;
+  status.hidden = !message;
+ }
 }
 
 function updatePrizePicksHealth(board) {
@@ -2811,7 +2852,6 @@ function dailyPropCandidates(board,sportsbook,modelData,report,now,researchQuote
  const upcoming = (board?.lines || []).filter(prop=>(!prop.league || prop.league==="NBA") && isUpcoming(prop.eventStart) &&
   prop.period.trim().toLowerCase()==="full game" && supportedMarkets.has(prop.market.trim().toLowerCase()));
  const fresh = board?.savedBoard || board?.scheduled ? [] : upcoming.filter(prop=>!comparisonIssue(prop,now,slateDate));
- const freshSet = new Set(fresh);
  const market = rankMarketProps(fresh,sportsbook || [],now,{slateDate}).flatMap(prop=>{
   if (prop.chance !== null) return [prop];
   if (prop.books !== 1) return [];
@@ -2824,9 +2864,6 @@ function dailyPropCandidates(board,sportsbook,modelData,report,now,researchQuote
   .map(({pick,source})=>({
   pick,source:source==="Market estimate" ? (pick.books===1 ? "One sportsbook" : pick.books+" sportsbooks") : source,
   saved:false
- }));
- const saved = model(upcoming.filter(prop=>!freshSet.has(prop))).map(pick=>({
-  pick,source:"Saved PrizePicks line · stats model",saved:true
  }));
  const checked = Date.parse(report?.researchedAt);
  const reported = Number.isFinite(checked) && checked <= now && pacificDay.format(checked)===today ? report.props.flatMap(prop=>{
@@ -2843,7 +2880,7 @@ function dailyPropCandidates(board,sportsbook,modelData,report,now,researchQuote
  const sorted = rows=>rows.filter(({pick})=>pick.chance>.5).sort((a,b)=>b.pick.chance-a.pick.chance);
  const seen = new Set();
  const picks = [];
- for (const row of [...sorted(ranked),...sorted(saved),
+ for (const row of [...sorted(ranked),
    ...dailySportsbookResearch(researchQuotes,modelData,now,isUpcoming,slateDate),...reported]) {
   const {pick} = row;
   const player = modelPlayerKey(pick.player);
@@ -3050,14 +3087,7 @@ function renderTodayPicks() {
  const rows = dailyPropCandidates(board,latestBoard?.sportsbook,latestModel,null,now,latestBoard?.researchQuotes);
  list.replaceChildren();
  timing.hidden = true;
- const health = document.getElementById("todayFeedHealth");
- const observed = Date.parse(board?.observedAt);
- const parts = [];
- if (board?.partial) parts.push("PrizePicks feed is partial; some offers may be missing.");
- if (board?.savedBoard) parts.push("Showing a saved feed snapshot.");
- if (Number.isFinite(observed)) parts.push("Feed observed "+new Date(observed).toLocaleString()+".");
- health.textContent = parts.join(" ");
- health.hidden = !parts.length;
+ renderFeedRefresh(board || latestFeedHealth,now);
  const coverage = todayGameCoverage(latestModel?.schedule,board,now,slateDate);
  renderTodayGameCoverage(coverage,board);
  if (!rows.length) {

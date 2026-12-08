@@ -31,7 +31,7 @@ test("scheduled refresh saves compact live offers and reuses the validator witho
   const request = new Request("https://worker.example/api/prizepicks");
   assert.equal((await (await worker.fetch(request,env)).json()).scheduled,true);
   const provider = t.mock.method(globalThis,"fetch",async (url,options) => {
-    assert.equal(new URL(url).searchParams.get("league"),"NBA,NFL,NHL,WNBA,CFB,SOCCER,TENNIS,CS2,LOL");
+    assert.equal(new URL(url).searchParams.get("league"),null);
     assert.equal(new URL(url).searchParams.get("view"),"compact");
     assert.equal(new URL(url).searchParams.get("limit"),"100");
     if (options.headers["If-None-Match"]) {
@@ -49,6 +49,7 @@ test("scheduled refresh saves compact live offers and reuses the validator witho
     period:"Full Game",line:20.5,sides:[{side:"more",tier:"standard"},{side:"less",tier:"standard"}],
     eventStart,opponent:"NYK",openingLine:19.5,observedAt}]);
   assert.equal(first.lastRefresh.outcome,"saved");
+  assert.equal(first.lastSuccessfulCheckAt,new Date(firstSlot).toISOString());
 
   await worker.scheduled({scheduledTime:firstSlot},env);
   assert.equal(provider.mock.callCount(),1);
@@ -62,6 +63,7 @@ test("scheduled refresh saves compact live offers and reuses the validator witho
   const failed = await (await worker.fetch(request,env)).json();
   assert.deepEqual(failed.lines,first.lines);
   assert.equal(failed.lastRefresh.providerStatus,401);
+  assert.equal(failed.lastSuccessfulCheckAt,second.lastRefresh.scheduledAt);
   const calls = provider.mock.callCount();
   await worker.fetch(request,env);
   assert.equal(provider.mock.callCount(),calls);
@@ -101,7 +103,7 @@ test("the shared PrizePicks snapshot retains distinct supported league identifie
   const env={PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV()};
   const request=new Request("https://worker.example/api/prizepicks");
   const provider=t.mock.method(globalThis,"fetch",async url=>{
-    assert.equal(new URL(url).searchParams.get("league"),"NBA,NFL,NHL,WNBA,CFB,SOCCER,TENNIS,CS2,LOL");
+    assert.equal(new URL(url).searchParams.get("league"),null);
     return Response.json({data:[compactOffer,{...compactOffer,id:"nfl_1",league:"NFL",stat:"Pass Yards"}],
       meta:{mode:"live",source_status:"fresh",observed_at:observedAt}});
   });
@@ -304,9 +306,9 @@ test("today ranks up to ten distinct upcoming props without automatic approval",
   assert.equal(filled.length,10);
   assert.equal(filled[0].pick.chance,.55);
   assert.equal(filled[0].source,"One sportsbook");
-  assert.equal(filled[1].pick.id,"25");
+  assert.ok(filled.every(row=>row.pick.id !== "25"));
   assert.ok(filled.slice(1).every(row=>row.saved));
-  assert.equal(filled[2].pick.player,"Report 3");
+  assert.equal(filled[1].pick.player,"Report 3");
   assert.equal(build(null,[],null,{...report,researchedAt:"2026-12-01T19:30:00Z"},day).length,0);
 });
 
@@ -880,4 +882,48 @@ test("published daily NBA research stays separate, removes started games, and ag
  assert.match(loader,/setInterval\(loadDailyPropResearch,scanInterval\)/);
  assert.match(loader,/fetch\(dailyResearchFeed,/);
  assert.doesNotMatch(loader,/api\/lines|prizepicks/i);
+});
+
+
+test("a rejected query preserves the last successful check and does not expose the provider body", async t => {
+  const env = {PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV()};
+  const savedAt=new Date(firstSlot).toISOString();
+  await env.PRIZEPICKS_BOARD.put("board",JSON.stringify({connected:true,lines:[],partial:true}),{
+    metadata:{scheduledAt:savedAt}
+  });
+  const fetchMock=t.mock.method(globalThis,"fetch",async () => Response.json({
+    error:{code:"invalid_query",message:"untrusted provider details"}
+  },{status:400}));
+  await worker.scheduled({scheduledTime:firstSlot+5*3600000},env);
+  const result=await (await worker.fetch(new Request("https://worker.example/api/prizepicks"),env)).json();
+  assert.equal(result.lastSuccessfulCheckAt,savedAt);
+  assert.equal(result.lastRefresh.outcome,"refresh_failed");
+  assert.equal(result.lastRefresh.providerStatus,400);
+  assert.equal(result.lastRefresh.providerCode,"INVALID_QUERY");
+  assert.doesNotMatch(JSON.stringify(result),/untrusted provider details/);
+  assert.equal(fetchMock.mock.callCount(),1);
+});
+
+test("Picks and Board distinguish fresh rows, stale rows and a failed refresh", async () => {
+  const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+  const statuses=Object.fromEntries(["todayFeedHealth","boardFeedHealth"].map(id=>[id,{}]));
+  const source=html.slice(html.indexOf("function prizePicksFeedMessage"),html.indexOf("function updatePrizePicksHealth"));
+  const render=vm.runInNewContext(source+"\nrenderFeedRefresh",{
+    document:{getElementById:id=>statuses[id]},maxQuoteAge:30*60000,
+    pacificCheckTime:{format:time=>new Date(time).toISOString()}
+  });
+  const board={lines:[{league:"NBA",eventStart,observedAt}],partial:true,scanStatus:"page_limit",observedAt,
+    lastSuccessfulCheckAt:new Date(firstSlot).toISOString(),
+    lastRefresh:{scheduledAt:new Date(now).toISOString(),outcome:"refresh_failed",providerStatus:400}};
+  render(board,now);
+  assert.match(statuses.todayFeedHealth.textContent,/Fresh upcoming NBA offers/);
+  assert.match(statuses.todayFeedHealth.textContent,/Partial coverage: one capped page/);
+  assert.match(statuses.todayFeedHealth.textContent,/provider rejected the request \(HTTP 400\)/);
+  assert.match(statuses.todayFeedHealth.textContent,/Last successful check/);
+  render(board,now+30*60000);
+  assert.match(statuses.todayFeedHealth.textContent,/No fresh upcoming NBA offers/);
+  assert.deepEqual(statuses.todayFeedHealth,statuses.boardFeedHealth);
+  render({...board,readFailed:true},now);
+  assert.match(statuses.todayFeedHealth.textContent,/Cannot check/);
+  assert.doesNotMatch(statuses.todayFeedHealth.textContent,/Fresh upcoming/);
 });

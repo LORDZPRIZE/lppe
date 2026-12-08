@@ -214,8 +214,9 @@ function normalizePrizePicksOffer(offer) {
 }
 
 // Compact requests are billed per 100 rows requested. Do not paginate or raise this limit.
-const prizePicksLeagues = "NBA,NFL,NHL,WNBA,CFB,SOCCER,TENNIS,CS2,LOL";
-const prizePicksRequestUrl = "https://prizepicksapi.com/api/v1/projections?league="+prizePicksLeagues+"&status=active&view=compact&limit=100";
+// Omitting the league filter uses the all-leagues board. The combined supported
+// league string exceeds the provider's query length limit; normalize locally.
+const prizePicksRequestUrl = "https://prizepicksapi.com/api/v1/projections?status=active&view=compact&limit=100";
 
 async function refreshPrizePicksBoard(env, saved) {
   const source = "prizepicksapi.com";
@@ -243,7 +244,13 @@ async function refreshPrizePicksBoard(env, saved) {
       await env.PRIZEPICKS_BOARD.put("cooldown",JSON.stringify(details));
       return limited(details,saved);
     }
-    if (!response.ok) return json({error:"PrizePicks provider unavailable",providerStatus:response.status},502);
+    if (!response.ok) {
+      // Never persist or publish the provider's raw error message or request details.
+      const error = response.status === 400 ? await response.json().catch(() => null) : null;
+      const invalidQuery = error?.error?.code === "invalid_query";
+      return json({error:invalidQuery ? "Provider rejected the board request" : "PrizePicks provider unavailable",
+        providerStatus:response.status,...(invalidQuery ? {providerCode:"INVALID_QUERY"} : {})},502);
+    }
     const data = await response.json();
     if (data.meta?.mode !== "live" || data.meta.is_demo === true || data.meta.source_status === "demo" || !Array.isArray(data.data)) {
       return json({error:"PrizePicks provider returned an unexpected response"},502);
@@ -364,16 +371,17 @@ async function prizePicksLines(env) {
     return json({connected:false,source:"prizepicksapi.com",lines:[]});
   }
   const refreshPolicy = env.PRIZEPICKS_PREGAME_REFRESH === "1" ? "pregame" : "fixed";
-  const [board,cooldown,lastRefresh] = await Promise.all([
-    env.PRIZEPICKS_BOARD.get("board","json"),
+  const [{value:board,metadata},cooldown,lastRefresh] = await Promise.all([
+    env.PRIZEPICKS_BOARD.getWithMetadata("board","json"),
     env.PRIZEPICKS_BOARD.get("cooldown","json"),
     env.PRIZEPICKS_BOARD.get("lastRefresh","json")
   ]);
+  const diagnostics = {lastSuccessfulCheckAt:board ? metadata?.scheduledAt ?? null : null,lastRefresh,refreshPolicy};
   if (cooldown && Date.parse(cooldown.retryAt) > Date.now()) {
-    return board ? json({...board,...cooldown,savedBoard:true,lastRefresh,refreshPolicy}) :
-      json({error:"PrizePicks provider limit reached",...cooldown,lastRefresh,refreshPolicy},429);
+    return board ? json({...board,...cooldown,savedBoard:true,...diagnostics}) :
+      json({error:"PrizePicks provider limit reached",...cooldown,...diagnostics},429);
   }
-  return json({...board ?? {connected:true,source:"prizepicksapi.com",lines:[],scheduled:true},lastRefresh,refreshPolicy});
+  return json({...board ?? {connected:true,source:"prizepicksapi.com",lines:[],scheduled:true},...diagnostics});
 }
 
 function hasFreshUpcomingLines(board,time) {
@@ -430,7 +438,7 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     const board = await response.json();
     if (!response.ok) {
       await record("refresh_failed",{status:response.status,reason:board.error,providerStatus:board.providerStatus,
-        providerCode:board.providerCode,retryAt:board.retryAt});
+        providerCode:board.providerCode,retryAt:board.retryAt,sourceStatus:board.sourceStatus});
       return;
     }
     if (board.savedBoard) {
