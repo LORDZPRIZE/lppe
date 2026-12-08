@@ -195,8 +195,8 @@ export function availabilityHold(status) {
   const value = String(status ?? "").trim();
   const normalized = value.replace(/[_-]+/g," ").replace(/\s+/g," ").trim();
   return unavailable(value) || unavailable(normalized) ||
-    /^(Q|GTD|DTD|PUP|NFI|IL(?:-?(?:10|15|60))?|(?:10|15|60)[ -]day IL|injured|day[ -]to[ -]day|game[ -]time decision|reserve|physically unable to perform|not playing|unavailable)$/i.test(value) ||
-    /^(Q|GTD|DTD|PUP|NFI|IL(?:-?(?:10|15|60))?|(?:10|15|60)[ -]day IL|injured|day[ -]to[ -]day|game[ -]time decision|reserve|physically unable to perform|not playing|unavailable)$/i.test(normalized) ||
+    /^(Q|GTD|DTD|PUP|NFI|IL(?:-?(?:10|15|60))?|(?:10|15|60)[ -]day IL|injured|day[ -]to[ -]day|game[ -]time decision|reserve|physically unable to perform|not[ _-]active|not playing|unavailable)$/i.test(value) ||
+    /^(Q|GTD|DTD|PUP|NFI|IL(?:-?(?:10|15|60))?|(?:10|15|60)[ -]day IL|injured|day[ -]to[ -]day|game[ -]time decision|reserve|physically unable to perform|not[ _-]active|not playing|unavailable)$/i.test(normalized) ||
     /^(?:reserve[ /-].*|questionable\b|doubtful\b|inactive\b|out\b|suspended\b)|\b(?:injured[ -]reserve|injured list|ruled out|non[ -]football injury)\b/i.test(value) ||
     /^(?:reserve[ /-].*|questionable\b|doubtful\b|inactive\b|out\b|suspended\b)|\b(?:injured[ -]reserve|injured list|ruled out|non[ -]football injury)\b/i.test(normalized);
 }
