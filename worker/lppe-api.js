@@ -526,16 +526,19 @@ export default {
       ctx.waitUntil(captureNBAPrelock(env.PRIZEPICKS_BOARD,ORIGIN)
         .catch(() => console.log("NBA pre-lock archive capture failed")));
     }
-    const scheduledAt = new Date(controller.scheduledTime).toISOString();
+    // Cron events may carry seconds after the nominal boundary. The planner
+    // and the shared attempt ledger both use the same 15-minute slot key.
+    const propSlot = Math.floor(controller.scheduledTime/pregameInterval)*pregameInterval;
+    const scheduledAt = new Date(propSlot).toISOString();
     const refresh = async () => {
       try {
         if (env.PRIZEPICKS_REFRESH) {
           const response = await refreshCoordinator(env).fetch("https://refresh.internal/scheduled",{
-            method:"POST",body:String(controller.scheduledTime)
+            method:"POST",body:String(propSlot)
           });
           if (!response.ok) throw new Error("PrizePicks coordinator returned "+response.status);
         } else {
-          await runPrizePicksRefresh(env,controller.scheduledTime);
+          await runPrizePicksRefresh(env,propSlot);
         }
       } catch (error) {
         if (env.PRIZEPICKS_REFRESH && env.PRIZEPICKS_BOARD) {
