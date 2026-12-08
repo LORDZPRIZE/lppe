@@ -88,3 +88,31 @@ test("scorecard explains the matched weekly sample without adding a feed request
  assert.match(label(item,formatter),/70% vs\. 62\.5% observed/);
  assert.doesNotMatch(label({...item,samples:0},formatter),/Brier/);
 });
+
+test("calibration groups the earliest exact sides by probability and compares the same outcomes",()=>{
+ const review=propHoldout(reference);
+ const probabilities=[.49,.50,.59,.60,.69,.70,1];
+ for (const [index,p] of probabilities.entries()) {
+   const [capture,row]=sample(0,index%2,index,p);
+   review.record(capture,index%2 ? {...row,outcome:{result:"less"}} : row);
+ }
+ const [lane]=review.summary().groups;
+ const bands=lane.cohorts[0].calibration;
+ assert.deepEqual(bands.map(band=>[band.samples,band.games,band.hits]),[[1,1,1],[2,2,1],[2,2,1],[2,2,1]]);
+ assert.equal(bands[2].meanMarket,.65);
+ assert.ok(Math.abs(bands[2].meanRole-.645)<1e-10);
+ assert.equal(bands[2].observed,.5);
+ assert.equal(lane.cohorts[1].calibration[0].observed,null);
+ assert.equal(lane.status,"collecting");
+});
+
+test("calibration labels distinguish reported results from missing samples",async()=>{
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+ const source=html.slice(html.indexOf("function propCalibrationBandText"),html.indexOf("const autoPropScorecard ="));
+ const label=vm.runInNewContext(source+"\npropCalibrationBandText");
+ const format=new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
+ const band={lower:.6,upper:.7,samples:3,games:2,meanRole:.65,meanMarket:.58,observed:2/3};
+ assert.equal(label(band,format),"60% to under 70% role forecasts: 3 sides across 2 games · role 65%, market 58%, observed 66.7%");
+ assert.match(label({...band,lower:.7,upper:1},format),/^70% or higher/);
+ assert.equal(label({...band,samples:0,observed:null},format),null);
+});

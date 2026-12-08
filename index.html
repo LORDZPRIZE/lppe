@@ -455,7 +455,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <div class="tablewrap" id="autoPropScorecardTable" hidden>
     <table><thead><tr><th>SPORT</th><th>MARKET</th><th>SIDE</th><th>SIDES SEEN</th><th>ELIGIBLE</th><th>LEADING PASS REASON</th><th>W–L–T</th><th>HIT RATE</th><th>MEAN ESTIMATE</th><th>MARKET / STATS ERROR</th><th>STATS / ROLE ERROR</th></tr></thead><tbody id="autoPropScorecardRows"></tbody></table>
    </div>
-   <h3>Model review</h3>
+   <h3>Model accuracy by market and side</h3>
    <p id="propModelReviewStatus" class="sub"></p>
    <ul id="propModelReviewRows"></ul>
   </details>
@@ -3896,6 +3896,15 @@ function propHoldoutCohortText(cohort,formatter) {
   " · Role forecast "+pct(cohort.meanForecast?.role)+" vs. "+pct(cohort.observedHitRate)+" observed";
 }
 
+function propCalibrationBandText(band,formatter) {
+ if (!(Number.isInteger(band.samples) && band.samples>0) ||
+     ![band.lower,band.upper,band.meanRole,band.meanMarket,band.observed].every(Number.isFinite)) return null;
+ const pct=value=>formatter.format(value);
+ const range=band.upper===1 ? pct(band.lower)+" or higher" : pct(band.lower)+" to under "+pct(band.upper);
+ return range+" role forecasts: "+band.samples+" sides across "+band.games+" games · "+
+  "role "+pct(band.meanRole)+", market "+pct(band.meanMarket)+", observed "+pct(band.observed);
+}
+
 const autoPropScorecard = document.getElementById("autoPropScorecard");
 autoPropScorecard.addEventListener("toggle",async () => {
  if (!autoPropScorecard.open) return;
@@ -3928,8 +3937,11 @@ autoPropScorecard.addEventListener("toggle",async () => {
   const reviewRows=document.getElementById("propModelReviewRows");
   reviewRows.replaceChildren();
   const holdouts=data.holdout?.groups ?? [];
+  const threshold=data.holdout?.thresholds;
+  const minimum=Number.isInteger(threshold?.games) && Number.isInteger(threshold?.samples) ?
+   " Review requires at least "+threshold.games+" games and "+threshold.samples+" matched sides in each week." : "";
   reviewStatus.textContent=holdouts.length ?
-   "Same settled, pregame sides in two completed weeks. Lower Brier score is better; games are equally weighted. Forecast vs. observed is a calibration check, not payout or ROI." :
+   "Same settled, pregame sides in two completed weeks. Lower Brier score is better; games are equally weighted. Forecast bands compare the model and market on the exact same outcomes, not payouts."+minimum :
    "Waiting for settled, matched offers in a completed weekly cohort.";
   const names={collecting:"Collecting evidence",keep_baseline:"Keep current model",ready_for_review:"Ready for review"};
   for (const lane of holdouts) {
@@ -3939,6 +3951,15 @@ autoPropScorecard.addEventListener("toggle",async () => {
    for (const cohort of lane.cohorts) {
     const week=document.createElement("li");
     week.textContent=propHoldoutCohortText(cohort,formatter);
+    const bands=document.createElement("ul");
+    for (const band of cohort.calibration ?? []) {
+     const label=propCalibrationBandText(band,formatter);
+     if (!label) continue;
+     const line=document.createElement("li");
+     line.textContent=label;
+     bands.append(line);
+    }
+    if (bands.childElementCount) week.append(bands);
     weeks.append(week);
    }
    item.append(weeks);
