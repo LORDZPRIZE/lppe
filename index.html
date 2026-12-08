@@ -1934,6 +1934,14 @@ function prizePicksFeedMessage(board,now) {
  if (observed) messages.push("Provider observed: "+observed+".");
  const success = format(board.lastSuccessfulCheckAt);
  if (success) messages.push("Last successful check: "+success+".");
+ const schedule = board.lastSchedule;
+ const tick = format(schedule?.scheduledAt);
+ const explanations = {not_due:"not a selected pregame window",provider_cooldown:"provider is in cooldown",
+  already_refreshed:"snapshot already checked",budget_or_duplicate:"daily cap or duplicate attempt",
+  schedule_unavailable:"NBA schedule unavailable",schedule_partial:"partial schedule; no pregame window verified",
+  attempted:"sent to provider refresh",handler_failed:"refresh could not save its result",
+  coordinator_failed:"refresh coordinator did not complete"};
+ if (tick && Object.hasOwn(explanations,schedule?.outcome)) messages.push("Last scheduled check: "+tick+" · "+explanations[schedule.outcome]+".");
  const refresh = board.lastRefresh;
  const attempted = format(refresh?.scheduledAt);
  if (attempted) {
