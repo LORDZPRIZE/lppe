@@ -130,7 +130,10 @@ async function archiveBoardEvidence(env,board,scheduledAt) {
   try {
     const nbaBoard={...board,lines:nbaLines};
     const rows=await captureOffers(env.PRIZEPICKS_BOARD,nbaBoard,scheduledAt,()=>loadPropContext(env,nbaBoard));
-    return {...board,evidence:rows.map(({id,line,observedAt,decisions})=>({id,line,observedAt,decisions}))};
+    // Expose only the canonical sports identities needed to reconcile a local
+    // paper card against published final results. Do not include player history.
+    return {...board,evidence:rows.map(({id,line,observedAt,eventId,playerId,stat,start,decisions})=>
+      ({id,line,observedAt,eventId,playerId,stat,start,decisions}))};
   } catch {
     console.log("PrizePicks evidence archive unavailable");
     return board;
