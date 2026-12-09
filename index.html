@@ -283,7 +283,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   </section>
   <section class="daily-research" aria-labelledby="dailyPublishedHeading">
    <h3 id="dailyPublishedHeading">Daily NBA Research</h3>
-   <p id="dailyPublishedStatus" class="sub" role="status">Checking the daily research list…</p>
+   <p id="dailyPropStatus" class="sub" role="status">Checking the daily research list…</p>
    <ol id="dailyPublishedList" class="daily-picks"></ol>
   </section>
   <p class="sub"><a href="#nbaPropRankings">Full prop board</a> · <a href="#paperCapture">Save a paper card</a> · <a href="#autoPropScorecard">Results</a> · <a href="https://prizepicksapi.com/?ref=attribution">PrizePicks board data</a></p>
@@ -3141,72 +3141,67 @@ function renderTodayGameCoverage(coverage,board) {
 
 let dailyResearch = null;
 let dailyResearchState = "loading";
-const dailyResearchFeed = "https://raw.githubusercontent.com/LORDZPRIZE/lppe/daily-nba-research/data/daily-nba-props.json";
+const dailyResearchFeed = "https://raw.githubusercontent.com/LORDZPRIZE/lppe/main/data/daily-nba-props.json";
 
 function dailyPublishedResearch(report,now,isHeld) {
- if (!report || report.version!==1 || !Array.isArray(report.props) || report.props.length>10 ||
-     report.slateDate!==outsideSlateDate(now)) return null;
+ if (!report || !Array.isArray(report.props) || report.props.length>20) return null;
  const checked=Date.parse(report.researchedAt);
- if (!(checked<=now && outsideSlateDate(checked)===report.slateDate)) return null;
- const seen=new Set();
- const rows=[];
+ if (!(checked<=now && outsideSlateDate(checked)===outsideSlateDate(now))) return null;
+ const seen=new Set(), rows=[];
  for (const row of report.props) {
-  if (!row || typeof row.player!=="string" || !row.player.trim() || row.player.length>70 ||
-      typeof row.market!=="string" || !/^[A-Z]{2,3}$/.test(row.team ?? "") ||
-      !/^[A-Z]{2,3}$/.test(row.opponent ?? "") || modelTeamKey(row.team)===modelTeamKey(row.opponent) ||
-      !["MORE","LESS"].includes(row.side) || !Number.isFinite(row.line) || row.line<0 ||
-      row.line>150 || row.line%1!==.5 ||
-      typeof row.source?.url!=="string" || typeof row.source.label!=="string" ||
-      !row.source.label.trim() || row.source.label.length>60) continue;
-  const marketKey=row.market.trim().toLowerCase();
-  const market=supportedMarkets.get(marketKey) || (marketKey==="blocks" ? "blocks" : null);
+  if (!row || typeof row.player!=="string" || !row.player.trim() || row.player.length>100 ||
+      typeof row.market!=="string" || !row.market.trim() || row.market.length>100 ||
+      !["MORE","LESS","PASS"].includes(row.side) || !["live","public","external"].includes(row.verification) ||
+      !Number.isFinite(row.line) || row.line<0 || typeof row.reason!=="string" || !row.reason.trim() ||
+      !Array.isArray(row.sources)) continue;
   const tip=Date.parse(row.startAt);
-  if (!market || !(tip>now) || outsideSlateDate(tip)!==report.slateDate) continue;
-  let link;
-  try {link=new URL(row.source.url);} catch {continue;}
-  if (link.protocol!=="https:" || link.username || link.password) continue;
-  const player= modelPlayerKey(row.player);
-  if (!player || seen.has(player) || isHeld({player:row.player,team:row.team,eventStart:row.startAt})) continue;
-  seen.add(player);
+  if (!(tip>now) || outsideSlateDate(tip)!==outsideSlateDate(now)) continue;
+  const sources=[];
+  for (const source of row.sources) {
+   if (!source || typeof source.label!=="string" || !source.label.trim() || typeof source.url!=="string") continue;
+   try {const url=new URL(source.url); if(url.protocol==="https:" && !url.username && !url.password) sources.push({url:url.href,label:source.label});} catch {}
+  }
+  if (!sources.length) continue;
+  const key=JSON.stringify([row.player.trim().toLowerCase(),row.market.trim().toLowerCase(),row.side,row.line,tip]);
+  if(seen.has(key)) continue;
+  seen.add(key);
+  const held=/\b(hold|questionable|doubtful|unresolved|unverified availability)\b/i.test(row.reason) || Boolean(row.team && isHeld({player:row.player,team:row.team,eventStart:row.startAt}));
+  const probability=!held && row.side!=="PASS" && Number.isFinite(row.hitProbability) && row.hitProbability>=0 && row.hitProbability<=1 &&
+   typeof row.probabilityBasis==="string" && row.probabilityBasis.trim() ? row.hitProbability : null;
   const {hits,games}=row.recentResults ?? {};
-  const history=Number.isInteger(hits) && Number.isInteger(games) && games>0 && games<=20 && hits>=0 && hits<=games ?
-   {hits,games} : null;
-  rows.push({player:row.player,market,tip,line:row.line,side:row.side,history,
-   source:{url:link.href,label:row.source.label}});
+  const history=Number.isInteger(hits)&&Number.isInteger(games)&&games>0&&hits>=0&&hits<=games ? {hits,games}:null;
+  rows.push({...row,tip,sources,held,probability,history});
  }
  return {checked,rows,expiresAt:Math.min(...rows.map(row=>row.tip))};
 }
 
 function renderDailyPublishedResearch(now) {
  const list=document.getElementById("dailyPublishedList");
- const status=document.getElementById("dailyPublishedStatus");
+ const status=document.getElementById("dailyPropStatus");
  list.replaceChildren();
- const research=dailyPublishedResearch(dailyResearch,now,availabilityHold);
+ const research=dailyResearchState==="ready" ? dailyPublishedResearch(dailyResearch,now,availabilityHold) : null;
  if (!research) {
   status.textContent=dailyResearchState==="loading" ? "Checking the daily research list…" :
-   dailyResearchState==="error" ? "Daily research is temporarily unavailable. Board picks are separate." :
-   "No daily research has been published for this Pacific slate yet.";
+   dailyResearchState==="error" ? "NO PLAY · Daily research unavailable. Board picks are separate." :
+   "NO PLAY · No current daily research published for this Pacific date.";
   return Infinity;
  }
- const count=research.rows.length;
- status.textContent=count ? count+" of 10 research leads · Published "+pacificCheckTime.format(research.checked)+
-  " · Past results are not win probabilities. Confirm the exact PrizePicks line and player status." :
-  "No upcoming research leads remain for this slate.";
+ status.textContent=(research.rows.length ? research.rows.length+" research leads · " : "NO PLAY · No upcoming research leads · ")+
+  "Published "+pacificCheckTime.format(research.checked)+" Pacific · Research only; not entry approval.";
  for (const row of research.rows) {
-  const item=document.createElement("li");
-  const name=document.createElement("strong");
+  const item=document.createElement("li"), name=document.createElement("strong"), detail=document.createElement("small");
   name.textContent=row.player+" · "+row.side+" "+row.line+" "+row.market;
-  const detail=document.createElement("small");
-  detail.textContent="Research only · Tips "+pacificCheckTime.format(row.tip)+
-   (row.history ? " · "+row.history.hits+"/"+row.history.games+" recent games cleared" : "")+" · ";
-  const source=document.createElement("a");
-  source.href=row.source.url;
-  source.textContent=row.source.label;
-  source.rel="noopener noreferrer";
-  source.target="_blank";
-  detail.append(source);
-  item.append(name,detail);
-  list.append(item);
+  const verification={live:"Live-board verified at research time",public:"Public PrizePicks; not live verified",external:"External threshold; exact PrizePicks match required"}[row.verification];
+  detail.textContent=verification+" · Tips "+pacificCheckTime.format(row.tip)+" Pacific"+(row.held?" · Availability hold":"")+
+   (row.probability===null?" · Hit probability unavailable":" · Reported hit probability "+(row.probability*100).toFixed(1)+"% ("+row.probabilityBasis+")")+
+   (row.history?" · Recent results "+row.history.hits+"/"+row.history.games+" (not predictive)":"");
+  const reason=document.createElement("small"); reason.textContent=row.reason;
+  const links=document.createElement("small");
+  for(const source of row.sources) {
+   if(links.childNodes.length) links.append(document.createTextNode(" · "));
+   const link=document.createElement("a");link.href=source.url;link.textContent=source.label;link.rel="noopener noreferrer";link.target="_blank";links.append(link);
+  }
+  item.append(name,detail,reason,links);list.append(item);
  }
  return research.expiresAt;
 }
@@ -4003,7 +3998,7 @@ async function loadDailyPropResearch() {
   const response=await fetch(dailyResearchFeed,{cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(8000)});
   if (!response.ok) throw new Error("Daily research unavailable");
   const report=await response.json();
-  if (report?.version!==1 || !Array.isArray(report.props) || report.props.length>10) throw new Error("Invalid daily research");
+  if (!report || !Number.isFinite(Date.parse(report.researchedAt)) || !Array.isArray(report.props) || report.props.length>20) throw new Error("Invalid daily research");
   dailyResearch=report;
   dailyResearchState="ready";
  } catch {
