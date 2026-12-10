@@ -158,7 +158,7 @@ export function assessOffers(lines,context,now) {
     row.playerId=String(player.id);
     const [columns,floor]=markets.get(stat);
     const value=values=>columns.reduce((sum,column)=>sum+values[column],0);
-    const gamesBefore=pregameObservations(player.games,now,{windowDays:11,limit:6})
+    const gamesBefore=pregameObservations(player.games,now,{limit:6})
       .filter(item=>Number.isFinite(value(item.values ?? [])));
     const values=gamesBefore.map(item=>value(item.values));
     const model=values.length>=4 ? boxProbability(offer.line,values,floor) : null;

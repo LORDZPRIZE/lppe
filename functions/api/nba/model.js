@@ -63,10 +63,10 @@ function slateGames(events,today,through,part) {
 }
 
 async function recentNBA(request, now, part) {
-  const dates = [...new Set(Array.from({length:12},(_,day) => nbaDate(now + (1-day) * 86400000)))];
+  const dates = [...new Set(Array.from({length:15},(_,day) => nbaDate(now + (1-day) * 86400000)))];
   const today = pacificSlate.format(now);
   const through = pacificSlate.format(now + 36*3600000);
-  const cachePath = "model-v10/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + (part ?? "all");
+  const cachePath = "model-v11/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + (part ?? "all");
   return cachedNBA(request,cachePath,900,async () => {
     const boards = await Promise.allSettled(dates.map(date => getJson(espnNBA + "/scoreboard?dates=" + date)));
     if (boards[1].status !== "fulfilled" || !Array.isArray(boards[1].value.events)) {
@@ -92,7 +92,7 @@ async function recentNBA(request, now, part) {
       }
     }
     // Reserve room under the Worker subrequest limit and bound provider concurrency.
-    const games = [...finished.values()].sort((a,b) => Date.parse(b.date) - Date.parse(a.date)).slice(0,36);
+    const games = [...finished.values()].sort((a,b) => Date.parse(b.date) - Date.parse(a.date)).slice(0,33);
     const players = new Map();
     let partial = games.length < finished.size || days.length < dates.length;
     for (let offset = 0; offset < games.length; offset += 6) {

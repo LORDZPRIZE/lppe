@@ -1835,7 +1835,7 @@ function estimateNBAProps(data,prizePicks,now,filters,{savedLines = false} = {})
  const projections = [];
  for (const player of data.players) {
   const completed = recentModelGames(player,now);
-  const games = completed.filter(game => now - Date.parse(game.date) <= 11*86400000);
+  const games = completed.filter(game => now - Date.parse(game.date) <= 14*86400000);
   if (games.length < 4) continue;
   const minutes = games.reduce((sum,game) => sum + game.minutes,0) / games.length;
   const key = modelPlayerKey(player.player) + ":" + modelTeamKey(player.team);
