@@ -8,6 +8,11 @@ export function paperNBAReady({enabled,visible,slate,lockAt,now,busy}) {
     /^\d+$/.test(slate.id) && mainLabel.test(slate.label) && timeLeft<=30*minute && timeLeft>=3*minute);
 }
 
+export function paperNBARetryDue(marker,now) {
+  const attemptedAt=Number(marker);
+  return !Number.isFinite(attemptedAt) || attemptedAt>now || now-attemptedAt>=5*minute;
+}
+
 export function paperNBARecord({data,slate,lockAt,startedAt,finishedAt,fieldSize}) {
   if (!(startedAt<=finishedAt && finishedAt<lockAt) || !data?.simulation) return null;
   const serialize=portfolio=>{
