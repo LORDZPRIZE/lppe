@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#13131e">
+  <title>LPPE Historical Research</title>
+  <style>
+    :root{color-scheme:dark;--bg:#13131e;--panel:#202031;--line:#414154;--text:#eee;--muted:#b9bac8;--accent:#c5ef81}
+    *{box-sizing:border-box}body{background:var(--bg);color:var(--text);font:16px system-ui,sans-serif;max-width:1000px;margin:auto;padding:24px}
+    a{color:var(--accent)}header{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap}
+    h1{margin:.8rem 0 .35rem}p{line-height:1.5}.muted{color:var(--muted)}.status{padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:20px 0}
+    .sport{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:16px}.sport h2{margin:0 0 10px;font-size:1.2rem}
+    .metric{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #353547}.metric:last-child{border:0}
+    button{padding:10px 14px;border-radius:8px;border:0;background:var(--accent);color:#15151a;font:inherit;cursor:pointer}button:disabled{opacity:.6;cursor:wait}
+    .privacy{border-left:3px solid var(--accent);padding-left:12px}.error{color:#ffaaa8}
+  </style>
+</head>
+<body>
+  <header><nav><a href="/">LPPE home</a> · <a href="/fanduel.html">FanDuel optimizer</a> · <a href="/command-center.html">Command center</a></nav><button id="refresh" type="button">Refresh coverage</button></header>
+  <main>
+    <h1>Historical research</h1>
+    <p class="muted">Read-only coverage for NBA, NFL, MLB, CFB, and NHL historical contest data.</p>
+    <p class="privacy">This view reports aggregate contest and scoring coverage only. It does not expose personal entries, usernames, lineups, payouts, or portfolio results.</p>
+    <p id="status" class="status" role="status" aria-live="polite">Loading research coverage…</p>
+    <section id="sports" class="grid" aria-label="Historical coverage by sport"></section>
+    <p class="muted">Coverage counts describe imported historical records; they do not indicate predictive accuracy or profitability.</p>
+  </main>
+  <script>
+    const sportsRoot=document.getElementById('sports');
+    const statusNode=document.getElementById('status');
+    const refreshButton=document.getElementById('refresh');
+    const sports=['NBA','NFL','MLB','CFB','NHL'];
+    function metric(label,value){const row=document.createElement('div'),name=document.createElement('span'),count=document.createElement('strong');row.className='metric';name.textContent=label;count.textContent=Number(value||0).toLocaleString();row.append(name,count);return row}
+    async function loadCoverage(){refreshButton.disabled=true;statusNode.classList.remove('error');statusNode.textContent='Loading research coverage…';sportsRoot.replaceChildren();try{const response=await fetch('/api/research/coverage',{cache:'no-store',headers:{Accept:'application/json'}});const body=await response.json();if(!response.ok||body.status!=='ok')throw new Error(body.message||`Coverage request failed (${response.status})`);const rows=new Map((Array.isArray(body.sports)?body.sports:[]).map(row=>[row.sport,row]));for(const sport of sports){const row=rows.get(sport)||{},card=document.createElement('article'),heading=document.createElement('h2');card.className='sport';heading.textContent=sport;card.append(heading,metric('Contests',row.contests),metric('Field entries',row.field_entries),metric('Scored entries',row.scored_entries));sportsRoot.append(card)}statusNode.textContent=`Coverage loaded · ${new Date().toLocaleString()}`}catch(error){statusNode.classList.add('error');statusNode.textContent=`Research coverage is unavailable: ${error.message}. The preview database may not be connected yet.`}finally{refreshButton.disabled=false}}
+    refreshButton.addEventListener('click',loadCoverage);loadCoverage();
+  </script>
+</body>
+</html>

@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS research_player_results (
  FOREIGN KEY(sport,contest_id) REFERENCES research_contests(sport,contest_id)
 );
 CREATE INDEX IF NOT EXISTS research_map_athlete ON research_player_map(sport,athlete_id);
+CREATE UNIQUE INDEX IF NOT EXISTS research_contest_source_sha256 ON research_contests(source_sha256);
 CREATE VIEW IF NOT EXISTS research_coverage AS
 WITH sports(sport) AS (VALUES ('NBA'),('NFL'),('MLB'),('CFB'),('NHL'))
 SELECT sports.sport, count(c.contest_id) AS contests,
