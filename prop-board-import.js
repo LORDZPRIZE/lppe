@@ -34,8 +34,7 @@ export function readPropBoardCSV(csv) {
   return {offers:[...offers.values()],skipped};
 }
 
-export function mountImportedPropBoard(root) {
-  const file = root.querySelector('input[type="file"]');
+function mountPropTable(root,kind) {
   const league = root.querySelector("select");
   const search = root.querySelector('input[type="search"]');
   const status = root.querySelector('[role="status"]');
@@ -63,8 +62,8 @@ export function mountImportedPropBoard(root) {
     previous.hidden = next.hidden = matching.length<=PAGE_SIZE;
     previous.disabled = first===0;
     next.disabled = first+PAGE_SIZE>=matching.length;
-    status.textContent = matching.length ? `Showing ${first+1}–${first+visible.length} of ${matching.length} imported sides.` :
-      "No matching imported sides.";
+    status.textContent = matching.length ? `Showing ${first+1}–${first+visible.length} of ${matching.length} ${kind} sides.` :
+      `No matching ${kind} sides.`;
     if (skipped) status.textContent += ` Skipped ${skipped} invalid rows.`;
   }
   function resetPage() {page=0;render();}
@@ -72,6 +71,18 @@ export function mountImportedPropBoard(root) {
   search.addEventListener("input",resetPage);
   previous.addEventListener("click",()=>{page--;render();});
   next.addEventListener("click",()=>{page++;render();});
+  return (rows,invalid=0,message="") => {
+    offers = rows;
+    skipped = invalid;
+    fillLeagueMenu(league,offers);
+    resetPage();
+    if (message) status.textContent = message + (offers.length ? " "+status.textContent : "");
+  };
+}
+
+export function mountImportedPropBoard(root) {
+  const file = root.querySelector('input[type="file"]');
+  const update = mountPropTable(root,"imported");
   file.addEventListener("change",async ()=>{
     const chosen = file.files[0];
     if (!chosen) return;
@@ -79,16 +90,43 @@ export function mountImportedPropBoard(root) {
       if (chosen.size>MAX_FILE_SIZE) throw new Error("Choose a CSV under 2 MB.");
       const csv = await chosen.text();
       if (file.files[0]!==chosen) return;
-      ({offers,skipped} = readPropBoardCSV(csv));
-      fillLeagueMenu(league,offers);
-      resetPage();
+      const {offers,skipped} = readPropBoardCSV(csv);
+      update(offers,skipped);
     } catch (error) {
       if (file.files[0]!==chosen) return;
-      offers=[];
-      skipped=0;
-      fillLeagueMenu(league,offers);
-      resetPage();
-      status.textContent = error.message;
+      update([],0,error.message);
     }
   });
+}
+
+export function mountAutomaticPropBoard(root,{load}) {
+  const update = mountPropTable(root,"research");
+  const messages = {
+    not_connected:"Waiting for an authorized all-sports feed.",
+    waiting:"Waiting for the first scheduled snapshot.",
+    stale:"The feed has no fresh upcoming offers.",
+    empty:"The latest snapshot has no usable upcoming offers.",
+    unavailable:"The latest feed check failed."
+  };
+  let pending = false, fingerprint = null;
+  async function refresh() {
+    if (!root.open || root.ownerDocument.hidden || pending) return;
+    pending = true;
+    try {
+      const result = await load();
+      const next = JSON.stringify(result);
+      if (next===fingerprint) return;
+      fingerprint = next;
+      const message = result.status==="current" ? "Snapshot checked "+new Date(result.checkedAt).toLocaleString()+"." :
+        messages[result.status] ?? messages.unavailable;
+      update(result.status==="current" ? result.offers : [],result.skipped ?? 0,message);
+    } catch {
+      fingerprint = null;
+      update([],0,messages.unavailable);
+    } finally {pending=false;}
+  }
+  root.addEventListener("toggle",refresh);
+  root.ownerDocument.addEventListener("visibilitychange",refresh);
+  setInterval(refresh,60_000);
+  refresh();
 }

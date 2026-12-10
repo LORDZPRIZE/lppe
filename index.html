@@ -299,6 +299,18 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <option value="SOCCER">Soccer</option><option value="TENNIS">Tennis</option><option value="CS2">CS2</option><option value="LOL">League of Legends</option>
   </select></label>
   <label class="board-search">Player <input id="liveBoardPlayer" type="search" placeholder="Search player"></label>
+  <details id="automaticPropBoard" class="disclosure">
+   <summary>Automatic all-sports research</summary>
+   <p class="sub">Recent offers from the configured research feed. These lines are separate from verified Picks.</p>
+   <div class="toolbar quick-filters">
+    <label>Research league <select><option value="all">All leagues</option></select></label>
+    <label>Research player or market <input type="search"></label>
+   </div>
+   <p class="sub" role="status">Checking research feed status…</p>
+   <div class="tablewrap"><table hidden><thead><tr><th>League</th><th>Player</th><th>Market</th><th>Side</th><th>Line</th><th>Tier</th><th>Period</th><th>Starts</th><th>Observed</th></tr></thead><tbody></tbody></table></div>
+   <button type="button" hidden>Previous research lines</button>
+   <button type="button" hidden>Next research lines</button>
+  </details>
   <details id="importedPropBoard" class="disclosure">
    <summary>Import prop lines for any sport</summary>
    <p class="sub">Import an authorized CSV for research on this device. Use League, Player, Market, Line, and Side (MORE or LESS). Optional columns are Tier, Period, Event Start, and Observed At. Imported rows are unverified and separate from live Picks.</p>
@@ -4048,10 +4060,16 @@ import("/prizepicks-leagues.js").then(({fillLeagueMenu,commonPrizePicksLeagues})
  updateLivePropLeagues = lines => fillLeagueMenu(document.getElementById("liveBoardLeague"),lines,commonPrizePicksLeagues);
  updateLivePropLeagues(latestBoard?.prizePicks?.lines ?? []);
 });
-import("/prop-board-import.js").then(({mountImportedPropBoard})=>{
+import("/prop-board-import.js?v=2").then(({mountImportedPropBoard,mountAutomaticPropBoard})=>{
  mountImportedPropBoard(document.getElementById("importedPropBoard"));
+ mountAutomaticPropBoard(document.getElementById("automaticPropBoard"),{load:async()=>{
+  const response=await fetch("https://lppe-api.lord-joseph.workers.dev/api/prizepicks/research-feed",{signal:AbortSignal.timeout(8000)});
+  if (!response.ok) throw new Error("Research feed unavailable");
+  return response.json();
+ }});
 }).catch(()=>{
  document.querySelector("#importedPropBoard [role=status]").textContent="CSV import could not load. Refresh the page to retry.";
+ document.querySelector("#automaticPropBoard [role=status]").textContent="Research feed panel could not load. Refresh the page to retry.";
 });
 import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
  paperCaptureUI=mountPaperCapture(document.getElementById("paperCaptureContent"),{
