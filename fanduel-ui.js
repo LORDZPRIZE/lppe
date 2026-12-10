@@ -5,7 +5,7 @@ import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-
 import {makeNflSnapshot,saveNflSnapshot,readStoredNflSnapshots} from "./fanduel-nfl-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,comparePairedNBAResults,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
-import { AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
+import { AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, projectionCoverageStatus, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
@@ -1326,8 +1326,10 @@ async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "") 
     clearLineups();
     clearRemoval();
     slateLockAt = data.lockAt;
+    const projectionReadiness=projectionCoverageStatus(selectedPlayers);
     loadedLiveSlate = {id:previousId,updatedAt:data.updatedAt,date:data.date,name:data.label+" · "+data.date,label:data.label,
-      completeSalaryPool:data.poolType==="salary feed" && data.listedPlayerCount===data.players.length,baseline,projectionText};
+      completeSalaryPool:data.poolType==="salary feed" && data.listedPlayerCount===data.players.length,baseline,projectionText,
+      projectionReadiness};
     loadedSalaryFile = loadedSlateKey = undefined;
     importedSlateName = undefined;
     players = selectedPlayers;
@@ -1355,7 +1357,11 @@ async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "") 
       if (autoRequest!==request || current!==loadedLiveSlate || request.signal.aborted) return;
     }
     renderPlayers();
-    buildCurrentLineups();
+    if (sport.value==="NBA" && data.poolType==="salary feed" && !projectionText && !projectionReadiness.sufficient) {
+      byId("fdStatus").textContent += " Automatic build paused: only "+projectionReadiness.projected+" of "+
+        projectionReadiness.eligible+" eligible players have non-historical projections. Import a fuller projection CSV, or press Build to intentionally use the disclosed FanDuel historical averages for the others.";
+      byId("fdBuildStatus").textContent = "Automatic build paused for low projection coverage.";
+    } else buildCurrentLineups();
   } catch (error) {
     if (autoRequest !== request) return;
     byId("fdStatus").textContent = request.signal.aborted ? "Automatic slate loading timed out. You can import a FanDuel CSV." :

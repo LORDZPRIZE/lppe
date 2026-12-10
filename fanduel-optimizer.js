@@ -7,6 +7,21 @@ export const roster = [
 ];
 export const salaryCap = 60000;
 export const AVAILABILITY_SYNC_MAX_AGE_MS = 45 * 60 * 1000;
+export const AUTOMATIC_BUILD_PROJECTION_COVERAGE = 0.5;
+
+export function projectionCoverageStatus(players, minimum = AUTOMATIC_BUILD_PROJECTION_COVERAGE) {
+  const eligible = Array.isArray(players) ? players.filter(player =>
+    player?.selection !== "exclude" && Number.isFinite(player?.points)) : [];
+  const projected = eligible.filter(player => player.source && player.source !== "FanDuel FPPG").length;
+  const ratio = eligible.length ? projected/eligible.length : 0;
+  return {
+    eligible:eligible.length,
+    projected,
+    historical:eligible.length-projected,
+    ratio,
+    sufficient:eligible.length > 0 && ratio >= minimum
+  };
+}
 
 export function availabilitySyncFreshness(syncRun, now = Date.now(), maxAgeMs = AVAILABILITY_SYNC_MAX_AGE_MS) {
   const observedAt = Date.parse(syncRun?.completedAt || syncRun?.observedAt || "");
