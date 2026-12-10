@@ -34,7 +34,7 @@ tag = "prizepicks-refresh-v1"
 new_sqlite_classes = ["PrizePicksRefresh"]
 
 [triggers]
-crons = ["*/15 * * * *"]
+crons = ["*/15 * * * *", "10,25,40,55 * * * *"]
 
 [version_metadata]
 binding = "LPPE_VERSION"

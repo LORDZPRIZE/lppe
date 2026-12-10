@@ -56,6 +56,58 @@ test("eligibility requires exact matchup, fresh prices, stable role and agreemen
   assert.equal(assessOffers([offer],c,Date.parse(start))[0].decisions[0].reason,"stale_or_started");
 });
 
+test("late pregame cron can verify a starter from saved offers and prices without a paid request",async t=>{
+  const checked = Date.parse(start)-5*60000;
+  t.mock.method(Date,"now",()=>checked);
+  const slot = new Date(now).toISOString();
+  const placedOffer = {...offer,league:"NBA"};
+  const c = context();
+  c.starters[0].checkedAt = new Date(checked).toISOString();
+  const initial = assessOffers([placedOffer],{...c,starters:[]},now)[0];
+  assert.equal(initial.decisions[0].reason,"availability_unverified");
+  const raw = {connected:true,lines:[placedOffer],observedAt:stamp};
+  const state = new Map([
+    ["boardEvidence",{scheduledAt:slot,rows:[initial]}],
+    ["prop-evidence/odds-v2",{connected:true,lines:c.quotes,observedAt:now}]
+  ]);
+  const kv = {
+    getWithMetadata:async key=>{
+      assert.equal(key,"board");
+      return {value:raw,metadata:{scheduledAt:slot}};
+    },
+    get:async key=>state.get(key)??null,
+    put:async (key,value)=>{
+      assert.match(key,/^(boardLateEvidence\/|prop-evidence\/capture\/)/);
+      state.set(key,JSON.parse(value));
+    }
+  };
+  const allowed = new Map([
+    ["?part=0",{schedule:c.schedule,players:c.players}],
+    ["?part=1",{schedule:[],players:[]}],
+    ["?availability=1",c.availability],
+    ["?starters=1",{teams:c.starters}]
+  ]);
+  const requests = [];
+  t.mock.method(globalThis,"fetch",async url=>{
+    const parsed = new URL(url);
+    requests.push(parsed.href);
+    return Response.json(allowed.get(parsed.search)??{});
+  });
+  const env = {PRIZEPICKS_BOARD:kv,PRIZEPICKS_API_KEY:"fixture",THE_ODDS_API_KEY:"fixture"};
+  const tick = {cron:"10,25,40,55 * * * *",scheduledTime:checked};
+  await worker.scheduled(tick,env);
+  await worker.scheduled(tick,env);
+  assert.deepEqual(requests,[...allowed.keys()].map(query=>"https://lppe.pages.dev/api/nba/model"+query));
+  const req = new Request("https://worker.example/api/prizepicks");
+  const live = await (await worker.fetch(req,env)).json();
+  assert.equal(live.evidence[0].decisions[0].status,"eligible");
+  assert.equal(live.lines[0].observedAt,stamp);
+  assert.equal(live.lastSuccessfulCheckAt,slot);
+  const saved = state.get("prop-evidence/capture/"+new Date(checked).toISOString());
+  assert.equal(saved.rows[0].playerId,"101");
+  assert.equal(saved.rows[0].decisions[0].expiresAt,Date.parse(start));
+});
+
 test("archive settles only verified final stat rows and handles ties, deduplication and passes",async t=>{
   t.mock.method(Date,"now",()=>now);
   const state=new Map();
