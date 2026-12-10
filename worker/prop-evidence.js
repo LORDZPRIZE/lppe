@@ -153,7 +153,8 @@ export function assessOffers(lines,context,now) {
     row.eventId=String(game.id);
     row.start=Date.parse(game.start);
     const known = players.filter(player=>player.id && team(player.team)===club && name(player.player)===name(offer.player));
-    if (known.length!==1) return pass("ambiguous_player");
+    if (!known.length) return pass("player_history_missing");
+    if (known.length>1) return pass("ambiguous_player");
     const player=known[0];
     row.playerId=String(player.id);
     const [columns,floor]=markets.get(stat);

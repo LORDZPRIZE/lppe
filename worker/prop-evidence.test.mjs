@@ -33,6 +33,7 @@ test("eligibility requires exact matchup, fresh prices, stable role and agreemen
   assert.equal(row.decisions[1].reason,"market_below_threshold");
   for (const [change,reason] of [
     [x=>x.schedule[0].teams[1]="LAL","ambiguous_matchup"],
+    [x=>{x.players[0].team="LAL";},"player_history_missing"],
     [x=>x.players.push({...x.players[0],id:"102"}),"ambiguous_player"],
     [x=>x.players[0].games[0].minutes=4,"role_uncertain"],
     [x=>{x.availability=null;x.starters=[];},"availability_unverified"],
