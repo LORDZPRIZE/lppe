@@ -141,3 +141,24 @@ test("Availability sync, filtered reads, exports, history, and recovery work aga
   assert.deepEqual(history.history.map(row => row.statusCategory), ["questionable","out"]);
   assert.equal(new Set(history.history.map(row => row.snapshotHour)).size, 2);
 });
+
+test("Sportsbook HTTP cache expires with its underlying snapshot and tolerates cache write errors", async context => {
+  const originalCaches = globalThis.caches;
+  context.after(() => { globalThis.caches = originalCaches; });
+  const snapshot = {connected:true,lines:[],observedAt:Date.now()-14*60000};
+  let cachedKey, cachedResponse;
+  globalThis.caches = {default:{
+    match: async () => undefined,
+    put: async (key, response) => {
+      cachedKey = key;
+      cachedResponse = response;
+      throw new Error("Cache unavailable");
+    }
+  }};
+  const kv = {get: async () => snapshot};
+  const response = await request("/api/lines", {PRIZEPICKS_BOARD:kv});
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), snapshot);
+  assert.equal(new URL(cachedKey.url).searchParams.get("schema"), "3");
+  assert.match(cachedResponse.headers.get("cache-control"), /^public, max-age=(59|60)$/);
+});

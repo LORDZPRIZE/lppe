@@ -107,6 +107,7 @@ async function sportsbookLines(env,offers,now) {
 }
 
 const oddsArchiveKey = "prop-evidence/odds-v2";
+const oddsRefreshAgeMs = 15*60000;
 async function cachedSportsbookLines(env,now=Date.now()) {
   const cached = await env.PRIZEPICKS_BOARD?.get(oddsArchiveKey,"json");
   const age = now-cached?.observedAt;
@@ -116,11 +117,12 @@ async function cachedSportsbookLines(env,now=Date.now()) {
 async function reusableSportsbookLines(env,board) {
   const now = Date.now();
   const cached = await env.PRIZEPICKS_BOARD?.get(oddsArchiveKey,"json");
-  if (cached?.observedAt <= now && now-cached.observedAt < 15*60000) return cached;
+  if (cached?.connected && Array.isArray(cached.lines) &&
+      cached.observedAt <= now && now-cached.observedAt < oddsRefreshAgeMs) return cached;
   const current = board ?? await env.PRIZEPICKS_BOARD?.get("board","json");
   const result = await sportsbookLines(env,boardOffersForOdds(current,now),now);
+  if (result.connected) result.observedAt=now;
   if (result.connected && env.PRIZEPICKS_BOARD) {
-    result.observedAt=now;
     try {await env.PRIZEPICKS_BOARD.put(oddsArchiveKey,JSON.stringify(result),{expirationTtl:3600});} catch {}
   }
   return result;
@@ -704,27 +706,28 @@ export default {
         }))} : {connected:false,source:"cache",lines:[]});
     }
     if (path === "/api/lines") {
-      // Cache successful results for 15 minutes to reduce paid provider requests.
+      // Share successful results without extending the lifetime of the underlying snapshot.
       const cache = caches.default;
       const cacheUrl = new URL("/api/lines",request.url);
-      cacheUrl.searchParams.set("schema","2");
+      cacheUrl.searchParams.set("schema","3");
       const cacheKey = new Request(cacheUrl, {method:"GET"});
       const cached = await cache.match(cacheKey);
       if (cached) return cached;
       try {
         const result = await reusableSportsbookLines(env);
         const response = json(result);
-        if (result.connected) {
+        const cacheSeconds = Math.floor((result.observedAt + oddsRefreshAgeMs - Date.now())/1000);
+        if (result.connected && cacheSeconds > 0) {
           const cacheResponse = new Response(JSON.stringify(result), {headers:{
             "Content-Type":"application/json; charset=utf-8",
             "Access-Control-Allow-Origin":ORIGIN,
-            "Cache-Control":"public, max-age=900"
+            "Cache-Control":"public, max-age="+cacheSeconds
           }});
-          await cache.put(cacheKey, cacheResponse.clone());
+          try { await cache.put(cacheKey, cacheResponse); } catch {}
         }
         return response;
-      } catch (e) {
-        return json({error:"Sportsbook feed unavailable",detail:String(e.message)},502);
+      } catch {
+        return json({error:"Sportsbook feed unavailable"},502);
       }
     }
     return json({error:"Endpoint not found"},404);
