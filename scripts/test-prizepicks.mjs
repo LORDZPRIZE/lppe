@@ -457,6 +457,18 @@ test("NBA slate partitions include today and the next slate without overlap", as
   assert.deepEqual(Array.from(split(events,date,through,1),game => game.id),["2","4"]);
 });
 
+test("NBA history budget includes a team whose games are older than the busiest teams", async () => {
+  const code = await readFile(new URL("../functions/api/nba/model.js",import.meta.url),"utf8");
+  const sample = vm.runInNewContext(code.slice(code.indexOf("function sampleCompletedGames"),
+    code.indexOf("async function recentNBA"))+"\nsampleCompletedGames");
+  const game = (id,date,clubs) => ({id,date,competitions:[{competitors:clubs.map(abbreviation => ({team:{abbreviation}}))}]});
+  const recent = Array.from({length:6},(_,i) => game("busy-"+i,Date.UTC(2026,11,10-i),["BOS","NYK"]));
+  const older = Array.from({length:4},(_,i) => game("older-"+i,Date.UTC(2026,10,30-i),["CHA","LAL"]));
+  const result = Array.from(sample([...recent,...older],new Set(["BOS","NYK","CHA"]),7),row=>row.id);
+  assert.deepEqual(result.filter(id=>id.startsWith("older")),["older-0","older-1","older-2"]);
+  assert.equal(result.length,7);
+});
+
 test("half-point estimates react to the spread and sum to one across sides", async () => {
   const html = await readFile(new URL("../index.html",import.meta.url),"utf8");
   const probability = html.slice(html.indexOf("function normalCDF"),html.indexOf("function grade("));
