@@ -2,6 +2,7 @@ import {archivedNBAProjections,captureNBAPrelock,validArchiveDate} from "./nba-p
 import {handleAvailabilityRequest,syncPlayerAvailability} from "./player-availability.js";
 import {captureOffers,mergePropHistory,updateScorecard,market as nbaPropMarket,team as nbaTeamCode} from "./prop-evidence.js";
 import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
+import {prizePicksLeague} from "../prizepicks-leagues.js";
 // LPPE Cloudflare Worker — deploy this separately to lppe-api after configuring secrets.
 // THE_ODDS_API_KEY: Cloudflare Worker secret (never store a key in GitHub).
 // The Odds API: https://the-odds-api.com/sports/nba-odds.html
@@ -205,8 +206,8 @@ function providerRetryAt(response,code,now) {
 }
 
 function normalizePrizePicksOffer(offer) {
-  const leagues = new Set(["NBA","NFL","NHL","WNBA","CFB","SOCCER","TENNIS","CS2","LOL"]);
-  if (!offer || !leagues.has(String(offer.league ?? "").toUpperCase()) || offer.is_demo === true ||
+  const league = prizePicksLeague(offer?.league);
+  if (!league || offer.is_demo === true ||
       typeof offer.id !== "string" || !offer.id.trim() || !Number.isFinite(offer.line)) return null;
   const compact = typeof offer.player === "string";
   if ((compact && offer.source && offer.source !== "prizepicks") ||
@@ -235,7 +236,7 @@ function normalizePrizePicksOffer(offer) {
   const team = compact ? offer.team : offer.player?.team;
   const opponent = compact ? offer.opponent : offer.event?.opponent;
   const openingLine = compact ? offer.opening_line : offer.line_context?.opening_line;
-  return {id:offer.id,league:String(offer.league).toUpperCase(),player:player.trim(),market:market.trim(),period:period.trim(),line:offer.line,sides,
+  return {id:offer.id,league,player:player.trim(),market:market.trim(),period:period.trim(),line:offer.line,sides,
     team:typeof team === "string" ? team : null,
     opponent:typeof opponent === "string" ? opponent : null,
     openingLine:Number.isFinite(openingLine) ? openingLine : null,

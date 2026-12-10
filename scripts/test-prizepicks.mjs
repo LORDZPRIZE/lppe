@@ -99,19 +99,28 @@ test("scheduled refresh never paginates a one-credit compact board or reuses a p
   assert.equal(board.quotaUnit,"credits");
 });
 
-test("the shared PrizePicks snapshot retains distinct supported league identifiers", async t => {
+test("one shared PrizePicks page retains new leagues and keeps verification NBA-only", async t => {
   const env={PRIZEPICKS_API_KEY:"test-key",PRIZEPICKS_BOARD:mockKV()};
   const request=new Request("https://worker.example/api/prizepicks");
   const provider=t.mock.method(globalThis,"fetch",async url=>{
     assert.equal(new URL(url).searchParams.get("league"),null);
-    return Response.json({data:[compactOffer,{...compactOffer,id:"nfl_1",league:"NFL",stat:"Pass Yards"}],
+    return Response.json({data:[compactOffer,
+      {...compactOffer,id:"nfl_1",league:"NFL",stat:"Pass Yards"},
+      {...compactOffer,id:"mlb_1",league:"MLB",stat:"Hits"},
+      {...compactOffer,id:"ncaa_1",league:"NCAAM"},
+      {...compactOffer,id:"esports_1",league:"Valorant",stat:"Kills"},
+      {...compactOffer,id:"future_1",league:"NEW LEAGUE"},
+      {...compactOffer,id:"bad_1",league:"<tag>"}],
       meta:{mode:"live",source_status:"fresh",observed_at:observedAt}});
   });
   await worker.scheduled({scheduledTime:firstSlot},env);
   const board=await (await worker.fetch(request,env)).json();
   assert.equal(provider.mock.callCount(),1);
-  assert.deepEqual(board.lines.map(line=>[line.id,line.league]),[["pp_1","NBA"],["nfl_1","NFL"]]);
-  assert.equal(board.evidence.some(row=>row.league==="NFL"),false);
+  assert.deepEqual(board.lines.map(line=>[line.id,line.league]),[
+    ["pp_1","NBA"],["nfl_1","NFL"],["mlb_1","MLB"],["ncaa_1","CBB"],
+    ["esports_1","VALORANT"],["future_1","NEW LEAGUE"]
+  ]);
+  assert.ok(board.evidence.every(row=>row.id==="pp_1"));
 });
 
 test("scheduled refresh keeps a compact page with a continuation cursor marked partial", async t => {

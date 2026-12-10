@@ -299,6 +299,19 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <option value="SOCCER">Soccer</option><option value="TENNIS">Tennis</option><option value="CS2">CS2</option><option value="LOL">League of Legends</option>
   </select></label>
   <label class="board-search">Player <input id="liveBoardPlayer" type="search" placeholder="Search player"></label>
+  <details id="importedPropBoard" class="disclosure">
+   <summary>Import prop lines for any sport</summary>
+   <p class="sub">Import an authorized CSV for research on this device. Use League, Player, Market, Line, and Side (MORE or LESS). Optional columns are Tier, Period, Event Start, and Observed At. Imported rows are unverified and separate from live Picks.</p>
+   <label>Prop lines CSV <input type="file" accept=".csv,text/csv"></label>
+   <div class="toolbar quick-filters">
+    <label>Imported league <select><option value="all">All leagues</option></select></label>
+    <label>Imported player or market <input type="search"></label>
+   </div>
+   <p class="sub" role="status">Choose a CSV to view imported lines.</p>
+   <div class="tablewrap"><table hidden><thead><tr><th>League</th><th>Player</th><th>Market</th><th>Side</th><th>Line</th><th>Tier</th><th>Period</th><th>Starts</th><th>Observed</th></tr></thead><tbody></tbody></table></div>
+   <button type="button" hidden>Previous imported lines</button>
+   <button type="button" hidden>Next imported lines</button>
+  </details>
   <details class="disclosure">
    <summary>Filters and estimate settings</summary>
    <div class="toolbar quick-filters">
@@ -3766,6 +3779,7 @@ async function scanAndRankProps() {
   entrySize.disabled = false;
  }
 }
+let updateLivePropLeagues;
 function renderMarketBoard(prizePicks,sportsbook,needsOdds,{searchOnly = false} = {}) {
  const status = document.getElementById("todayPropsStatus");
  const body = document.getElementById("todayPropsRows");
@@ -3782,6 +3796,7 @@ function renderMarketBoard(prizePicks,sportsbook,needsOdds,{searchOnly = false} 
    renderSuggestions();
   }
   const player = modelPlayerKey(document.getElementById("liveBoardPlayer").value);
+  if (!searchOnly) updateLivePropLeagues?.(prizePicks.lines);
   const league = document.getElementById("liveBoardLeague").value;
   const visible = ranked.filter(prop => modelPlayerKey(prop.player).includes(player) &&
    (league==="all" || (prop.league || "NBA")===league));
@@ -4023,11 +4038,20 @@ function updatePropCoverage(now = Date.now()) {
   now,decide:offerEvidenceDecision,hold:availabilityHold,labelReason:passReasonLabel
  });
 }
-import("/prop-sport-coverage.js?v=1").then(({renderSportCoverage})=>{
+import("/prop-sport-coverage.js?v=2").then(({renderSportCoverage})=>{
  renderCoveragePanel=renderSportCoverage;
  updatePropCoverage();
 }).catch(()=>{
  document.getElementById("sportCoverageContent").textContent="Sport coverage could not load. Refresh the page to retry.";
+});
+import("/prizepicks-leagues.js").then(({fillLeagueMenu,commonPrizePicksLeagues})=>{
+ updateLivePropLeagues = lines => fillLeagueMenu(document.getElementById("liveBoardLeague"),lines,commonPrizePicksLeagues);
+ updateLivePropLeagues(latestBoard?.prizePicks?.lines ?? []);
+});
+import("/prop-board-import.js").then(({mountImportedPropBoard})=>{
+ mountImportedPropBoard(document.getElementById("importedPropBoard"));
+}).catch(()=>{
+ document.querySelector("#importedPropBoard [role=status]").textContent="CSV import could not load. Refresh the page to retry.";
 });
 import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
  paperCaptureUI=mountPaperCapture(document.getElementById("paperCaptureContent"),{
