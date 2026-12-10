@@ -582,7 +582,7 @@ export default {
         const sport = BENCHMARK_SPORTS[Math.floor(controller.scheduledTime/900000)%BENCHMARK_SPORTS.length];
         try { await refreshBenchmark(env,sport); } catch { console.log("DFS benchmark archive refresh failed"); }
       }
-      if(env.DFS_ARCHIVE) {
+      if(env.DFS_ARCHIVE && (env.DFS_INJURY_URL || env.DFS_RESULTS_URL)) {
         const sport=SPORTS[Math.floor(controller.scheduledTime/900000)%SPORTS.length];
         try { await refreshDFS(env,[sport]); } catch { console.log("DFS archive refresh failed"); }
       }
