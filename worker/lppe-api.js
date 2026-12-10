@@ -669,8 +669,13 @@ export default {
     }
     if (path === "/api/dfs/status") {
       if(!env.DFS_ARCHIVE) return json({configured:false,reason:"missing_storage",sports:SPORTS});
-      const statuses=await Promise.all(SPORTS.flatMap(sport=>["injuries","results"].map(async kind=>await env.DFS_ARCHIVE.get("dfs/status/"+kind+"/"+sport,"json") || {sport,kind,status:"not_checked"})));
-      return json({configured:true,statuses});
+      const feeds = {injuries:Boolean(env.DFS_INJURY_URL),results:Boolean(env.DFS_RESULTS_URL)};
+      const statuses = await Promise.all(SPORTS.flatMap(sport => Object.entries(feeds).map(async ([kind,connected]) => {
+        if (!connected) return {sport,kind,status:"not_configured"};
+        const saved = await env.DFS_ARCHIVE.get("dfs/status/"+kind+"/"+sport,"json");
+        return saved && saved.status !== "not_configured" ? saved : {sport,kind,status:"not_checked"};
+      })));
+      return json({configured:true,feeds,statuses});
     }
     if (path === "/api/props") return json({sport:"NBA",live:false,
       source:"not_connected",count:0,props:[],

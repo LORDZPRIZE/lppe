@@ -162,3 +162,26 @@ test("Sportsbook HTTP cache expires with its underlying snapshot and tolerates c
   assert.equal(new URL(cachedKey.url).searchParams.get("schema"), "3");
   assert.match(cachedResponse.headers.get("cache-control"), /^public, max-age=(59|60)$/);
 });
+
+test("DFS status distinguishes absent feeds from configured feeds awaiting their first sync", async () => {
+  const disconnected = {sport:"NBA",kind:"injuries",status:"not_configured",checkedAt:"2026-12-09T00:00:00Z"};
+  const oldResult = {sport:"NBA",kind:"results",status:"saved",checkedAt:"2026-12-09T00:00:00Z"};
+  const archive = {get: async key => ({
+    "dfs/status/injuries/NBA": disconnected,
+    "dfs/status/results/NBA": oldResult
+  })[key]};
+  const inspect = async env => (await request("/api/dfs/status", {DFS_ARCHIVE:archive,...env})).json();
+
+  const idle = await inspect({});
+  assert.deepEqual(idle.feeds, {injuries:false,results:false});
+  assert.equal(idle.configured, true);
+  assert.equal(idle.statuses.length, 18);
+  assert.ok(idle.statuses.every(row => row.status === "not_configured"));
+
+  const connected = await inspect({DFS_INJURY_URL:"https://provider.example/injuries",DFS_RESULTS_URL:"https://provider.example/results"});
+  assert.deepEqual(connected.feeds, {injuries:true,results:true});
+  assert.deepEqual(connected.statuses.find(row => row.sport === "NBA" && row.kind === "injuries"),
+    {sport:"NBA",kind:"injuries",status:"not_checked"});
+  assert.deepEqual(connected.statuses.find(row => row.sport === "NBA" && row.kind === "results"),oldResult);
+  assert.equal(connected.statuses.find(row => row.sport === "NFL" && row.kind === "results").status,"not_checked");
+});
