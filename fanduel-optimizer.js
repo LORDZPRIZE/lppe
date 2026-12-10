@@ -8,18 +8,21 @@ export const roster = [
 export const salaryCap = 60000;
 export const AVAILABILITY_SYNC_MAX_AGE_MS = 45 * 60 * 1000;
 export const AUTOMATIC_BUILD_PROJECTION_COVERAGE = 0.5;
+export const NBA_PROJECTION_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
-export function projectionCoverageStatus(players, minimum = AUTOMATIC_BUILD_PROJECTION_COVERAGE) {
+export function projectionCoverageStatus(players, now = Date.now()) {
   const eligible = Array.isArray(players) ? players.filter(player =>
-    player?.selection !== "exclude" && Number.isFinite(player?.points)) : [];
-  const projected = eligible.filter(player => player.source && player.source !== "FanDuel FPPG").length;
+    player?.selection !== "exclude" && !availabilityHold(player?.status) && Number.isFinite(player?.points)) : [];
+  const projected = eligible.filter(player => {
+    const age = now - Date.parse(player.projectionUpdatedAt);
+    return player.source && player.source !== "FanDuel FPPG" && age >= -120000 && age <= NBA_PROJECTION_MAX_AGE_MS;
+  }).length;
   const ratio = eligible.length ? projected/eligible.length : 0;
   return {
     eligible:eligible.length,
     projected,
-    historical:eligible.length-projected,
     ratio,
-    sufficient:eligible.length > 0 && ratio >= minimum
+    sufficient:eligible.length > 0 && ratio >= AUTOMATIC_BUILD_PROJECTION_COVERAGE
   };
 }
 

@@ -3,7 +3,9 @@ import test from "node:test";
 import {readFile} from "node:fs/promises";
 import {AUTOMATIC_BUILD_PROJECTION_COVERAGE, projectionCoverageStatus} from "../fanduel-optimizer.js";
 
-const player = (id,source,selection="available",points=20) => ({id,source,selection,points});
+const now = Date.parse("2026-12-10T22:00:00Z");
+const player = (id,source,selection="available",points=20) => ({id,source,selection,points,
+  projectionUpdatedAt:"2026-12-10T21:00:00Z"});
 
 test("automatic builds require non-historical projections for at least half of the eligible pool", () => {
   const low = [
@@ -13,19 +15,27 @@ test("automatic builds require non-historical projections for at least half of t
     player("missing","Daily Fantasy Fuel","available",null)
   ];
   assert.equal(AUTOMATIC_BUILD_PROJECTION_COVERAGE,0.5);
-  assert.deepEqual(projectionCoverageStatus(low),{
-    eligible:258,projected:20,historical:238,ratio:20/258,sufficient:false
+  assert.deepEqual(projectionCoverageStatus(low,now),{
+    eligible:258,projected:20,ratio:20/258,sufficient:false
   });
 
   const enough = Array.from({length:20},(_,i)=>player(String(i),i<10 ? "Projection CSV" : "FanDuel FPPG"));
-  assert.equal(projectionCoverageStatus(enough).sufficient,true);
+  assert.equal(projectionCoverageStatus(enough,now).sufficient,true);
+  assert.equal(projectionCoverageStatus(enough,now+60*60*1000+1).sufficient,false);
+  enough[0].projectionUpdatedAt=null;
+  enough[1].projectionUpdatedAt="2026-12-10T22:03:00Z";
+  enough[2].status="out";
+  assert.deepEqual(projectionCoverageStatus(enough,now),{
+    eligible:19,projected:7,ratio:7/19,sufficient:false
+  });
 });
 
-test("the live NBA salary workflow pauses only the automatic build when projection coverage is low", async () => {
+test("automatic salary builds use the injury-filtered pool and manual Build keeps its override", async () => {
   const source=await readFile(new URL("../fanduel-ui.js",import.meta.url),"utf8");
-  const start=source.indexOf("const projectionReadiness=projectionCoverageStatus(selectedPlayers)");
-  const end=source.indexOf("} catch (error)",start);
-  const workflow=source.slice(start,end);
-  assert.match(workflow,/data\.poolType==="salary feed"[\s\S]*!projectionText[\s\S]*!projectionReadiness\.sufficient/);
-  assert.match(workflow,/Automatic build paused:[\s\S]*press Build[\s\S]*else buildCurrentLineups\(\)/);
+  const workflow=source.slice(source.indexOf("async function buildCurrentLineups"),source.indexOf("function buildVerifiedLineups"));
+  assert.match(workflow,/await verifyCurrentAvailability\(\)[\s\S]*if \(automaticBuild && sport\.value === "NBA" && loadedLiveSlate\?\.salaryFeed\)[\s\S]*projectionCoverageStatus\(poolForBuild\(\)\)[\s\S]*if \(!coverage\.sufficient\)/);
+  assert.match(source,/build\.addEventListener\("click",event => \{\s+buildCurrentLineups\(\)/);
+  assert.match(source,/function updateLiveProjections[\s\S]*?buildCurrentLineups\(null,\{automaticBuild:true\}\)/);
+  assert.match(source,/async function loadPublicPool[\s\S]*?buildCurrentLineups\(null,\{automaticBuild:true\}\)/);
+  assert.match(source,/async function checkNBAChanges[\s\S]*?buildCurrentLineups\([^\n]*\{automaticBuild:true\}\)/);
 });
