@@ -1,7 +1,7 @@
 // Report what the cached feed can support. No requests or changes to eligibility.
+import {commonPrizePicksLeagues,leagueLabel,prizePicksLeague} from "./prizepicks-leagues.js";
+
 const NBA = "NBA";
-const knownSports = [NBA,"NFL","NHL","WNBA","CFB","SOCCER","TENNIS","CS2","LOL"];
-const labels = {CFB:"College football",SOCCER:"Soccer",TENNIS:"Tennis",LOL:"League of Legends"};
 const ageLimit = 30*60000;
 const normalized = value => typeof value === "string" ? value.trim() : "";
 const date = value => typeof value === "string" && value ? Date.parse(value) : NaN;
@@ -17,11 +17,11 @@ export function summarizeSportCoverage(board,{now=Date.now(),decide,hold}={}) {
  const state=snapshotState(board);
  const scope=normalized(board?.scope).toLowerCase()==="nba" ? "nba" : "shared";
  const partial=Boolean(board?.partial || ["page_limit","partial"].includes(board?.scanStatus));
- const groups=new Map(knownSports.map(sport=>[sport,new Map()]));
+ const groups=new Map(commonPrizePicksLeagues.map(sport=>[sport,new Map()]));
  let expiresAt=Infinity;
  for (const line of Array.isArray(board?.lines) ? board.lines : []) {
   if (!line || typeof line!=="object") continue;
-  const sport=normalized(line.league).toUpperCase();
+  const sport=prizePicksLeague(line.league);
   const id=normalized(line.id);
   if (!sport || !id || !Number.isFinite(line.line)) continue;
   if (scope==="nba" && sport!==NBA) continue;
@@ -121,7 +121,7 @@ export function renderSportCoverage(container,board,{now,decide,hold,labelReason
   const row=body.insertRow();
   const th=doc.createElement("th");
   th.scope="row";
-  th.textContent=labels[data.sport]??data.sport;
+  th.textContent=leagueLabel(data.sport);
   row.append(th);
   const why=data.reasons.slice(0,3).map(({code,count})=>
    (Object.hasOwn(reasonLabels,code) ? reasonLabels[code] : labelReason?.(code) || "Reason unavailable")+" ("+count+")");
