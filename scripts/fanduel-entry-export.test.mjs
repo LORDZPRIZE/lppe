@@ -145,3 +145,19 @@ test("Review automatically reads current-device export history on leaderboard im
  const ui=await readFile(new URL("../fanduel-ui.js",import.meta.url),"utf8");
  assert.match(ui,/const savedExports=readFanDuelExportHistory\(localStorage\);\s+const audit=matchFanDuelExportReview\(savedExports,file.name,rows\)/);
 });
+
+test("the export rejects duplicate rosters even when eligible players swap slots", () => {
+  const text=metadata+","+slots.NBA+"\n"+
+    ["101,137134-11,Fixture,0","102,137134-11,Fixture,0"].join("\n");
+  const data=readFanDuelEntries(text,"NBA");
+  const first=makeLineup("NBA");
+  first.picks.find(pick=>pick.slot===7).player.positions=["PG"];
+  const duplicate={picks:first.picks.map(({slot,player})=>({
+    slot:slot===0 ? 7 : slot===7 ? 0 : slot,player
+  }))};
+  const next=makeLineup("NBA",20);
+
+  assert.deepEqual(selectForEmptyFanDuelEntries(data,"137134-11",[first,duplicate,next]),[first,next]);
+  assert.throws(()=>fillFanDuelEntries(data,"137134-11",[first,duplicate]),/same players/);
+  assert.equal(fillFanDuelEntries(data,"137134-11",[first,next]).count,2);
+});

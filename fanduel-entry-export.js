@@ -57,6 +57,8 @@ function exportPlayerIds(lineup,roster,fixture) {
   return ids;
 }
 
+const rosterKey = ids => [...ids].sort().join("|");
+
 export function selectForEmptyFanDuelEntries(template,contestId,lineups) {
   const contest=template.contests.get(contestId);
   if (!contest) return [];
@@ -64,10 +66,13 @@ export function selectForEmptyFanDuelEntries(template,contestId,lineups) {
   const {roster}=profiles[template.sport];
   const fixture=contest.id.split("-")[0];
   const selected=[];
+  const seen=new Set();
   for (const lineup of lineups) {
     if (selected.length>=empty) break;
     try {
-      exportPlayerIds(lineup,roster,fixture);
+      const key=rosterKey(exportPlayerIds(lineup,roster,fixture));
+      if (seen.has(key)) continue;
+      seen.add(key);
       selected.push(lineup);
     } catch {
       // Other builds can remain visible while the selected template changes.
@@ -87,9 +92,13 @@ export function fillFanDuelEntries(template,contestId,lineups) {
   const fixture=contest.id.split("-")[0];
   const rows=[];
   const assignments=[];
+  const seen=new Set();
   const targets=[...contest.entries.filter(e=>!e.occupied),...contest.entries.filter(e=>e.occupied)];
   for (const [index,lineup] of lineups.entries()) {
     const ids=exportPlayerIds(lineup,roster,fixture);
+    const key=rosterKey(ids);
+    if (seen.has(key)) throw new Error("Two checked lineups contain the same players. Select one lineup per roster.");
+    seen.add(key);
     const entry=targets[index].meta;
     const safeName=/^[=+@\-\t\r]/.test(entry[2]) ? "'"+entry[2] : entry[2];
     rows.push([entry[0],entry[1],safeName,entry[3],...ids]);
