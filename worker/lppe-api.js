@@ -128,12 +128,12 @@ async function reusableSportsbookLines(env,board) {
   return result;
 }
 
-async function archiveBoardEvidence(env,board,scheduledAt) {
+async function archiveBoardEvidence(env,board,scheduledAt,options) {
   const nbaLines=board.lines.filter(row=>row.league==="NBA");
   if (!nbaLines.length) return {...board,evidence:[]};
   try {
     const nbaBoard={...board,lines:nbaLines};
-    const rows=await captureOffers(env.PRIZEPICKS_BOARD,nbaBoard,scheduledAt,()=>loadPropContext(env,nbaBoard));
+    const rows=await captureOffers(env.PRIZEPICKS_BOARD,nbaBoard,scheduledAt,()=>loadPropContext(env,nbaBoard,options));
     // Expose only the canonical sports identities needed to reconcile a local
     // paper card against published final results. Do not include player history.
     return {...board,evidence:rows.map(({id,line,observedAt,eventId,playerId,stat,start,decisions})=>
@@ -335,12 +335,32 @@ function easternDateKey(time) {
   return date.year + date.month + date.day;
 }
 
+const pacificDay = new Intl.DateTimeFormat("en-CA",{
+  timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit",day:"2-digit"
+});
+const pacificClock = new Intl.DateTimeFormat("en-GB",{
+  timeZone:"America/Los_Angeles",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
+});
 const pregameCoverageMs = 25*60000;
 const pregameMatchStartToleranceMs = 5*60000;
 
 function pregameMatchup(teams) {
   const codes=teams.map(nbaTeamCode);
   return codes.length===2 && codes.every(Boolean) && codes[0]!==codes[1] ? codes.sort().join("/") : null;
+}
+
+function isEligibleNBAEvent(event) {
+  return [2,3].includes(event?.season?.type) &&
+    !["STATUS_CANCELED","STATUS_POSTPONED"].includes(event.status?.type?.name);
+}
+
+function afternoonBoardDue(events,time,previousBoard) {
+  if (pacificClock.format(time) !== "14:00" || hasFreshUpcomingLines(previousBoard,time)) return false;
+  const day = pacificDay.format(time);
+  return events.some(event => {
+    const start = Date.parse(event?.date);
+    return event?.id && isEligibleNBAEvent(event) && start > time && pacificDay.format(start) === day;
+  });
 }
 
 export function pregameWindows(events,time,availableAt,previousBoard) {
@@ -354,8 +374,7 @@ export function pregameWindows(events,time,availableAt,previousBoard) {
     if (!covered.has(matchup)) covered.set(matchup,[]);
     covered.get(matchup).push({observed,start});
   }
-  const scheduled=[...new Map(events.filter(event => event?.id && [2,3].includes(event.season?.type) &&
-    !["STATUS_CANCELED","STATUS_POSTPONED"].includes(event.status?.type?.name))
+  const scheduled=[...new Map(events.filter(event => event?.id && isEligibleNBAEvent(event))
     .map(event => [event.id,event])).values()];
   // A snapshot timestamp alone does not establish that the previous provider
   // page had any playable NBA lines for this specific game.
@@ -409,11 +428,12 @@ async function shouldRefreshPregame(time,availableAt,recoveryTime,previousBoard)
     if (!available.length) throw new Error("NBA schedule unavailable");
     const events = available.flatMap(result=>result.value);
     if (recoveryTime !== undefined) {
-      return {due:events.some(event => [2,3].includes(event.season?.type) &&
-        !["STATUS_CANCELED","STATUS_POSTPONED"].includes(event.status?.type?.name) &&
+      return {due:events.some(event => isEligibleNBAEvent(event) &&
         Date.parse(event.date) > recoveryTime && Date.parse(event.date) <= recoveryTime + 2*pregameInterval)};
     }
-    return {due:pregameWindows(events,time,availableAt,previousBoard).includes(time),partial:available.length !== dates.length};
+    const nearTip = pregameWindows(events,time,availableAt,previousBoard).includes(time);
+    const afternoon = !nearTip && afternoonBoardDue(events,time,previousBoard);
+    return {due:nearTip || afternoon,afternoon,partial:available.length !== dates.length};
   } catch {
     // Retain the original snapshots when the schedule cannot be checked.
     return {due:recoveryTime === undefined && fixedSnapshotTime(time),unavailable:true};
@@ -489,14 +509,14 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     try { await env.PRIZEPICKS_BOARD.put("lastSchedule",JSON.stringify({scheduledAt,outcome})); }
     catch { log("schedule_status_not_saved"); }
   };
-  const publish = async (board,etag,outcome,requestUrl) => {
+  const publish = async (board,etag,outcome,requestUrl,cachedQuotesOnly) => {
     const {evidence:_prior,...raw}=board;
     // Persist the provider snapshot before any optional enrichment can timeout.
     await env.PRIZEPICKS_BOARD.put("board",JSON.stringify({...raw,evidence:[]}),{
       metadata:{etag,scheduledAt,requestUrl}
     });
     await record(outcome,{lineCount:raw.lines.length,observedAt:raw.observedAt});
-    const archived=await archiveBoardEvidence(env,raw,scheduledAt);
+    const archived=await archiveBoardEvidence(env,raw,scheduledAt,{cachedQuotesOnly});
     if (archived.evidence?.length) {
       try { await env.PRIZEPICKS_BOARD.put("boardEvidence",JSON.stringify({scheduledAt,rows:archived.evidence})); }
       catch { log("board_evidence_not_saved"); }
@@ -522,7 +542,7 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     // Reuse a validator only for a board saved from this exact query.
     const saved = {board:previous.value,etag:previous.value && previous.metadata?.requestUrl === requestUrl ? previous.metadata?.etag : null};
     const response = await refreshPrizePicksBoard(env,saved,{requestUrl,scope});
-    if (response.status === 304) return await publish(saved.board,saved.etag,"unchanged",requestUrl);
+    if (response.status === 304) return await publish(saved.board,saved.etag,"unchanged",requestUrl,timing.afternoon);
     const board = await response.json();
     if (!response.ok) {
       await record("refresh_failed",{status:response.status,reason:board.error,providerStatus:board.providerStatus,
@@ -533,7 +553,7 @@ async function runPrizePicksRefresh(env,scheduledTime,{
       await record("retained_previous_board",{providerCode:board.providerCode,retryAt:board.retryAt});
       return;
     }
-    await publish(board,response.headers.get("ETag"),"saved",requestUrl);
+    await publish(board,response.headers.get("ETag"),"saved",requestUrl,timing.afternoon);
   } catch {
     await noteSchedule("handler_failed");
     log("scheduled_handler_failed");

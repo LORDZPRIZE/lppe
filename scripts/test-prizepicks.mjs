@@ -203,6 +203,66 @@ test("an empty board recovers before tipoff while concurrent scans and cron shar
   assert.equal(reads.length,3);
 });
 
+for (const {day,earlyHour,gameHour} of [
+  {day:"2026-12-10",earlyHour:22,gameHour:23},
+  {day:"2026-07-15",earlyHour:21,gameHour:22}
+]) {
+  test("2 p.m. Pacific refresh shares the NBA board budget and leaves pretip windows available on "+day, async t => {
+    const at = (hour,minute=0) => Date.parse(day+"T"+String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0")+":00Z");
+    let now = at(earlyHour,0);
+    t.mock.method(Date,"now",() => now);
+    const store = new Map();
+    const env = {PRIZEPICKS_API_KEY:"fixture",PRIZEPICKS_BOARD:mockKV(),
+      PRIZEPICKS_PREGAME_REFRESH:"1",THE_ODDS_API_KEY:"fixture"};
+    const coordinator = new PrizePicksRefresh({storage:{
+      get:async key=>store.get(key), put:async (key,value)=>store.set(key,value)
+    }},env);
+    env.PRIZEPICKS_REFRESH = {getByName:()=>({
+      fetch:(url,options)=>coordinator.fetch(new Request(url,options))
+    })};
+    const teams = [["BOS","NYK"],["SAC","LAL"],["ATL","MIA"]];
+    let events = [at(earlyHour,45),at(gameHour,15),at(gameHour,45)].map((start,index)=>({
+      id:String(index),date:new Date(start).toISOString(),season:{type:2},
+      competitions:[{competitors:teams[index].map(abbreviation=>({team:{abbreviation}}))}]
+    }));
+    const reads=[], oddsReads=[];
+    t.mock.method(globalThis,"fetch",async url => {
+      if (url.includes("espn.com")) return Response.json({events});
+      if (url.includes("prizepicksapi.com")) {
+        reads.push(now);
+        const offers=events.filter(event=>Date.parse(event.date)>now).map(event=>{
+          const [team,opponent]=teams[Number(event.id)];
+          return {...compactOffer,id:"afternoon-"+event.id,team,opponent,starts_at:event.date,
+            observed_at:new Date(now).toISOString(),line:20.5};
+        });
+        return Response.json({data:offers,meta:{mode:"live",observed_at:new Date(now).toISOString()}});
+      }
+      if (url.includes("the-odds-api.com")) oddsReads.push(now);
+      return Response.json({events:[]});
+    });
+    const read = async () => (await worker.fetch(new Request("https://worker.example/api/prizepicks"),env)).json();
+    const tick = async (hour,minute) => {
+      now=at(hour,minute);
+      await worker.scheduled({scheduledTime:now},env);
+    };
+    const slate=events;
+    events=slate.map(event=>({...event,status:{type:{name:"STATUS_POSTPONED"}}}));
+    await tick(earlyHour,0);
+    assert.deepEqual(reads,[]);
+    events=slate;
+    await tick(earlyHour,0);
+    await tick(earlyHour,0);
+    assert.deepEqual(reads,[at(earlyHour,0)]);
+    assert.deepEqual(oddsReads,[]);
+    assert.equal((await read()).lines.length,3);
+    await tick(earlyHour,30);
+    await tick(gameHour,0);
+    await tick(gameHour,30);
+    assert.deepEqual(reads,[at(earlyHour,0),at(earlyHour,30),at(gameHour,0)]);
+    assert.equal((await read()).lastSchedule.outcome,"budget_or_duplicate");
+  });
+}
+
 test("scan recovery respects an active provider cooldown and skips game-free windows", async t => {
   let time = Date.parse("2026-12-01T20:20:00Z");
   t.mock.method(Date,"now",() => time);
