@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {paperNBAReady,paperNBARecord,PAPER_COUNT} from "../fanduel-nba-paper-auto.js";
+import {paperNBAReady,paperNBARecord,paperNBARetryDue,PAPER_COUNT} from "../fanduel-nba-paper-auto.js";
 import {readNBAArchive} from "../fanduel-nba-review.js";
 
 const lockAt=Date.parse("2026-12-09T00:00:00Z");
@@ -30,4 +30,12 @@ test("capture requires two complete distinct legal-shape portfolios before lock 
   assert.equal(paperNBARecord({...input,data:{...data,baseline:data.baseline.slice(1)}}),null);
   assert.equal(paperNBARecord({...input,data:{...data,simulation:undefined}}),null);
   assert.equal(paperNBARecord({...input,data:{...data,lineups:Array(20).fill(data.lineups[0])}}),null);
+});
+
+
+test("paper captures retry transient failures with a five-minute cooldown", () => {
+  assert.equal(paperNBARetryDue(null,now),true);
+  assert.equal(paperNBARetryDue(String(now),now+60_000),false);
+  assert.equal(paperNBARetryDue(String(now),now+300_000),true);
+  assert.equal(paperNBARetryDue("invalid",now),true);
 });

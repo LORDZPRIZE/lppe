@@ -1,4 +1,4 @@
-import {paperNBAReady,paperNBARecord,runPaperWorker} from "./fanduel-nba-paper-auto.js";
+import {paperNBAReady,paperNBARecord,paperNBARetryDue,runPaperWorker} from "./fanduel-nba-paper-auto.js";
 import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries,readFanDuelExportHistory,saveFanDuelExport,matchFanDuelExportReview} from "./fanduel-entry-export.js";
 import {initializeContestResultsHistory} from "./fanduel-results-history.js";
 import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-cfb-snapshot.js";
@@ -2052,8 +2052,9 @@ async function maybeFreezeNBAPaper() {
         paperStatus.textContent="Automatic NBA paper pair is saved on this device.";
         return;
       }
-      if (localStorage.getItem(markerKey)) return;
-      localStorage.setItem(markerKey,String(now));
+      const attemptedAt=Date.now();
+      if (!paperNBARetryDue(localStorage.getItem(markerKey),attemptedAt)) return;
+      localStorage.setItem(markerKey,String(attemptedAt));
       for (let index=localStorage.length-1;index>=0;index--) {
         const prior=localStorage.key(index);
         if (prior?.startsWith("lppe-paper-attempt/") && now-Number(localStorage.getItem(prior))>7*86400000) localStorage.removeItem(prior);
@@ -2080,7 +2081,9 @@ async function maybeFreezeNBAPaper() {
       const data=await runPaperWorker(pool,fieldSize);
       const pair=paperNBARecord({data,slate,lockAt,startedAt,finishedAt:Date.now(),fieldSize});
       if (!pair) throw new Error("Both complete 20-lineup builds must finish before lock.");
-      if (!paperAuto.checked || loadedLiveSlate!==slate) throw new Error("The automatic build was turned off or the slate changed.");
+      if (!paperAuto.checked || loadedLiveSlate!==slate || players!==selected) {
+        throw new Error("The automatic build was turned off or the player pool changed.");
+      }
       const latest=JSON.parse(localStorage.getItem(key)) || {};
       localStorage.setItem(key,JSON.stringify({...latest,...pair}));
       paperStatus.textContent="Saved 20 tournament and 20 projected-points paper lineups. Nothing was submitted.";
