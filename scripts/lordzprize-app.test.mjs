@@ -78,3 +78,56 @@ test("the service worker shows an offline page only for same-origin navigation",
   assert.equal(result.status,503);
   assert.match(await result.text(),/LORDZPRIZE is offline/);
 });
+
+test("Availability reports archive and league status independently", async () => {
+  class Element {
+    constructor() { this.children=[]; this.value="all"; this.textContent=""; this.events=new Map(); }
+    addEventListener(name,handle) { this.events.set(name,handle); }
+    replaceChildren(...children) { this.children=children; }
+    append(...children) { this.children.push(...children); }
+  }
+  const elements=new Map();
+  const get=id=>{
+    if (!elements.has(id)) elements.set(id,new Element());
+    return elements.get(id);
+  };
+  get("search").value="";
+  const urls=[];
+  const leagues=[{key:"nba",label:"NBA",configured:true},{key:"mls",label:"MLS",configured:false}];
+  const metadata={configured:true,configuredLeagues:["nba"],supportedLeagues:leagues,records:[]};
+  const completedAt=new Date().toISOString();
+  const nbaRun={leagueKey:"nba",label:"NBA",completedAt};
+  let nbaStatus="ok";
+  let nbaChecked=completedAt;
+  const response=url=>Response.json(url.endsWith("?league=nba") ?
+    {...metadata,snapshotSource:"scheduled_provider",syncRuns:[{...nbaRun,completedAt:nbaChecked,status:nbaStatus,recordCount:0}]} :
+    {...metadata,syncRuns:[{...nbaRun,status:"error",error:"D1 daily row write limit (fixture)"}]});
+  const html=source("availability.html");
+  const page=html.slice(html.indexOf("<script>")+8,html.indexOf("</script>"));
+  await vm.runInNewContext(page+"\n;load()",{
+    document:{getElementById:get,createElement:()=>new Element()},
+    Option:class {constructor(text,value){this.textContent=text;this.value=value;}},
+    AbortSignal,async fetch(url){urls.push(url);return response(url);}
+  });
+  const title=()=>get("syncStatus").children[0].textContent;
+  assert.equal(title(),"D1 archive sync failed");
+  assert.match(get("runs").children[0].textContent,/Daily archive write limit reached/);
+  const select=async league=>{
+    get("league").value=league;
+    await get("league").events.get("change")();
+  };
+  await select("nba");
+  assert.equal(title(),"Provider report verified");
+  assert.equal(get("league").value,"nba");
+  assert.match(get("export").href,/export\.csv\?league=nba&status=all$/);
+  nbaChecked=new Date(Date.now()-46*60000).toISOString();
+  await get("reload").events.get("click")();
+  assert.equal(title(),"Provider report stale");
+  nbaStatus="error";
+  await get("reload").events.get("click")();
+  assert.equal(title(),"Provider report unavailable");
+  const previous=urls.length;
+  await select("mls");
+  assert.equal(title(),"Source not configured");
+  assert.equal(urls.length,previous);
+});

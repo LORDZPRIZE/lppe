@@ -24,11 +24,11 @@ button:disabled{opacity:.6;cursor:wait}.summary{display:flex;gap:24px;flex-wrap:
 </head>
 <body>
 <main>
-<header><div><a href="/">← LPPE dashboard</a><h1>Player Availability</h1><p class="sub">Player injury and availability reports for the leagues supported by PropLine, synchronized to Cloudflare D1.</p></div><a class="button" id="export" href="https://lppe-api.lord-joseph.workers.dev/api/availability/export.csv">Download CSV</a></header>
+<header><div><a href="/">← LPPE dashboard</a><h1>Player Availability</h1><p class="sub">Select a league for its latest saved provider report. The all-league view shows the D1 archive.</p></div><a class="button" id="export" href="https://lppe-api.lord-joseph.workers.dev/api/availability/export.csv">Download archive CSV</a></header>
 <div class="notice">Availability reports can change quickly and may not confirm game-day inactives. A player missing from a feed is not confirmation they are active or healthy. Verify official team updates before lineup lock.</div><p class="small">Data is supplied through <a href="https://prop-line.com/docs" target="_blank" rel="noreferrer">PropLine injury reports</a>. Original sources vary by league; each row links to its feed. Availability flags do not replace official inactive lists.</p>
 <section class="summary" aria-label="Availability sync summary">
 <div class="metric"><strong id="recordCount">—</strong><span>reported players</span></div>
-<div class="metric"><strong id="leagueCount">—</strong><span>leagues checked</span></div>
+<div class="metric"><strong id="leagueCount">—</strong><span>leagues configured</span></div>
 <div class="metric"><strong id="syncTime">—</strong><span>most recent check</span></div>
 <div id="syncStatus" class="metric"><strong>Loading…</strong><span>feed status</span></div>
 </section>
@@ -42,18 +42,100 @@ button:disabled{opacity:.6;cursor:wait}.summary{display:flex;gap:24px;flex-wrap:
 <section class="panel table-wrap" aria-label="Reported availability">
 <table class="table"><thead><tr><th>Player</th><th>League / team</th><th>Status</th><th>Details</th><th>Updated</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table>
 </section>
-<section class="panel"><h2>Recent syncs</h2><div id="runs" class="small">Loading feed history…</div><p class="small">Supported PropLine injury reports are checked every 15 minutes and stored in Cloudflare D1. Historical snapshots and recent sync results are shown here. Coverage currently includes NFL, college football, NBA, WNBA, men's and women's college basketball, MLB, and NHL.</p></section>
+<section class="panel"><h2>Recent checks</h2><div id="runs" class="small">Loading feed history…</div><p class="small">PropLine reports are checked every 15 minutes. The archive CSV uses D1 records, which can lag the latest league report.</p></section>
 </main>
 <script>
 const API="https://lppe-api.lord-joseph.workers.dev";
 const el=id=>document.getElementById(id);
-const state={records:[],runs:[],leagues:[]};
+const state = {records:[],leagues:[],request:0};
 const fmt=value=>{if(!value)return "—";const d=new Date(value);return Number.isNaN(d.getTime())?value:d.toLocaleString();};
-const human=value=>String(value||"").replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase());
 function filtered(){const l=el("league").value,s=el("status").value,q=el("search").value.trim().toLowerCase();return state.records.filter(r=>(l==="all"||r.leagueKey===l)&&(s==="all"||r.statusCategory===s)&&(!q||[r.athlete,r.team,r.details,r.status].join(" ").toLowerCase().includes(q)));}
 function render(){const records=filtered();el("recordCount").textContent=records.length;el("rows").replaceChildren();for(const r of records){const tr=document.createElement("tr");const values=[r.athlete+" · "+r.position,r.league+" · "+(r.team||"Team unavailable"),r.status,r.details||"No detail supplied",fmt(r.observedAt)];for(let i=0;i<values.length;i++){const td=document.createElement("td");td.textContent=values[i];if(i===2){const pill=document.createElement("span");pill.className="pill "+r.statusCategory;pill.textContent=values[i];td.replaceChildren(pill);}tr.append(td);}const source=document.createElement("td");if(r.sourceUrl){const a=document.createElement("a");a.href=r.sourceUrl;a.target="_blank";a.rel="noreferrer";a.textContent="Source";source.append(a);}else source.textContent="—";tr.append(source);el("rows").append(tr);}if(!records.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=6;td.textContent="No matching reported injuries. This does not establish player availability.";tr.append(td);el("rows").append(tr);}el("export").href=API+"/api/availability/export.csv?league="+encodeURIComponent(el("league").value)+"&status="+encodeURIComponent(el("status").value);}
-async function load(){el("message").textContent="Loading the latest saved reports…";try{const response=await fetch(API+"/api/availability",{cache:"no-store",signal:AbortSignal.timeout(20000)});const data=await response.json();if(!response.ok||!data.configured)throw new Error(data.reason||data.error||"Availability database is not configured");state.records=Array.isArray(data.records)?data.records:[];state.runs=Array.isArray(data.syncRuns)?data.syncRuns:[];state.leagues=Array.isArray(data.supportedLeagues)?data.supportedLeagues:[];const select=el("league");select.replaceChildren(new Option("All supported leagues","all"),...state.leagues.map(x=>new Option(x.label+(x.configured?"":" · source not configured"),x.key)));const latest=state.runs[0];el("leagueCount").textContent=(data.configuredLeagues||[]).length+" / "+state.leagues.length;el("syncTime").textContent=fmt(latest?.completedAt||latest?.observedAt);const feedAge=Date.now()-Date.parse(latest?.completedAt||latest?.observedAt);const healthy=latest?.status==="ok"&&feedAge>=-60000&&feedAge<36*60*60*1000;const failed=state.runs.filter(x=>x.status==="error").length;el("syncStatus").innerHTML=healthy?"<strong>Availability feed current</strong><span>"+failed+" recent league sync failures</span>":latest?.status==="error"?"<strong>Latest league sync failed</strong><span>see recent syncs</span>":"<strong>Availability feed stale</strong><span>verify official reports</span>";el("message").textContent=data.attribution+(data.truncated?" The dashboard lists the first 1,000 reports. Download the CSV for the full report.":"");render();el("runs").replaceChildren();for(const r of state.runs.slice(0,22)){const p=document.createElement("p");p.className=r.status==="error"?"status-error":"status-ok";p.textContent=r.label+" · "+r.status.toUpperCase()+" · "+(r.status==="ok"?r.recordCount+" records":"Source error: "+r.error)+" · "+fmt(r.completedAt);el("runs").append(p);}}catch(error){el("message").textContent="Availability could not be loaded: "+error.message;el("message").className="sub status-error";el("syncStatus").innerHTML="<strong>Unavailable</strong><span>API or D1 connection error</span>";}}
-for(const id of ["league","status"])el(id).addEventListener("change",render);el("search").addEventListener("input",render);el("reload").addEventListener("click",load);load();
+function syncMessage(run,live,now = Date.now()) {
+ const source = live ? "Provider report" : "D1 archive";
+ if (!run) return source + " unavailable";
+ if (run.status !== "ok") return live ? "Provider report unavailable" : "D1 archive sync failed";
+ const age = now - Date.parse(run.completedAt || run.observedAt);
+ const maxAge = (live ? 45 : 120) * 60000;
+ return source + (age >= -60000 && age < maxAge ? " verified" : " stale");
+}
+
+function showStatus(title,detail) {
+ const heading = document.createElement("strong");
+ heading.textContent = title;
+ const note = document.createElement("span");
+ note.textContent = detail;
+ el("syncStatus").replaceChildren(heading,note);
+}
+
+function showRuns(runs,live) {
+ const rows = runs.slice(0,22).map(run => {
+  const row = document.createElement("p");
+  row.className = run.status === "error" ? "status-error" : "status-ok";
+  const outcome = run.status === "ok" ? run.recordCount + " records" :
+   !live && /daily row write limit/i.test(run.error || "") ? "Daily archive write limit reached" :
+   live ? "The provider report could not be verified" : "The archive sync could not complete";
+  row.textContent = run.label + " · " + outcome + " · " + fmt(run.completedAt);
+  return row;
+ });
+ el("runs").replaceChildren(...rows);
+}
+
+async function load() {
+ const league = el("league").value;
+ const request = ++state.request;
+ state.records = [];
+ render();
+ el("syncTime").textContent = "—";
+ el("runs").replaceChildren();
+ const configuration = state.leagues.find(entry => entry.key === league);
+ if (configuration && !configuration.configured) {
+  showStatus("Source not configured",configuration.label);
+  el("message").textContent = "Connect an authorized availability feed to see reports for this league.";
+  return;
+ }
+
+ showStatus("Loading…","Checking saved reports");
+ el("message").textContent = "Loading the latest saved reports…";
+ try {
+  const query = league === "all" ? "" : "?league=" + encodeURIComponent(league);
+  const response = await fetch(API + "/api/availability" + query,{cache:"no-store",signal:AbortSignal.timeout(20000)});
+  const data = await response.json();
+  if (request !== state.request) return;
+  if (!response.ok || !data.configured) throw new Error("Availability API unavailable");
+  state.records = Array.isArray(data.records) ? data.records : [];
+  state.leagues = Array.isArray(data.supportedLeagues) ? data.supportedLeagues : [];
+  const select = el("league");
+  select.replaceChildren(new Option("All supported leagues","all"),...state.leagues.map(entry =>
+   new Option(entry.label + (entry.configured ? "" : " · source not configured"),entry.key)));
+  select.value = league;
+  el("leagueCount").textContent = (data.configuredLeagues || []).length + " / " + state.leagues.length;
+
+  const live = data.snapshotSource === "scheduled_provider";
+  const runs = (data.syncRuns || []).filter(run => league === "all" || run.leagueKey === league);
+  const latest = runs[0];
+  el("syncTime").textContent = fmt(latest?.completedAt || latest?.observedAt);
+  const coverage = live ? "Latest saved PropLine check" :
+   league === "all" ? "Archived reports across leagues" : "Latest saved provider report unavailable. Showing the archive.";
+  const archiveChecks = league === "all" ? (data.configuredLeagues || []).map(key =>
+   syncMessage(runs.find(run => run.leagueKey === key),false)) : [];
+  const mixed = new Set(archiveChecks).size > 1;
+  showStatus(mixed ? "D1 archive has mixed sync results" : syncMessage(latest,live),coverage);
+  el("message").textContent = data.attribution + (data.truncated ? " Showing the first 1,000 reports." : "");
+  showRuns(runs,live);
+  render();
+ } catch {
+  if (request !== state.request) return;
+  el("message").textContent = "Availability could not be loaded. Try reloading the reports.";
+  showStatus("Unavailable","Availability API or storage error");
+ }
+}
+
+el("league").addEventListener("change",load);
+el("status").addEventListener("change",render);
+el("search").addEventListener("input",render);
+el("reload").addEventListener("click",load);
+load();
 </script>
 </body>
 </html>
