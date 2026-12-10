@@ -15,6 +15,10 @@ invocation_logs = true
 binding = "PRIZEPICKS_BOARD"
 id = "bb9802fc725c488cb7f43ef56002f689"
 
+[[kv_namespaces]]
+binding = "DFS_ARCHIVE"
+id = "6c75fbce674e436897662d8eacf86bfd"
+
 [[d1_databases]]
 binding = "AVAILABILITY_DB"
 database_name = "lppe-player-availability"
