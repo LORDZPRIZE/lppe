@@ -877,7 +877,7 @@ test("NBA pick cards show only fresh paired cash prices for the exact offer",asy
  assert.match(html,/renderPickCardEvidence\(pick,evidenceDecision,verifiedPick,latestBoard\?\.researchQuotes,board,now\)/);
 });
 
-test("published daily NBA research stays separate, removes started games, and ages out",async ()=>{
+test("published daily NBA research validates sources, removes started games, and ages out",async ()=>{
  const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
  const cut=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b));
  const parse=vm.runInNewContext(cut("function dailyPublishedResearch(","function renderDailyPublishedResearch(")+
@@ -892,28 +892,28 @@ test("published daily NBA research stays separate, removes started games, and ag
   });
  const now=Date.parse("2026-12-07T20:00:00Z"), next="2026-12-08T01:00:00Z";
  const row={player:"Example A",team:"BOS",opponent:"NYK",market:"Assists",line:5.5,side:"LESS",startAt:next,
-  recentResults:{hits:8,games:10},source:{label:"Example",url:"https://example.com/report"},status:"eligible",hitProbability:.99};
+  verification:"external",reason:"Confirm the current line and availability.",recentResults:{hits:8,games:10},
+  sources:[{label:"Example",url:"https://example.com/report"}],hitProbability:.99};
  const bad=[
   {...row,player:"Started",startAt:"2026-12-07T19:00:00Z"},
-  {...row,player:"Held"},
-  {...row,player:"Script URL",source:{label:"Other",url:"javascript:alert(1)"}},
-  {...row,player:"Same team",opponent:"BOS"},
-  {...row,player:"Unsupported",market:"Triple Double"},
+  {...row,player:"Script URL",sources:[{label:"Other",url:"javascript:alert(1)"}]},
+  {...row,player:"Invalid verification",verification:"guessed"},
+  {...row,player:"Missing reason",reason:""},
   {...row,player:"Next slate",startAt:"2026-12-09T01:00:00Z"}
  ];
- const report={version:1,slateDate:"2026-12-07",researchedAt:"2026-12-07T18:00:00Z",
-  props:[row,{...row,line:6.5},{...row,player:"Example B",market:"Blocks"},...bad]};
+ const report={researchedAt:"2026-12-07T18:00:00Z",
+  props:[row,{...row},{...row,player:"Example B",market:"Blocks"},...bad]};
  const got=parse(report,now,prop=>prop.player==="Held");
  assert.equal(got.rows.map(x=>x.player).join(","),"Example A,Example B");
  assert.equal(got.rows[0].line,5.5);
- assert.equal(got.rows[0].hitProbability,undefined);
- assert.equal(got.rows[0].status,undefined);
+ assert.equal(got.rows[0].probability,null);
  assert.equal(got.rows[0].history.hits,8);
+ assert.equal(got.rows[0].sources[0].url,"https://example.com/report");
  assert.equal(got.expiresAt,Date.parse(next));
  assert.equal(parse(report,Date.parse(next),()=>false).rows.length,0);
  assert.equal(parse(report,Date.parse("2026-12-08T09:00:00Z"),()=>false),null);
  assert.equal(parse({...report,researchedAt:"2026-12-07T20:01:00Z"},now,()=>false),null);
- assert.equal(parse({...report,props:Array(11).fill(row)},now,()=>false),null);
+ assert.equal(parse({...report,props:Array(21).fill(row)},now,()=>false),null);
  assert.match(html,/dailyPropCandidates\(board,latestBoard\?\.sportsbook,latestModel,null,now/);
  const loader=cut("async function loadDailyPropResearch()","setInterval(refreshVisibleBoard");
  assert.match(loader,/setInterval\(loadDailyPropResearch,scanInterval\)/);
