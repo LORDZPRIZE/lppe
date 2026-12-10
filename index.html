@@ -2629,7 +2629,7 @@ const pacificCheckTime = new Intl.DateTimeFormat("en-US",{
 
 function showNextPrizePicksSnapshot(timing,now) {
  if (prizePicksRefreshPolicy === "pregame" && prizePicksRetryAt <= now) {
-  timing.textContent = "This page checks again within five minutes while visible. The feed aims to refresh 10–25 minutes before selected NBA tipoffs, with up to three attempts per UTC day.";
+  timing.textContent = "This page checks again within five minutes while visible. The feed checks at 2 p.m. Pacific when NBA games are still ahead and again before selected tipoffs, within three attempts per UTC day.";
   timing.hidden = false;
   return;
  }
