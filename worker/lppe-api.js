@@ -146,20 +146,48 @@ async function nbaEvidence(path,origin) {
   return response.json();
 }
 
-async function loadPropContext(env,board) {
+async function loadPropContext(env,board,{cachedQuotesOnly=false}={}) {
   const now=Date.now();
   const upcoming=board.lines.filter(row=>Date.parse(row.eventStart)>now &&
     now-Date.parse(row.observedAt)>=0 && now-Date.parse(row.observedAt)<30*60000);
   if (!upcoming.length) return {};
   const origin=env.LPPE_EVIDENCE_ORIGIN ?? ORIGIN;
   const requests=["part=0","part=1","availability=1","starters=1"].map(path=>nbaEvidence(path,origin));
-  requests.push(boardOffersForOdds(board,now).length ? reusableSportsbookLines(env,board) : Promise.resolve({lines:[]}));
+  if (cachedQuotesOnly) requests.push(cachedSportsbookLines(env,now));
+  else requests.push(boardOffersForOdds(board,now).length ? reusableSportsbookLines(env,board) : Promise.resolve({lines:[]}));
   const [first,second,availability,starters,sportsbook]=(await Promise.allSettled(requests)).map(result=>result.value);
   const parts=[first,second].filter(data=>Array.isArray(data?.schedule) && Array.isArray(data?.players));
   const schedule=[...new Map(parts.flatMap(data=>data.schedule).filter(row=>row.id)
     .map(row=>[row.id,row])).values()];
   const players=mergePropHistory(parts);
   return {schedule,players,availability,starters:starters?.teams,quotes:sportsbook?.lines};
+}
+
+const latePropEvidenceCron = "10,25,40,55 * * * *";
+const latePropEvidenceKey = scheduledAt => "boardLateEvidence/"+scheduledAt;
+
+async function recheckLatePropEvidence(env,scheduledTime,now=Date.now()) {
+  const kv = env.PRIZEPICKS_BOARD;
+  if (!kv) return;
+  const {value:board,metadata} = await kv.getWithMetadata("board","json");
+  if (!metadata?.scheduledAt || !Array.isArray(board?.lines)) return;
+  const lines = board.lines.filter(offer => {
+    const timeToStart = Date.parse(offer.eventStart)-now;
+    const age = now-Date.parse(offer.observedAt);
+    return offer.league==="NBA" && timeToStart>0 && timeToStart<=10*60000 && age>=0 && age<30*60000;
+  });
+  if (!lines.length) return;
+  const key = latePropEvidenceKey(metadata.scheduledAt);
+  const checkedAt = new Date(scheduledTime).toISOString();
+  const prior = await kv.get(key,"json");
+  if (prior?.checkedAt>=checkedAt) return;
+  const rows = await captureOffers(kv,{...board,lines},checkedAt,
+    () => loadPropContext(env,{...board,lines},{cachedQuotesOnly:true}),now);
+  const byOffer = new Map((prior?.rows ?? []).map(row=>[row.id,row]));
+  for (const {id,line,observedAt,eventId,playerId,stat,start,decisions} of rows) {
+    byOffer.set(id,{id,line,observedAt,eventId,playerId,stat,start,decisions});
+  }
+  await kv.put(key,JSON.stringify({checkedAt,rows:[...byOffer.values()]}),{expirationTtl:3600});
 }
 
 function providerRetryAt(response,code,now) {
@@ -408,8 +436,16 @@ async function prizePicksLines(env) {
     env.PRIZEPICKS_BOARD.get("lastSchedule","json"),
     env.PRIZEPICKS_BOARD.get("boardEvidence","json")
   ]);
-  const board = stored && evidence?.scheduledAt && evidence.scheduledAt===metadata?.scheduledAt ?
+  let board = stored && evidence?.scheduledAt && evidence.scheduledAt===metadata?.scheduledAt ?
     {...stored,evidence:evidence.rows} : stored;
+  if (board && metadata?.scheduledAt && hasFreshUpcomingLines(board,Date.now())) {
+    const late = await env.PRIZEPICKS_BOARD.get(latePropEvidenceKey(metadata.scheduledAt),"json");
+    if (late?.rows?.length) {
+      const byOffer = new Map((board.evidence ?? []).map(row=>[row.id,row]));
+      for (const row of late.rows) byOffer.set(row.id,row);
+      board = {...board,evidence:[...byOffer.values()]};
+    }
+  }
   const diagnostics = {lastSuccessfulCheckAt:board ? metadata?.scheduledAt ?? null : null,lastRefresh,lastSchedule,refreshPolicy};
   if (cooldown && Date.parse(cooldown.retryAt) > Date.now()) {
     return board ? json({...board,...cooldown,savedBoard:true,...diagnostics}) :
@@ -545,6 +581,10 @@ export class PrizePicksRefresh {
 
 export default {
   async scheduled(controller,env,ctx) {
+    if (controller.cron===latePropEvidenceCron) {
+      await recheckLatePropEvidence(env,controller.scheduledTime);
+      return;
+    }
     if (ctx && env.AVAILABILITY_DB) {
       ctx.waitUntil(syncPlayerAvailability(env,controller.scheduledTime).then(result => {
         if (result.status === "error") { const failures=(result.leagues ?? []).filter(item=>item.status==="error").map(item=>item.leagueKey+": "+item.error); console.log("Player availability sync failed: "+(failures.join("; ")||result.error||"source unavailable")); }
