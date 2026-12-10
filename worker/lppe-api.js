@@ -3,6 +3,7 @@ import {handleAvailabilityRequest,syncPlayerAvailability} from "./player-availab
 import {captureOffers,mergePropHistory,updateScorecard,market as nbaPropMarket,team as nbaTeamCode} from "./prop-evidence.js";
 import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
+import {readPropResearchFeed,refreshPropResearchFeed} from "./prop-research-feed.js";
 // LPPE Cloudflare Worker — deploy this separately to lppe-api after configuring secrets.
 // THE_ODDS_API_KEY: Cloudflare Worker secret (never store a key in GitHub).
 // The Odds API: https://the-odds-api.com/sports/nba-odds.html
@@ -632,7 +633,9 @@ export default {
         catch {console.log("PrizePicks evidence settlement unavailable");}
       }
     };
-    await Promise.all([refresh(),extras()]);
+    const research = refreshPropResearchFeed(env)
+      .catch(() => console.log("Prop research snapshot could not be saved"));
+    await Promise.all([refresh(),extras(),research]);
   },
   async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") return new Response(null, {status:204,
@@ -673,6 +676,10 @@ export default {
     if (path === "/api/prizepicks/evidence") {
       const scorecard=await env.PRIZEPICKS_BOARD?.get("prop-evidence/scorecard","json");
       return json(scorecard ?? {checkedAt:null,windowDays:14,archived:0,ungraded:0,groups:[]});
+    }
+    if (path === "/api/prizepicks/research-feed") {
+      try { return json(await readPropResearchFeed(env)); }
+      catch { return json({status:"unavailable",offers:[]},503); }
     }
     if (path === "/api/prizepicks/scan") {
       const response = await prizePicksLines(env);
