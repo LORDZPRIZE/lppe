@@ -946,11 +946,8 @@ function showPrizePicksLimit(data) {
  const retryAt = Date.parse(data.retryAt);
  // Older Worker versions omit a retry time. Back off locally for the next scan interval.
  prizePicksRetryAt = retryAt > Date.now() ? retryAt : Date.now() + 300000;
- const reason = data.providerCode === "MONTHLY_QUOTA_EXCEEDED" ?
-  "PrizePicks provider monthly quota used." :
-  data.providerCode === "RATE_LIMIT_EXCEEDED" ? "PrizePicks provider temporarily rate-limited the feed." :
-  "PrizePicks provider limit reached.";
- prizePicksLimitMessage = reason + " Next retry after " + new Date(prizePicksRetryAt).toLocaleString() + ".";
+ prizePicksLimitMessage = prizePicksLimitReason(data.providerCode) +
+  " Next retry after " + new Date(prizePicksRetryAt).toLocaleString() + ".";
  return prizePicksLimitMessage;
 }
 
@@ -1690,7 +1687,7 @@ function renderSizeComparison() {
 
 sizeComparisonFormat.addEventListener("change",renderSizeComparison);
 sizeProbabilityBuffer.addEventListener("change",updateSizeReturns);
-sizeRecheck.addEventListener("click",scanAndRankProps);
+sizeRecheck.addEventListener("click",() => scanAndRankProps({recover:true}));
 document.addEventListener("visibilitychange",() => {
  if (!document.hidden) updateSizeReturns();
 });
@@ -1945,6 +1942,12 @@ const resultsDate = new Intl.DateTimeFormat("en-US",{
  timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"
 });
 
+function prizePicksLimitReason(code) {
+ if (code === "MONTHLY_QUOTA_EXCEEDED") return "PrizePicks provider monthly quota used.";
+ if (code === "RATE_LIMIT_EXCEEDED") return "PrizePicks provider temporarily rate-limited the feed.";
+ return "PrizePicks provider limit reached.";
+}
+
 function prizePicksFeedMessage(board,now) {
  if (!board) return "";
  const format = value => {
@@ -1960,10 +1963,13 @@ function prizePicksFeedMessage(board,now) {
  const messages = [];
  if (board.readFailed) messages.push("Cannot check the PrizePicks board right now. Previous feed details are not current.");
  else if (board.connected === false) messages.push("PrizePicks feed is not connected.");
+ else if (board.savedBoard || board.retryAt || board.providerCode) {
+  messages.push(prizePicksLimitReason(board.providerCode) +
+   (board.savedBoard ? " Saved lines are for reference only." : " No current offers verified."));
+ }
  else if (board.scheduled) messages.push("Waiting for the first PrizePicks snapshot.");
  else if (hasFresh) messages.push("Fresh upcoming NBA offers received.");
  else if (nba.length) messages.push("No fresh upcoming NBA offers. Saved lines are for reference only.");
- else if (board.savedBoard || board.retryAt) messages.push("No current NBA offers verified while the provider is limited.");
  else messages.push("No NBA offers in the latest feed page.");
  if (board.scope === "nba") messages.push("NBA-only snapshot.");
  if (board.partial) messages.push(board.scanStatus === "page_limit" ?
@@ -3680,7 +3686,7 @@ outsideBulkSave.addEventListener("click",() => {
 });
 
 const outsideRefresh = document.getElementById("outsideRefresh");
-outsideRefresh.addEventListener("click",scanAndRankProps);
+outsideRefresh.addEventListener("click",() => scanAndRankProps({recover:true}));
 
 document.getElementById("marketToolView").addEventListener("change",renderSportsbookOpportunities);
 document.getElementById("nbaResearch").addEventListener("toggle",renderNBAResearch);
@@ -3707,7 +3713,7 @@ for (const id of ["rankTier","rankSide","minBooks","liveBoardLeague"]) {
 document.getElementById("liveBoardPlayer").addEventListener("input",() => {
  if (latestBoard?.prizePicks) renderMarketBoard(latestBoard.prizePicks,latestBoard.sportsbook,latestBoard.needsOdds,{searchOnly:true});
 });
-findEntries.addEventListener("click",() => latestBoard?.prizePicks ? useLatestBoard() : scanAndRankProps());
+findEntries.addEventListener("click",() => latestBoard?.prizePicks ? useLatestBoard() : scanAndRankProps({recover:true}));
 entrySize.addEventListener("change",renderSuggestions);
 generateDifferent.addEventListener("click",showSuggestionBatch);
 
@@ -3722,7 +3728,7 @@ async function loadCachedSportsbookResearch() {
  }
 }
 
-async function scanAndRankProps() {
+async function scanAndRankProps({recover = false} = {}) {
  if (rankButton.disabled) return false;
  lastScanStartedAt = Date.now();
  entrySuggestions.replaceChildren();
@@ -3753,7 +3759,7 @@ async function scanAndRankProps() {
  const availabilityRequest = loadNBAAvailability();
  const researchRequest = loadCachedSportsbookResearch();
  try {
-  const prizePicks = await loadPrizePicksLines(true);
+  const prizePicks = await loadPrizePicksLines(recover);
   if (!prizePicks) status.textContent = document.getElementById("prizePicksStatus").textContent;
   const now = Date.now();
   const today = pacificDay.format(now);
@@ -3898,7 +3904,7 @@ function renderMarketBoard(prizePicks,sportsbook,needsOdds,{searchOnly = false} 
   if (prizePicks.partial) status.textContent += prizePicks.scanStatus === "provider_limit"
    ? " Partial scan: provider limit reached." : " Partial scan: more offers are available.";
 }
-rankButton.addEventListener("click",scanAndRankProps);
+rankButton.addEventListener("click",() => scanAndRankProps({recover:true}));
 window.addEventListener("storage",event => {
  if (event.key === watchlistKey || event.key === null) renderWatchlist();
 });

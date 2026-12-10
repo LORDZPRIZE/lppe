@@ -821,7 +821,7 @@ test("a recently saved NFL-only snapshot does not suppress a due NBA refresh",as
 
 test("automatic Picks scans only use cached sportsbook odds",async ()=>{
  const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
- const scan=html.slice(html.indexOf("async function scanAndRankProps()"),html.indexOf("async function scanAndRankProps()")+5000);
+ const scan=html.slice(html.indexOf("async function scanAndRankProps("),html.indexOf("let updateLivePropLeagues"));
  assert.match(scan,/const researchQuotes = await researchRequest/);
  assert.doesNotMatch(scan,/await loadSportsbookLines\(/);
  assert.match(html,/onclick="loadSportsbookLines\(\)"/);
@@ -950,10 +950,29 @@ test("a rejected query preserves the last successful check and does not expose t
   assert.equal(fetchMock.mock.callCount(),1);
 });
 
-test("Picks and Board distinguish fresh rows, stale rows and a failed refresh", async () => {
+test("opening Picks and background polling use the cache-only board route", async () => {
+  const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
+  const scan=html.slice(html.indexOf("async function scanAndRankProps("),html.indexOf("let updateLivePropLeagues"));
+  assert.match(scan,/scanAndRankProps\(\{recover = false\} = \{\}\)/);
+  assert.match(scan,/loadPrizePicksLines\(recover\)/);
+
+  const requests=[];
+  const polling=html.slice(html.indexOf("updatePrizePicksHealth();\ncheckNBAResults();"),html.indexOf("let researchLoading"));
+  const refresh=vm.runInNewContext(polling+"\nrefreshVisibleBoard",{
+    updatePrizePicksHealth(){},checkNBAResults(){},
+    scanAndRankProps:options=>requests.push(options?.recover ?? false),
+    document:{hidden:false},Date:{now:()=>now},lastScanStartedAt:now-300000,scanInterval:300000,
+    entrySelections:{querySelector:()=>null},sizeComparison:[]
+  });
+  refresh();
+  assert.deepEqual(requests,[false,false]);
+  assert.match(html,/rankButton.addEventListener\("click",\(\) => scanAndRankProps\(\{recover:true\}\)\);/);
+});
+
+test("Picks and Board distinguish fresh, empty, stale, limited and unavailable feeds", async () => {
   const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
   const statuses=Object.fromEntries(["todayFeedHealth","boardFeedHealth"].map(id=>[id,{}]));
-  const source=html.slice(html.indexOf("function prizePicksFeedMessage"),html.indexOf("function updatePrizePicksHealth"));
+  const source=html.slice(html.indexOf("function prizePicksLimitReason"),html.indexOf("function updatePrizePicksHealth"));
   const render=vm.runInNewContext(source+"\nrenderFeedRefresh",{
     document:{getElementById:id=>statuses[id]},maxQuoteAge:30*60000,
     pacificCheckTime:{format:time=>new Date(time).toISOString()}
@@ -969,6 +988,14 @@ test("Picks and Board distinguish fresh rows, stale rows and a failed refresh", 
   render(board,now+30*60000);
   assert.match(statuses.todayFeedHealth.textContent,/No fresh upcoming NBA offers/);
   assert.deepEqual(statuses.todayFeedHealth,statuses.boardFeedHealth);
+  render({connected:true,lines:[]},now);
+  assert.match(statuses.todayFeedHealth.textContent,/No NBA offers in the latest feed page/);
+  const retryAt=new Date(now+120000).toISOString();
+  render({...board,savedBoard:true,providerCode:"RATE_LIMIT_EXCEEDED",retryAt},now);
+  assert.match(statuses.todayFeedHealth.textContent,/rate-limited.*Saved lines are for reference only/);
+  assert.doesNotMatch(statuses.todayFeedHealth.textContent,/Fresh upcoming/);
+  render({providerCode:"MONTHLY_QUOTA_EXCEEDED",retryAt},now);
+  assert.match(statuses.todayFeedHealth.textContent,/monthly quota used.*No current offers verified/);
   render({...board,readFailed:true},now);
   assert.match(statuses.todayFeedHealth.textContent,/Cannot check/);
   assert.doesNotMatch(statuses.todayFeedHealth.textContent,/Fresh upcoming/);
