@@ -38,5 +38,7 @@ test("automatic salary builds use the injury-filtered pool and manual Build keep
   assert.match(source,/function updateLiveProjections[\s\S]*?buildCurrentLineups\(null,\{automaticBuild:true\}\)/);
   assert.match(source,/async function loadPublicPool[\s\S]*?buildCurrentLineups\(null,\{automaticBuild:!requestedBuild\}\)/);
   assert.match(source,/autoLoad\.addEventListener\("click",\(\) => loadPublicPool\(false,null,"",\{requestedBuild:true\}\)\)/);
+  assert.match(source,/return loadPublicPool\(false,snapshot,"",\{requestedBuild\}\)/);
+  assert.match(source,/loadSavedMain\.addEventListener\("click",\(\) => loadPublicPool\(true,null,"only",\{requestedBuild:true\}\)\)/);
   assert.match(source,/async function checkNBAChanges[\s\S]*?buildCurrentLineups\([^\n]*\{automaticBuild:true\}\)/);
 });

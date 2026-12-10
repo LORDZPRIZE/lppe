@@ -1257,7 +1257,7 @@ async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "",{
         liveSlate.replaceChildren(new Option(snapshot.label+" · "+date+" (saved)",id));
         liveSlate.disabled = false;
         writeSession({id,data:snapshot,slates:listedSlates});
-        return loadPublicPool(false,snapshot);
+        return loadPublicPool(false,snapshot,"",{requestedBuild});
       }
       if (savedMain === "only") throw new Error("A saved NBA Main slate is unavailable. Refresh slates or import your FanDuel player-list CSV.");
       byId("fdStatus").textContent = "Looking for upcoming FanDuel slates…";
@@ -1405,7 +1405,7 @@ function applySport() {
 }
 autoLoad.addEventListener("click",() => loadPublicPool(false,null,"",{requestedBuild:true}));
 refreshSlates.addEventListener("click",() => loadPublicPool(true));
-loadSavedMain.addEventListener("click",() => loadPublicPool(true,null,"only"));
+loadSavedMain.addEventListener("click",() => loadPublicPool(true,null,"only",{requestedBuild:true}));
 liveSlate.addEventListener("change",() => {
   autoRequest?.abort();
   autoRequest = undefined;

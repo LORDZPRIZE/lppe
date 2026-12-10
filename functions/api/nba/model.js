@@ -62,11 +62,35 @@ function slateGames(events,today,through,part) {
   return part === null ? games : games.filter((_,index) => index % 2 === part);
 }
 
+function sampleCompletedGames(events, teams, limit) {
+  const candidates = [...events].sort((a,b) => Date.parse(b.date) - Date.parse(a.date))
+    .map(game => ({game, clubs:(game.competitions?.[0]?.competitors ?? [])
+      .map(entry => entry.team?.abbreviation).filter(club => teams.has(club))}));
+  const counts = new Map([...teams].map(club => [club,0]));
+  const selected = [];
+  while (candidates.length && selected.length < limit) {
+    // Prefer games that fill gaps for the upcoming teams. Newer games win ties.
+    let best = 0;
+    let bestScore = -1;
+    for (const [index,{clubs}] of candidates.entries()) {
+      const score = clubs.reduce((sum,club) => sum + 1 / (1 + counts.get(club)) ** 2,0);
+      if (score > bestScore) {
+        best = index;
+        bestScore = score;
+      }
+    }
+    const [{game,clubs}] = candidates.splice(best,1);
+    selected.push(game);
+    for (const club of clubs) counts.set(club,counts.get(club)+1);
+  }
+  return selected;
+}
+
 async function recentNBA(request, now, part) {
   const dates = [...new Set(Array.from({length:15},(_,day) => nbaDate(now + (1-day) * 86400000)))];
   const today = pacificSlate.format(now);
   const through = pacificSlate.format(now + 36*3600000);
-  const cachePath = "model-v11/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + (part ?? "all");
+  const cachePath = "model-v12/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + (part ?? "all");
   return cachedNBA(request,cachePath,900,async () => {
     const boards = await Promise.allSettled(dates.map(date => getJson(espnNBA + "/scoreboard?dates=" + date)));
     if (boards[1].status !== "fulfilled" || !Array.isArray(boards[1].value.events)) {
@@ -92,7 +116,7 @@ async function recentNBA(request, now, part) {
       }
     }
     // Reserve room under the Worker subrequest limit and bound provider concurrency.
-    const games = [...finished.values()].sort((a,b) => Date.parse(b.date) - Date.parse(a.date)).slice(0,33);
+    const games = sampleCompletedGames(finished.values(),teams,33);
     const players = new Map();
     let partial = games.length < finished.size || days.length < dates.length;
     for (let offset = 0; offset < games.length; offset += 6) {

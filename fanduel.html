@@ -319,7 +319,7 @@ textarea {
   <p id="fdBuildStatus" role="status"></p>
   <p id="fdBuildElapsed" class="muted" hidden></p>
   <div id="fdExportCheck"></div>
-  <details id="fdBulkExport" hidden>
+  <details id="fdBulkExport" hidden open>
    <summary>Export checked lineups to FanDuel</summary>
    <ol class="export-steps muted">
     <li>In FanDuel, download the same slate’s template from <strong>Upcoming → CSV Edit</strong>, then choose it below.</li>
@@ -449,7 +449,7 @@ textarea {
  </section>
 </main>
 <script type="module">
-import("/fanduel-ui.js?release=requested-fanduel-build").catch(() => {
+import("/fanduel-ui.js?release=saved-fanduel-build").catch(() => {
   document.getElementById("fdStatus").textContent =
     "The optimizer could not start. Reload the page and try again.";
 });
