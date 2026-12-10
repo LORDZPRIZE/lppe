@@ -965,7 +965,7 @@ function renderLineups(result,requested,highCeiling) {
   showEntryCheck();
 }
 
-async function buildCurrentLineups(news=null) {
+async function buildCurrentLineups(news=null,{automaticBuild=false}={}) {
   if (availabilityLeagueForSport[sport.value]) {
     clearLineups();
     build.disabled=true;
@@ -974,6 +974,14 @@ async function buildCurrentLineups(news=null) {
     try { await verifyCurrentAvailability(); }
     catch(error) { injuryBlocked(error); return; }
     finally { build.disabled=false; }
+  }
+  if (automaticBuild && sport.value === "NBA" && loadedLiveSlate?.salaryFeed) {
+    const coverage = projectionCoverageStatus(poolForBuild());
+    if (!coverage.sufficient) {
+      byId("fdBuildStatus").textContent = "Automatic build paused. Fresh projections cover "+coverage.projected+" of "+
+        coverage.eligible+" eligible players. Import a fuller CSV with recent Projection Updated At timestamps, or press Build to use the available estimates.";
+      return;
+    }
   }
   return buildVerifiedLineups(news);
 }
@@ -1185,7 +1193,7 @@ function updateLiveProjections(text) {
   clearRemoval();
   clearLineups();
   renderPlayers();
-  buildCurrentLineups();
+  buildCurrentLineups(null,{automaticBuild:true});
   return result.matched;
 }
 
@@ -1326,10 +1334,9 @@ async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "") 
     clearLineups();
     clearRemoval();
     slateLockAt = data.lockAt;
-    const projectionReadiness=projectionCoverageStatus(selectedPlayers);
     loadedLiveSlate = {id:previousId,updatedAt:data.updatedAt,date:data.date,name:data.label+" · "+data.date,label:data.label,
-      completeSalaryPool:data.poolType==="salary feed" && data.listedPlayerCount===data.players.length,baseline,projectionText,
-      projectionReadiness};
+      salaryFeed:data.poolType==="salary feed",
+      completeSalaryPool:data.poolType==="salary feed" && data.listedPlayerCount===data.players.length,baseline,projectionText};
     loadedSalaryFile = loadedSlateKey = undefined;
     importedSlateName = undefined;
     players = selectedPlayers;
@@ -1357,11 +1364,7 @@ async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "") 
       if (autoRequest!==request || current!==loadedLiveSlate || request.signal.aborted) return;
     }
     renderPlayers();
-    if (sport.value==="NBA" && data.poolType==="salary feed" && !projectionText && !projectionReadiness.sufficient) {
-      byId("fdStatus").textContent += " Automatic build paused: only "+projectionReadiness.projected+" of "+
-        projectionReadiness.eligible+" eligible players have non-historical projections. Import a fuller projection CSV, or press Build to intentionally use the disclosed FanDuel historical averages for the others.";
-      byId("fdBuildStatus").textContent = "Automatic build paused for low projection coverage.";
-    } else buildCurrentLineups();
+    buildCurrentLineups(null,{automaticBuild:true});
   } catch (error) {
     if (autoRequest !== request) return;
     byId("fdStatus").textContent = request.signal.aborted ? "Automatic slate loading timed out. You can import a FanDuel CSV." :
@@ -1928,7 +1931,7 @@ async function checkNBAChanges() {
     const minutes=nbaRoleProjections(players).filter(p=>teams.has(p.team) && !unavailable(p.status) &&
       Number.isFinite(previous.get(p.id)) && Number.isFinite(p.minutes) &&
       Math.abs(p.minutes-previous.get(p.id))>=0.1).map(p=>p.name+" "+previous.get(p.id).toFixed(1)+" → "+p.minutes.toFixed(1));
-    buildCurrentLineups(changes.length && original ? {original,changes,minutes} : null);
+    buildCurrentLineups(changes.length && original ? {original,changes,minutes} : null,{automaticBuild:true});
   }
 }
 setInterval(checkNBAChanges,300000);
