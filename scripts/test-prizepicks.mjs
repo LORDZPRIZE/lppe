@@ -173,14 +173,15 @@ test("an empty board recovers before tipoff while concurrent scans and cron shar
     fetch:(url,options) => coordinator.fetch(new Request(url,options))
   })};
   const reads = [];
-  t.mock.method(globalThis,"fetch",async url => {
-    if (url.includes("espn.com")) return Response.json({events:[20,21,22,23].map(hour => ({
+  t.mock.method(globalThis,"fetch",async (url,options) => {
+    if (url.includes("espn.com")) return Response.json({events:[21,22,23].map(hour => ({
       id:String(hour),date:"2026-12-01T"+hour+":30:00Z",season:{type:2}
     }))});
     assert.match(url,/^https:\/\/prizepicksapi\.com\//);
+    assert.equal(options.headers["If-None-Match"],undefined);
     reads.push(time);
     return Response.json({data:[{...compactOffer,starts_at:"2026-12-01T23:30:00Z",
-      observed_at:new Date(time).toISOString(),line:20}],meta:{mode:"live"}});
+      observed_at:new Date(time).toISOString(),line:20}],meta:{mode:"live"}},{headers:{ETag:'"board"'}});
   });
 
   const boardRequest = new Request("https://worker.example/api/prizepicks");

@@ -326,6 +326,7 @@ async function refreshPrizePicksBoard(env,saved,{requestUrl,scope}) {
 
 const pregameInterval = 15*60000;
 const pregameDailyLimit = 3;
+const manualRecoveryWindow = 90*60000;
 const easternDate = new Intl.DateTimeFormat("en-US",{
   timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"
 });
@@ -429,7 +430,7 @@ async function shouldRefreshPregame(time,availableAt,recoveryTime,previousBoard)
     const events = available.flatMap(result=>result.value);
     if (recoveryTime !== undefined) {
       return {due:events.some(event => isEligibleNBAEvent(event) &&
-        Date.parse(event.date) > recoveryTime && Date.parse(event.date) <= recoveryTime + 2*pregameInterval)};
+        Date.parse(event.date) > recoveryTime && Date.parse(event.date) <= recoveryTime + manualRecoveryWindow)};
     }
     const nearTip = pregameWindows(events,time,availableAt,previousBoard).includes(time);
     const afternoon = !nearTip && afternoonBoardDue(events,time,previousBoard);
@@ -540,7 +541,8 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     const scope = pregame ? "nba" : "all";
     const requestUrl = pregame ? prizePicksRequestUrl+"&league=NBA" : prizePicksRequestUrl;
     // Reuse a validator only for a board saved from this exact query.
-    const saved = {board:previous.value,etag:previous.value && previous.metadata?.requestUrl === requestUrl ? previous.metadata?.etag : null};
+    const saved = {board:previous.value,etag:(!pregame || hasFreshUpcomingLines(previous.value,Date.now())) &&
+      previous.metadata?.requestUrl === requestUrl ? previous.metadata?.etag : null};
     const response = await refreshPrizePicksBoard(env,saved,{requestUrl,scope});
     if (response.status === 304) return await publish(saved.board,saved.etag,"unchanged",requestUrl,timing.afternoon);
     const board = await response.json();
