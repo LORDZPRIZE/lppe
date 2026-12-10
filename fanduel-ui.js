@@ -975,17 +975,22 @@ async function buildCurrentLineups(news=null,{automaticBuild=false}={}) {
     catch(error) { injuryBlocked(error); return; }
     finally { build.disabled=false; }
   }
-  if (automaticBuild && sport.value === "NBA" && loadedLiveSlate?.salaryFeed) {
+  let projectionNotice = "";
+  if (sport.value === "NBA" && loadedLiveSlate?.salaryFeed) {
     const coverage = projectionCoverageStatus(poolForBuild());
     if (!coverage.sufficient) {
-      byId("fdBuildStatus").textContent = "Automatic build paused. Fresh projections cover "+coverage.projected+" of "+
-        coverage.eligible+" eligible players. Import a fuller CSV with recent Projection Updated At timestamps, or press Build to use the available estimates.";
-      return;
+      const coverageText = "Fresh projections cover "+coverage.projected+" of "+coverage.eligible+" eligible players.";
+      if (automaticBuild) {
+        byId("fdBuildStatus").textContent = "Automatic build paused. "+coverageText+
+          " Use Load slate and build or Build GPP lineups to generate a provisional portfolio.";
+        return;
+      }
+      projectionNotice = "Provisional build. "+coverageText+" ";
     }
   }
-  return buildVerifiedLineups(news);
+  return buildVerifiedLineups(news,projectionNotice);
 }
-function buildVerifiedLineups(news=null) {
+function buildVerifiedLineups(news=null,projectionNotice="") {
   news=news?.original ? news : null;
   if (slateLockAt && slateLockAt <= Date.now()) {
     clearLineups();
@@ -1060,7 +1065,7 @@ function buildVerifiedLineups(news=null) {
       status.textContent = "The slate reached its first game start during the search.";
       return;
     }
-    const prefix = fallback ? "Projected points fallback · " : "";
+    const prefix = projectionNotice+(fallback ? "Projected points fallback · " : "");
     const progress = {lineups:[],limited:false,requested,highCeiling,tournament:isSimulation,fallback};
     buildProgress = progress;
     build.disabled = true;
@@ -1219,7 +1224,7 @@ restoreLiveProjections.addEventListener("click",() => {
   liveProjectionStatus.textContent = "Live slate projections restored.";
 });
 
-async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "") {
+async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "",{requestedBuild=false}={}) {
   const previousId = liveSlate.value;
   if (!listOnly && !previousId) return;
   if (listOnly) {
@@ -1364,7 +1369,7 @@ async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "") 
       if (autoRequest!==request || current!==loadedLiveSlate || request.signal.aborted) return;
     }
     renderPlayers();
-    buildCurrentLineups(null,{automaticBuild:true});
+    buildCurrentLineups(null,{automaticBuild:!requestedBuild});
   } catch (error) {
     if (autoRequest !== request) return;
     byId("fdStatus").textContent = request.signal.aborted ? "Automatic slate loading timed out. You can import a FanDuel CSV." :
@@ -1398,7 +1403,7 @@ function applySport() {
   difference.max = profile.roster.length;
   difference.value = Math.min(difference.valueAsNumber || 2,profile.roster.length);
 }
-autoLoad.addEventListener("click",() => loadPublicPool());
+autoLoad.addEventListener("click",() => loadPublicPool(false,null,"",{requestedBuild:true}));
 refreshSlates.addEventListener("click",() => loadPublicPool(true));
 loadSavedMain.addEventListener("click",() => loadPublicPool(true,null,"only"));
 liveSlate.addEventListener("change",() => {

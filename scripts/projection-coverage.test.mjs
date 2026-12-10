@@ -33,9 +33,10 @@ test("automatic builds require non-historical projections for at least half of t
 test("automatic salary builds use the injury-filtered pool and manual Build keeps its override", async () => {
   const source=await readFile(new URL("../fanduel-ui.js",import.meta.url),"utf8");
   const workflow=source.slice(source.indexOf("async function buildCurrentLineups"),source.indexOf("function buildVerifiedLineups"));
-  assert.match(workflow,/await verifyCurrentAvailability\(\)[\s\S]*if \(automaticBuild && sport\.value === "NBA" && loadedLiveSlate\?\.salaryFeed\)[\s\S]*projectionCoverageStatus\(poolForBuild\(\)\)[\s\S]*if \(!coverage\.sufficient\)/);
+  assert.match(workflow,/await verifyCurrentAvailability\(\)[\s\S]*if \(sport\.value === "NBA" && loadedLiveSlate\?\.salaryFeed\)[\s\S]*projectionCoverageStatus\(poolForBuild\(\)\)[\s\S]*if \(!coverage\.sufficient\)[\s\S]*if \(automaticBuild\)[\s\S]*Provisional build/);
   assert.match(source,/build\.addEventListener\("click",event => \{\s+buildCurrentLineups\(\)/);
   assert.match(source,/function updateLiveProjections[\s\S]*?buildCurrentLineups\(null,\{automaticBuild:true\}\)/);
-  assert.match(source,/async function loadPublicPool[\s\S]*?buildCurrentLineups\(null,\{automaticBuild:true\}\)/);
+  assert.match(source,/async function loadPublicPool[\s\S]*?buildCurrentLineups\(null,\{automaticBuild:!requestedBuild\}\)/);
+  assert.match(source,/autoLoad\.addEventListener\("click",\(\) => loadPublicPool\(false,null,"",\{requestedBuild:true\}\)\)/);
   assert.match(source,/async function checkNBAChanges[\s\S]*?buildCurrentLineups\([^\n]*\{automaticBuild:true\}\)/);
 });
