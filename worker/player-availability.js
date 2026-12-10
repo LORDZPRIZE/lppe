@@ -258,9 +258,9 @@ export function normalizeNflverseInjuryCSV(source, {season,observedAt,sourceUrl 
   return [...records.values()];
 }
 
-async function saveSyncRun(db, {snapshotHour,leagueKey,league,status,recordCount=0,error="",completedAt,sourceUrl}) {
-  await db.prepare("INSERT INTO availability_sync_runs (snapshot_hour,league_key,league,label,source_url,status,record_count,error,completed_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_hour,league_key) DO UPDATE SET league=excluded.league,label=excluded.label,source_url=excluded.source_url,status=excluded.status,record_count=excluded.record_count,error=excluded.error,completed_at=excluded.completed_at")
-    .bind(snapshotHour,leagueKey,league.league,league.label,sourceUrl,status,recordCount,error,completedAt).run();
+function syncRunStatement(db, {snapshotHour,leagueKey,league,status,recordCount=0,error="",completedAt,sourceUrl}) {
+  return db.prepare("INSERT INTO availability_sync_runs (snapshot_hour,league_key,league,label,source_url,status,record_count,error,completed_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_hour,league_key) DO UPDATE SET league=excluded.league,label=excluded.label,source_url=excluded.source_url,status=excluded.status,record_count=excluded.record_count,error=excluded.error,completed_at=excluded.completed_at WHERE availability_sync_runs.completed_at<=excluded.completed_at")
+    .bind(snapshotHour,leagueKey,league.league,league.label,sourceUrl,status,recordCount,error,completedAt);
 }
 
 const liveAvailabilitySlotMs = 15 * 60 * 1000;
@@ -355,25 +355,27 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
         : await fetchLeagueAvailability(env,leagueKey,sportKey,completedAt);
       if (report.status !== "ok") throw new Error(report.error);
       const {records} = report;
+      const statements = [];
       for (let start=0; start<records.length; start+=40) {
         const chunk = records.slice(start,start+40);
-        const statements = [];
         if (!snapshotAlreadySaved) {
-          const insertSnapshot = db.prepare("INSERT INTO player_availability_snapshots (snapshot_hour,sport,league_key,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at) SELECT ?,json_extract(value,'$.sport'),json_extract(value,'$.leagueKey'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt') FROM json_each(?) WHERE 1 ON CONFLICT(snapshot_hour,league_key,athlete_id) DO UPDATE SET athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at");
+          const insertSnapshot = db.prepare("INSERT INTO player_availability_snapshots (snapshot_hour,sport,league_key,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at) SELECT ?,json_extract(value,'$.sport'),json_extract(value,'$.leagueKey'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt') FROM json_each(?) WHERE 1 ON CONFLICT(snapshot_hour,league_key,athlete_id) DO NOTHING");
           statements.push(insertSnapshot.bind(snapshotHour,JSON.stringify(chunk)));
         }
-        const upsertCurrent = db.prepare("INSERT INTO player_availability_current (league_key,sport,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at,last_seen_slot,is_current) SELECT json_extract(value,'$.leagueKey'),json_extract(value,'$.sport'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt'),?,1 FROM json_each(?) WHERE 1 ON CONFLICT(league_key,athlete_id) DO UPDATE SET sport=excluded.sport,league=excluded.league,athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at,last_seen_slot=excluded.last_seen_slot,is_current=1 WHERE player_availability_current.sport<>excluded.sport OR player_availability_current.league<>excluded.league OR player_availability_current.athlete<>excluded.athlete OR player_availability_current.team_id<>excluded.team_id OR player_availability_current.team<>excluded.team OR player_availability_current.position<>excluded.position OR player_availability_current.status<>excluded.status OR player_availability_current.status_category<>excluded.status_category OR player_availability_current.details<>excluded.details OR player_availability_current.source_url<>excluded.source_url OR player_availability_current.is_current<>1 OR player_availability_current.last_seen_slot<>excluded.last_seen_slot");
-        statements.push(upsertCurrent.bind(snapshotHour,JSON.stringify(chunk)));
-        await db.batch(statements);
+        const upsertCurrent = db.prepare("INSERT INTO player_availability_current (league_key,sport,league,athlete_id,athlete,team_id,team,position,status,status_category,details,source_url,observed_at,last_seen_slot,is_current) SELECT json_extract(value,'$.leagueKey'),json_extract(value,'$.sport'),json_extract(value,'$.league'),json_extract(value,'$.athleteId'),json_extract(value,'$.athlete'),json_extract(value,'$.teamId'),json_extract(value,'$.team'),json_extract(value,'$.position'),json_extract(value,'$.status'),json_extract(value,'$.statusCategory'),json_extract(value,'$.details'),json_extract(value,'$.sourceUrl'),json_extract(value,'$.observedAt'),?,1 FROM json_each(?) WHERE NOT EXISTS (SELECT 1 FROM availability_sync_runs WHERE snapshot_hour>=? AND league_key=? AND completed_at>? AND status='ok') ON CONFLICT(league_key,athlete_id) DO UPDATE SET sport=excluded.sport,league=excluded.league,athlete=excluded.athlete,team_id=excluded.team_id,team=excluded.team,position=excluded.position,status=excluded.status,status_category=excluded.status_category,details=excluded.details,source_url=excluded.source_url,observed_at=excluded.observed_at,last_seen_slot=excluded.last_seen_slot,is_current=1 WHERE player_availability_current.sport<>excluded.sport OR player_availability_current.league<>excluded.league OR player_availability_current.athlete<>excluded.athlete OR player_availability_current.team_id<>excluded.team_id OR player_availability_current.team<>excluded.team OR player_availability_current.position<>excluded.position OR player_availability_current.status<>excluded.status OR player_availability_current.status_category<>excluded.status_category OR player_availability_current.details<>excluded.details OR player_availability_current.source_url<>excluded.source_url OR player_availability_current.is_current<>1 OR player_availability_current.last_seen_slot<>excluded.last_seen_slot");
+        statements.push(upsertCurrent.bind(snapshotHour,JSON.stringify(chunk),snapshotHour,leagueKey,completedAt));
       }
       if (!snapshotAlreadySaved) {
-        await db.prepare("UPDATE player_availability_current SET is_current=0 WHERE league_key=? AND last_seen_slot<>?").bind(leagueKey,snapshotHour).run();
+        statements.push(db.prepare("UPDATE player_availability_current SET is_current=0 WHERE league_key=? AND is_current=1 AND last_seen_slot<? AND NOT EXISTS (SELECT 1 FROM availability_sync_runs WHERE snapshot_hour>=? AND league_key=? AND completed_at>? AND status='ok')")
+          .bind(leagueKey,snapshotHour,snapshotHour,leagueKey,completedAt));
       }
-      await saveSyncRun(db,{snapshotHour,leagueKey,league,status:"ok",recordCount:records.length,completedAt,sourceUrl});
+      statements.push(syncRunStatement(db,{snapshotHour,leagueKey,league,status:"ok",recordCount:records.length,completedAt,sourceUrl}));
+      // Commit the complete league report and its success record together.
+      await db.batch(statements);
       return {leagueKey,status:"ok",source:"propline",recordCount:records.length,observedAt:completedAt};
     } catch (error) {
       const message = String(error?.message ?? error).slice(0,300);
-      try { await saveSyncRun(db,{snapshotHour,leagueKey,league,status:"error",error:message,completedAt,sourceUrl}); } catch {}
+      try { await syncRunStatement(db,{snapshotHour,leagueKey,league,status:"error",error:message,completedAt,sourceUrl}).run(); } catch {}
       return {leagueKey,status:"error",source:"propline",recordCount:0,error:message,completedAt};
     }
   }));

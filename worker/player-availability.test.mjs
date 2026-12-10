@@ -121,7 +121,7 @@ test("scheduled sync reads PropLine injury feeds for all supported leagues and s
         }
       }; } };
     },
-    async batch(statements) { batches.push(statements); return []; }
+    async batch(statements) { batches.push(statements); return Promise.all(statements.map(statement=>statement.run())); }
   };
   const previousFetch = globalThis.fetch;
   context.after(() => { globalThis.fetch = previousFetch; });
@@ -141,7 +141,8 @@ test("scheduled sync reads PropLine injury feeds for all supported leagues and s
   assert.equal(batches.length,8);
   assert.equal(updates.length,8);
   assert.equal(runs.length,8);
-  assert.ok(batches.flat().every(statement=>statement.sql.includes("json_each(?)")));
+  assert.ok(batches.every(batch=>batch.filter(statement=>statement.sql.includes("json_each(?)")).length===2));
+  assert.ok(updates.every(statement=>statement.sql.includes("is_current=1")));
 });
 
 test("same-hour availability refreshes avoid rewriting unchanged D1 rows", async context => {
@@ -158,7 +159,7 @@ test("same-hour availability refreshes avoid rewriting unchanged D1 rows", async
         }
       }; } };
     },
-    async batch(statements) { batches.push(statements); return []; }
+    async batch(statements) { batches.push(statements); return Promise.all(statements.map(statement=>statement.run())); }
   };
   const previousFetch = globalThis.fetch;
   context.after(() => { globalThis.fetch = previousFetch; });
@@ -174,7 +175,7 @@ test("same-hour availability refreshes avoid rewriting unchanged D1 rows", async
   assert.equal(result.status,"ok");
   assert.equal(batches.length,8);
   assert.ok(batches.flat().every(statement=>!statement.sql.includes("INSERT INTO player_availability_snapshots")));
-  assert.ok(batches.flat().every(statement=>statement.sql.includes("player_availability_current.status<>excluded.status")));
+  assert.ok(batches.every(batch=>batch.some(statement=>statement.sql.includes("player_availability_current.status<>excluded.status"))));
   assert.equal(updates.length,0);
   assert.equal(runs.length,8);
 });

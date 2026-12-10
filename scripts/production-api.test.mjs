@@ -10,7 +10,7 @@ const scheduledAt = Date.parse("2026-12-06T18:00:00Z");
 const request = (path, env = {}, options) =>
   worker.fetch(new Request("https://lppe-api.test" + path, options), env);
 
-function databaseFor(testContext) {
+function databaseFor(testContext, {beforeWrite = () => {}} = {}) {
   const sqlite = new DatabaseSync(":memory:");
   testContext.after(() => sqlite.close());
   sqlite.exec(readFileSync(new URL("../migrations/0001_universal_player_availability.sql", import.meta.url), "utf8"));
@@ -19,7 +19,7 @@ function databaseFor(testContext) {
       bind: (...values) => prepare(sql, values),
       first: async () => sqlite.prepare(sql).get(...params) ?? null,
       all: async () => ({results:sqlite.prepare(sql).all(...params)}),
-      run: async () => sqlite.prepare(sql).run(...params)
+      run: () => { beforeWrite(sql,params); return sqlite.prepare(sql).run(...params); }
     };
   }
   return {
@@ -27,7 +27,7 @@ function databaseFor(testContext) {
     async batch(statements) {
       sqlite.exec("BEGIN");
       try {
-        const results = await Promise.all(statements.map(statement => statement.run()));
+        const results = statements.map(statement => statement.run());
         sqlite.exec("COMMIT");
         return results;
       } catch (error) {
@@ -140,6 +140,42 @@ test("Availability sync, filtered reads, exports, history, and recovery work aga
   const history = await (await request("/api/availability/history?league=nfl&athlete_id=1234", env)).json();
   assert.deepEqual(history.history.map(row => row.statusCategory), ["questionable","out"]);
   assert.equal(new Set(history.history.map(row => row.snapshotHour)).size, 2);
+});
+
+test("availability writes preserve the previous league report if a batch fails mid-sync", async context => {
+  let fail = false;
+  const db = databaseFor(context,{beforeWrite(sql,params) {
+    if (fail && sql.startsWith("INSERT INTO availability_sync_runs") &&
+        params[1] === "nfl" && params[5] === "ok") throw new Error("Fixture write failure");
+  }});
+  const env = {AVAILABILITY_DB:db,PROPLINE_API_KEY:"fixture"};
+  const player = {player_name:"Fixture Player",player_id:"fixture-nfl",team_abbr:"KC",status:"Out"};
+  let report = player;
+  context.mock.method(globalThis,"fetch",async url => url.endsWith("/football_nfl/injuries") ?
+    Response.json({count:1,players:[report]}) : Response.json({count:0,players:[]}));
+  await syncPlayerAvailability(env,scheduledAt);
+  fail = true;
+  report = {...player,status:"Questionable"};
+  const next=scheduledAt+60*60000;
+  const failed=await syncPlayerAvailability(env,next);
+  assert.equal(failed.leagues.find(row=>row.leagueKey==="nfl").status,"error");
+  const current=async ()=>(await request("/api/availability?league=nfl",env)).json();
+  const history=async ()=>(await request("/api/availability/history?league=nfl&athlete_id=fixture-nfl",env)).json();
+  assert.equal((await current()).records[0].status,"Out");
+  assert.deepEqual((await history()).history.map(row=>row.status),["Out"]);
+
+  fail = false;
+  await syncPlayerAvailability(env,next+15*60000);
+  assert.equal((await current()).records[0].status,"Questionable");
+  assert.deepEqual((await history()).history.map(row=>row.status),["Questionable","Out"]);
+  report = {...player,status:"Probable"};
+  await syncPlayerAvailability(env,next+30*60000);
+  assert.equal((await current()).records[0].status,"Probable");
+  assert.deepEqual((await history()).history.map(row=>row.status),["Questionable","Out"]);
+  report = {...player,status:"Out"};
+  await syncPlayerAvailability(env,next+20*60000);
+  assert.equal((await current()).records[0].status,"Probable");
+  assert.deepEqual((await history()).history.map(row=>row.status),["Questionable","Out"]);
 });
 
 test("Sportsbook HTTP cache expires with its underlying snapshot and tolerates cache write errors", async context => {
