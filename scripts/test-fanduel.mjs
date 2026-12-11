@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { automaticSlateChoice, liveRefreshSeconds, availabilityHold, availabilityHoldIds, applyPlayerProjections, buildLineups, importPlayers, inspectSalaryCSV, profiles } from "../fanduel-optimizer.js";
+import { automaticSlateChoice, liveRefreshSeconds, availabilityHold, availabilityHoldIds, nbaReportHoldIds, applyPlayerProjections, buildLineups, importPlayers, inspectSalaryCSV, profiles } from "../fanduel-optimizer.js";
 import { addNBAProjections, applyNBAInjuryReport, attachSlateGames, normalizeProviderPlayers, onRequestGet } from "../functions/api/nba/fanduel.js";
 import { buildNFLTournament, rankNFLTournament, compareNFLPortfolios } from "../fanduel-nfl-tournament.js";
 
@@ -59,6 +59,27 @@ test("matches normalized PropLine availability reports to FanDuel players by lea
   assert.deepEqual([...availabilityHoldIds(players,records,"NFL")],["nfl-1"]);
   assert.equal(availabilityHold("day_to_day"),true);
   assert.equal(availabilityHold("injured_reserve"),true);
+});
+
+test("an out report is retained when its normalized category says unknown",()=>{
+  assert.deepEqual([...availabilityHoldIds([{id:"nfl-1",name:"Example Player",team:"JAC"}],[
+    {leagueKey:"nfl",athlete:"Example Player",team:"JAX",statusCategory:"unknown",status:"Out"}
+  ],"NFL")],["nfl-1"]);
+});
+
+test("fresh public NBA reports hold known absences even when a starter flag or a tied positive report is present",()=>{
+  const now=Date.parse("2026-12-10T23:00:00Z");
+  const iso=minutes=>new Date(now+minutes*60_000).toISOString();
+  const players=[{id:"out",name:"Example One Jr.",team:"NYK",confirmedStarter:true},
+    {id:"cleared",name:"Example Two",team:"NYK"},{id:"other",name:"Example One Jr.",team:"BOS"}];
+  const row = (player,status,minutes,extra={}) => ({player,status,updatedAt:iso(minutes),team:"NY",...extra});
+  const report = {checkedAt:iso(-2),reports:[row("Example One","Available",-4),row("Example One","Out",-4),
+    row("Example Two","Out",-30),row("Example Two","Active",-3),
+    row("Example Two","Out",1),row("Example One","Available",-3,{team:"LAL"})]};
+  assert.deepEqual([...nbaReportHoldIds(players,report,{now,slateDate:"2026-12-10"})],["out"]);
+  assert.equal(nbaReportHoldIds(players,{...report,checkedAt:iso(-11)},{now}),null);
+  const expiredReturn = {...report,reports:[row("Example One","Out",-1600,{returnDate:"2026-12-09"})]};
+  assert.deepEqual([...nbaReportHoldIds(players,expiredReturn,{now,slateDate:"2026-12-10"})],[]);
 });
 
 function sampleNFLPool() {

@@ -224,11 +224,34 @@ export function availabilityHoldIds(players, records, sport) {
   const leagueKey = availabilityLeagueForSport[sport];
   if (!leagueKey || !Array.isArray(players) || !Array.isArray(records)) return new Set();
   const reports = records.filter(record => record?.leagueKey === leagueKey &&
-    availabilityHold(record.statusCategory || record.status));
+    (availabilityHold(record.statusCategory) || availabilityHold(record.status)));
   return new Set(players.filter(player => reports.some(record =>
     teamCode(player.team,sport) === teamCode(record.team,sport) &&
     samePlayerName(player.name,record.athlete)
   )).map(player => player.id));
+}
+
+const nbaReportDay = new Intl.DateTimeFormat("sv-SE",{timeZone:"America/New_York"});
+
+export function nbaReportHoldIds(players,report,{now=Date.now(),slateDate}={}) {
+  const checkedAt = Date.parse(report?.checkedAt);
+  if (!(checkedAt>=now-10*60_000 && checkedAt<=now+30_000) || !Array.isArray(report?.reports)) return null;
+  const holds = new Set();
+  for (const player of players) {
+    const club = teamCode(player.team);
+    const latest = report.reports.filter(row=>row && club && teamCode(row.team)===club &&
+      samePlayerName(player.name,row.player)).map(row=>({row,when:Date.parse(row.updatedAt)}))
+      .filter(({row,when})=>when<=now && when>=now-72*3600000 &&
+        (availabilityHold(row.status) || /^(available|active)$/i.test(String(row.status).trim())))
+      .sort((a,b)=>b.when-a.when || Number(availabilityHold(b.row.status))-Number(availabilityHold(a.row.status)))[0];
+    if (!latest || !availabilityHold(latest.row.status)) continue;
+    const date = player.gameDate || slateDate || nbaReportDay.format(now);
+    const returnDate = String(latest.row.returnDate ?? "").slice(0,10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(returnDate) || returnDate>=date || nbaReportDay.format(latest.when)>=date) {
+      holds.add(player.id);
+    }
+  }
+  return holds;
 }
 
 const isCheatsheet = rows => rows.length > 0 &&
