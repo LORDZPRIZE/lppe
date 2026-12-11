@@ -234,10 +234,22 @@ export function availabilityHoldIds(players, records, sport) {
   if (!leagueKey || !Array.isArray(players) || !Array.isArray(records)) return new Set();
   const reports = records.filter(record => record?.leagueKey === leagueKey &&
     (availabilityHold(record.statusCategory) || availabilityHold(record.status)));
-  return new Set(players.filter(player => reports.some(record =>
-    teamCode(player.team,sport) === teamCode(record.team,sport) &&
-    samePlayerName(player.name,record.athlete)
-  )).map(player => player.id));
+  const held = new Set();
+  for (const report of reports) {
+    const club = teamCode(report.team,sport);
+    if (club) {
+      for (const player of players) {
+        if (teamCode(player.team,sport) === club && samePlayerName(player.name,report.athlete)) held.add(player.id);
+      }
+      continue;
+    }
+    // A teamless report can identify a player only by a unique full-name match.
+    const name = matchName(report.athlete);
+    if (!name) continue;
+    const matches = players.filter(player=>matchName(player.name)===name);
+    if (matches.length===1) held.add(matches[0].id);
+  }
+  return held;
 }
 
 const nbaReportDay = new Intl.DateTimeFormat("sv-SE",{timeZone:"America/New_York"});
