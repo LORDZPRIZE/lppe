@@ -2610,6 +2610,22 @@ function renderWatchlist() {
 
 let todayPicksExpiry;
 let lastScanStartedAt = 0;
+let recoveryGeneration = 0;
+function needsBoardRecovery(board,now) {
+ return board?.connected===true && board.refreshPolicy==="pregame" && !board.savedBoard &&
+  Array.isArray(board.lines) && !board.lines.some(line=>{
+   const age=now-Date.parse(line.observedAt);
+   return line.league==="NBA" && age>=0 && age<maxQuoteAge && Date.parse(line.eventStart)>now;
+  });
+}
+function followBoardRecovery(generation) {
+ // Read the saved board only. The second check allows for KV propagation.
+ for(const delay of [15000,75000]) setTimeout(()=>{
+  if(generation!==recoveryGeneration || document.hidden || rankButton.disabled ||
+     !needsBoardRecovery(latestBoard?.prizePicks,Date.now())) return;
+  scanAndRankProps();
+ },delay);
+}
 const scanInterval = 5 * 60 * 1000;
 // Fixed UTC slots for older Worker releases.
 const snapshotHours = [2,18,23];
@@ -2629,7 +2645,7 @@ const pacificCheckTime = new Intl.DateTimeFormat("en-US",{
 
 function showNextPrizePicksSnapshot(timing,now) {
  if (prizePicksRefreshPolicy === "pregame" && prizePicksRetryAt <= now) {
-  timing.textContent = "This page checks again within five minutes while visible. The feed checks at 2 p.m. Pacific when NBA games are still ahead and again before selected tipoffs, within three attempts per UTC day.";
+  timing.textContent = "This page checks again within five minutes while visible. From noon Pacific, Check for picks can request an early snapshot and rechecks after 15 and 75 seconds. The feed checks at 2 p.m. Pacific when NBA games are still ahead and again before selected tipoffs, within three attempts per UTC day.";
   timing.hidden = false;
   return;
  }
@@ -3764,6 +3780,7 @@ async function loadCachedSportsbookResearch() {
 
 async function scanAndRankProps({recover = false} = {}) {
  if (rankButton.disabled) return false;
+ if(recover) recoveryGeneration++;
  lastScanStartedAt = Date.now();
  entrySuggestions.replaceChildren();
  entrySuggestionStatus.textContent = "";
@@ -3809,6 +3826,7 @@ async function scanAndRankProps({recover = false} = {}) {
   const sportsbook = needsOdds && researchQuotes.length ? researchQuotes : undefined;
   nbaAvailability = await availabilityRequest;
   latestBoard = {prizePicks,sportsbook,needsOdds,researchQuotes};
+  if(recover && needsBoardRecovery(prizePicks,Date.now())) followBoardRecovery(recoveryGeneration);
   useLatestBoard();
   updatePrizePicksHealth(prizePicks);
   return true;
