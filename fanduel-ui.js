@@ -5,7 +5,7 @@ import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-
 import {makeNflSnapshot,saveNflSnapshot,readStoredNflSnapshots} from "./fanduel-nfl-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,comparePairedNBAResults,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
-import { AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, nbaReportHoldIds, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, projectionCoverageStatus, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
+import { AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, nbaReportHoldIds, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, projectionCoverageStatus, useCurrentNBAProjection, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
@@ -276,7 +276,12 @@ function heldByAvailability(player) {
     (nbaReportPool===players && nbaReportHolds.has(player.id));
 }
 function poolForBuild() {
-  return players.map(player => heldByAvailability(player) ? {...player,selection:"exclude"} : player);
+  const now = Date.now();
+  const useProjection = sport.value === "NBA" && loadedLiveSlate?.salaryFeed;
+  return players.map(player => {
+    if (heldByAvailability(player)) return {...player,selection:"exclude"};
+    return useProjection ? useCurrentNBAProjection(player,now) : player;
+  });
 }
 function availabilityLabel(player) {
   if (availabilityHolds.has(player.id)) return "Held by PropLine availability report";
