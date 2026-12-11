@@ -5,7 +5,7 @@ import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-
 import {makeNflSnapshot,saveNflSnapshot,readStoredNflSnapshots} from "./fanduel-nfl-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,comparePairedNBAResults,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
-import { AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, projectionCoverageStatus, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
+import { AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, nbaReportHoldIds, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, projectionCoverageStatus, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
@@ -268,14 +268,19 @@ function clearLineups() {
 }
 
 let availabilityHolds = new Set();
+let nbaReportHolds = new Set();
+let nbaReportPool;
+let nbaReportCheckedAt = 0;
 function heldByAvailability(player) {
-  return availabilityHold(player.status) || availabilityHolds.has(player.id);
+  return availabilityHold(player.status) || availabilityHolds.has(player.id) ||
+    (nbaReportPool===players && nbaReportHolds.has(player.id));
 }
 function poolForBuild() {
   return players.map(player => heldByAvailability(player) ? {...player,selection:"exclude"} : player);
 }
 function availabilityLabel(player) {
   if (availabilityHolds.has(player.id)) return "Held by PropLine availability report";
+  if (nbaReportPool===players && nbaReportHolds.has(player.id)) return "Held by public NBA injury report";
   const status = String(player.status ?? "").trim();
   if (heldByAvailability(player)) return player.injurySource ? status+" ("+player.injurySource+")" : status;
   if (player.confirmedStarter === true) return "Confirmed starter";
@@ -292,8 +297,13 @@ async function verifyCurrentAvailability(selectedSport=sport.value) {
   const leagueKey = availabilityLeagueForSport[selectedSport];
   if (!leagueKey) return;
   const pool = players;
-  const response = await fetch("https://lppe-api.lord-joseph.workers.dev/api/availability?league="+encodeURIComponent(leagueKey),
-    {cache:"no-store",signal:AbortSignal.timeout(12000)});
+  const nbaReport = selectedSport==="NBA" ? fetch("/api/nba/model?availability=1",{
+    cache:"no-store",signal:AbortSignal.timeout(7500)
+  }).then(response=>response.ok ? response.json() : null).catch(()=>null) : null;
+  const [response,report] = await Promise.all([
+    fetch("https://lppe-api.lord-joseph.workers.dev/api/availability?league="+encodeURIComponent(leagueKey),
+      {cache:"no-store",signal:AbortSignal.timeout(12000)}),nbaReport
+  ]);
   if (!response.ok) throw new Error("Saved "+selectedSport+" availability reports are unavailable.");
   const data = await response.json();
   const latest = data.syncRuns?.find(run => run.leagueKey === leagueKey);
@@ -303,10 +313,20 @@ async function verifyCurrentAvailability(selectedSport=sport.value) {
       data.truncated === true || !Array.isArray(data.records)) throw new Error(selectedSport+" availability report is stale or could not be verified.");
   if (pool!==players || sport.value!==selectedSport) throw new Error("Player pool changed; retry.");
   availabilityHolds = availabilityHoldIds(pool,data.records,selectedSport);
+  const additional = selectedSport==="NBA" ? nbaReportHoldIds(pool,report,{slateDate:loadedLiveSlate?.date}) : null;
+  const checkedAt = Date.parse(report?.checkedAt);
+  if (additional && (nbaReportPool!==pool || checkedAt>=nbaReportCheckedAt)) {
+    nbaReportPool=pool;
+    nbaReportHolds=additional;
+    nbaReportCheckedAt=checkedAt;
+  }
   renderPlayers();
   byId("fdNewsStatus").textContent="PropLine "+selectedSport+" report updated "+new Date(observedAt).toLocaleString()+
     " · "+availabilityHolds.size+" matching unavailable players held out. Sync must be within "+
-    Math.round(AVAILABILITY_SYNC_MAX_AGE_MS/60000)+" minutes of lineup build.";
+    Math.round(AVAILABILITY_SYNC_MAX_AGE_MS/60000)+" minutes of lineup build."+
+    (selectedSport!=="NBA" ? "" : additional ? " Public NBA injury report checked · "+
+      [...nbaReportHolds].filter(id=>!availabilityHolds.has(id)).length+" additional matched players held." :
+      " Public NBA injury update unavailable · prior holds for this pool retained.");
 }
 function injuryBlocked(error) {
   clearLineups();
@@ -2368,15 +2388,23 @@ byId("fdSwapFile").addEventListener("change",async event=>{
   } catch(error) { swapStatus.textContent=error.message; }
 });
 
-setInterval(async () => {
-  if (!availabilityLeagueForSport[sport.value] || document.hidden || !lineups.length || optimizer) return;
+let refreshingDisplayedAvailability = false;
+async function refreshDisplayedAvailability() {
+  if (refreshingDisplayedAvailability || !availabilityLeagueForSport[sport.value] || document.hidden ||
+      !lineups.length || optimizer) return;
+  const displayed = lineups;
+  refreshingDisplayedAvailability = true;
   try {
     await verifyCurrentAvailability();
-    removeIneligibleLineups();
+    if (displayed===lineups) removeIneligibleLineups();
   } catch(error) {
-    byId("fdNewsStatus").textContent = error.message+" Fresh availability is required before export.";
+    if (displayed===lineups) byId("fdNewsStatus").textContent = error.message+" Fresh availability is required before export.";
+  } finally {
+    refreshingDisplayedAvailability = false;
   }
-},300000);
+}
+setInterval(refreshDisplayedAvailability,300000);
+document.addEventListener("visibilitychange",refreshDisplayedAvailability);
 
 const benchmarkPanel = byId("fdBenchmark");
 benchmarkPanel?.addEventListener("toggle",async () => {
