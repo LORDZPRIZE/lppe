@@ -2861,6 +2861,31 @@ function buildDailyReview(board,now,slateDate,decide = offerEvidenceDecision,hol
  return [...first,...extra].slice(0,10);
 }
 
+function propHitHistory(pick,now,data=latestModel) {
+ const missing="Historical hit rate unavailable";
+ const market=supportedMarkets.get(pick.market?.trim().toLowerCase());
+ const columns=modelMarketColumns[market];
+ if(!columns || !Number.isFinite(pick.line) || !Array.isArray(data?.players) || !pick.player) return missing;
+ const matches=data.players.filter(p=>p.player && modelPlayerKey(p.player)===modelPlayerKey(pick.player) &&
+  (!pick.team || modelTeamKey(p.team)===modelTeamKey(pick.team.trim().toUpperCase())));
+ if(matches.length!==1 || !Array.isArray(matches[0].games)) return missing;
+ const games=recentModelGames(matches[0],now).filter(g=>g.values && columns.every(c=>Number.isFinite(g.values[c])))
+  .slice(0,10).map(g=>({value:nbaStatValue(g.values,market)}));
+ if(!games.length) return missing;
+ const {hits,count,pushes}=recentPropResearch(games,"MORE",pick.line)[1];
+ const decided=count-pushes;
+ const rate=n=>decided ? (100*n/decided).toFixed(1)+"% ("+n+"/"+decided+")" : "N/A";
+ return "Hit rate · Last "+count+(count===1?" game":" games")+" · MORE (Over) "+rate(hits)+" · LESS (Under) "+rate(decided-hits)+
+  (pushes ? " · Ties excluded "+pushes : "");
+}
+
+function appendPropHistory(item,pick,now) {
+ const stats=document.createElement("small");
+ stats.style.fontWeight="700";
+ stats.textContent=propHitHistory(pick,now);
+ item.append(stats);
+}
+
 function renderDailyReview(board,now,slateDate) {
  const list=document.getElementById("dailyReviewList");
  const status=document.getElementById("dailyReviewStatus");
@@ -2876,6 +2901,7 @@ function renderDailyReview(board,now,slateDate) {
   const title=document.createElement("strong");
   title.textContent=row.offer.player+" · "+row.offer.market+" "+row.offer.line;
   item.append(title);
+  appendPropHistory(item,row.offer,now);
   for (const side of row.sides) {
    const note=document.createElement("small");
    const eligible=side.decision.status==="eligible" && !side.held;
@@ -3236,7 +3262,9 @@ function renderDailyPublishedResearch(now) {
    if(links.childNodes.length) links.append(document.createTextNode(" · "));
    const link=document.createElement("a");link.href=source.url;link.textContent=source.label;link.rel="noopener noreferrer";link.target="_blank";links.append(link);
   }
-  item.append(name,detail,reason,links);list.append(item);
+  item.append(name);
+  appendPropHistory(item,row,now);
+  item.append(detail,reason,links);list.append(item);
  }
  return research.expiresAt;
 }
@@ -3293,7 +3321,9 @@ function renderTodayPicks() {
   const verifiedPick = approved && pick.chance>=.6 && !Number.isInteger(pick.line);
   label.textContent = (verifiedPick ? "Checks passed · " : "Research only · ")+source+(pick.tier ? " · "+pick.tier : "")+(pick.chance===null ? "" :
    " · "+formatPickEstimate(pick.chance)+" estimated"+(Number.isInteger(pick.line) ? " if no tie" : ""));
-  item.append(name,label);
+  item.append(name);
+  appendPropHistory(item,pick,now);
+  item.append(label);
 
   const details = document.createElement("details");
   const summary = document.createElement("summary");
