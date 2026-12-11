@@ -64,8 +64,8 @@ test("late pregame cron can verify a starter from saved offers and prices withou
   const placedOffer = {...offer,league:"NBA"};
   const c = context();
   c.starters[0].checkedAt = new Date(checked).toISOString();
-  const initial = assessOffers([placedOffer],{...c,starters:[]},now)[0];
-  assert.equal(initial.decisions[0].reason,"availability_unverified");
+  const initial = assessOffers([placedOffer],{...c,players:[],starters:[]},now)[0];
+  assert.equal(initial.decisions[0].reason,"player_history_missing");
   const raw = {connected:true,lines:[placedOffer],observedAt:stamp};
   const state = new Map([
     ["boardEvidence",{scheduledAt:slot,rows:[initial]}],
@@ -83,10 +83,11 @@ test("late pregame cron can verify a starter from saved offers and prices withou
     }
   };
   const allowed = new Map([
-    ["?part=0",{schedule:c.schedule,players:c.players}],
+    ["?part=0",{schedule:c.schedule,players:[]}],
     ["?part=1",{schedule:[],players:[]}],
     ["?availability=1",c.availability],
-    ["?starters=1",{teams:c.starters}]
+    ["?starters=1",{teams:c.starters}],
+    ["?matchup=BOS-NYK",{schedule:c.schedule,players:c.players}]
   ]);
   const requests = [];
   t.mock.method(globalThis,"fetch",async url=>{

@@ -1,4 +1,5 @@
 import {pregameObservations} from "../../../nba-projection-research.js";
+import {team as nbaTeamCode} from "../../../worker/prop-evidence.js";
 const json = body => Response.json(body,{headers:{"Cache-Control":"no-store"}});
 
 async function getJson(url) {
@@ -86,11 +87,14 @@ function sampleCompletedGames(events, teams, limit) {
   return selected;
 }
 
-async function recentNBA(request, now, part) {
+const matchupKey = teams => teams.map(nbaTeamCode).sort().join("-");
+
+async function recentNBA(request, now, part, matchup = null) {
   const dates = [...new Set(Array.from({length:15},(_,day) => nbaDate(now + (1-day) * 86400000)))];
   const today = pacificSlate.format(now);
   const through = pacificSlate.format(now + 36*3600000);
-  const cachePath = "model-v12/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + (part ?? "all");
+  const scope = matchup ? "matchup/"+matchup : part ?? "all";
+  const cachePath = "model-v12/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + scope;
   return cachedNBA(request,cachePath,900,async () => {
     const boards = await Promise.allSettled(dates.map(date => getJson(espnNBA + "/scoreboard?dates=" + date)));
     if (boards[1].status !== "fulfilled" || !Array.isArray(boards[1].value.events)) {
@@ -103,7 +107,7 @@ async function recentNBA(request, now, part) {
       .map(game => ({
         id:game.id,start:game.date,
         teams:(game.competitions?.[0]?.competitors || []).map(entry => entry.team?.abbreviation).filter(Boolean)
-      })).filter(game => game.teams.length === 2);
+      })).filter(game => game.teams.length === 2 && (!matchup || matchupKey(game.teams)===matchup));
     const teams = new Set(schedule.flatMap(game => game.teams));
     if (!teams.size) return {players:[],schedule,part,partial:days.length < dates.length};
     const finished = new Map();
@@ -116,7 +120,7 @@ async function recentNBA(request, now, part) {
       }
     }
     // Reserve room under the Worker subrequest limit and bound provider concurrency.
-    const games = sampleCompletedGames(finished.values(),teams,33);
+    const games = sampleCompletedGames(finished.values(),teams,matchup ? 18 : 33);
     const players = new Map();
     let partial = games.length < finished.size || days.length < dates.length;
     for (let offset = 0; offset < games.length; offset += 6) {
@@ -223,14 +227,20 @@ export async function onRequestGet({request}) {
   const params = new URL(request.url).searchParams;
   const date = params.get("results");
   const part = params.get("part");
+  const matchup = params.get("matchup");
   const now = Date.now();
   if (part !== null && !["0","1"].includes(part)) {
     return Response.json({error:"NBA slate part must be 0 or 1"},{status:400});
   }
+  if (matchup!==null && (date!==null || part!==null || !/^[A-Z]{2,3}-[A-Z]{2,3}$/.test(matchup) ||
+      new Set(matchup.split("-").map(nbaTeamCode)).size!==2)) {
+    return Response.json({error:"Choose two distinct NBA teams without a date or slate part."},{status:400});
+  }
   if (date !== null && (!/^\d{8}$/.test(date) || date < nbaDate(now - 15*86400000) || date > nbaDate(now))) {
     return Response.json({error:"Results are available for the past 15 days"},{status:400});
   }
-  try { return json(date ? await completedNBA(request,date) : await recentNBA(request,now,part === null ? null : Number(part))); }
+  try { return json(date ? await completedNBA(request,date) : await recentNBA(request,now,
+    part === null ? null : Number(part),matchup && matchupKey(matchup.split("-")))); }
   catch {
     return Response.json({error:"NBA results are temporarily unavailable"},{
       status:502,headers:{"Cache-Control":"no-store"}

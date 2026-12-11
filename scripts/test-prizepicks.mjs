@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 import worker, {PrizePicksRefresh,nbaOddsPlan,pregameWindows} from "../worker/lppe-api.js";
+import {onRequestGet as getNBAModel} from "../functions/api/nba/model.js";
 
 const now = Date.parse("2026-11-22T20:20:00Z");
 const observedAt = new Date(now-60000).toISOString();
@@ -467,6 +468,41 @@ test("NBA history budget includes a team whose games are older than the busiest 
   const result = Array.from(sample([...recent,...older],new Set(["BOS","NYK","CHA"]),7),row=>row.id);
   assert.deepEqual(result.filter(id=>id.startsWith("older")),["older-0","older-1","older-2"]);
   assert.equal(result.length,7);
+});
+
+test("matchup history reads only the selected upcoming teams and includes four completed games",async t=>{
+  t.mock.method(Date,"now",()=>now);
+  const oldCaches = globalThis.caches;
+  globalThis.caches = {default:{match:async()=>null,put:async()=>{}}};
+  try {
+    const game=(id,date,teams,completed=false)=>({id,date,season:{type:2},
+      status:{type:{completed,state:completed ? "post" : "pre"}},
+      competitions:[{competitors:teams.map(abbreviation=>({team:{abbreviation}}))}]});
+    const events=[game("future",eventStart,["BOS","NY"]),game("unrelated",eventStart,["MIA","CHI"]),
+      ...[1,2,3,4].map(i=>game(String(i),new Date(now-i*86_400_000).toISOString(),["BOS","NY"],true)),
+      game("past-other",new Date(now-86_400_000).toISOString(),["MIA","CHI"],true)];
+    const summaries=[];
+    t.mock.method(globalThis,"fetch",async url=>{
+      const parsed=new URL(url), id=parsed.searchParams.get("event");
+      if (!id) return Response.json({events});
+      summaries.push(id);
+      return Response.json({boxscore:{players:[{team:{abbreviation:"BOS"},statistics:[{
+        keys:["minutes","points","rebounds","assists","threePointFieldGoalsMade-threePointFieldGoalsAttempted"],
+        athletes:[{starter:true,athlete:{id:"123",displayName:"Player"},stats:["30","27","4","3","1-4"]}]
+      }]}]}});
+    });
+    const url="https://lppe.pages.dev/api/nba/model?matchup=";
+    assert.equal((await getNBAModel({request:new Request(url+"BOS-BOS")})).status,400);
+    const response=await getNBAModel({request:new Request(url+"NYK-BOS")});
+    const data=await response.json();
+    assert.equal(response.status,200);
+    assert.deepEqual(data.schedule.map(game=>game.id),["future"]);
+    assert.deepEqual(summaries.sort(),["1","2","3","4"]);
+    assert.equal(data.players[0].games.length,4);
+  } finally {
+    if (oldCaches===undefined) delete globalThis.caches;
+    else globalThis.caches=oldCaches;
+  }
 });
 
 test("half-point estimates react to the spread and sum to one across sides", async () => {
