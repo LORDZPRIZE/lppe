@@ -1,3 +1,10 @@
+export function easternLockLabel(lockAt) {
+  const date=new Date(lockAt);
+  if (!Number.isFinite(date.getTime())) return null;
+  const format=options=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",...options}).format(date);
+  return format({year:"numeric",month:"2-digit",day:"2-digit"})+" "+format({hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"})+" ET";
+}
+
 export function percentilePlaces(fieldSize, percent = 3) {
   return Math.floor(fieldSize * percent / 100);
 }
