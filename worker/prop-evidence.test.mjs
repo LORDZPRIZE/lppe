@@ -57,6 +57,18 @@ test("eligibility requires exact matchup, fresh prices, stable role and agreemen
   assert.equal(assessOffers([offer],c,Date.parse(start))[0].decisions[0].reason,"stale_or_started");
 });
 
+test("missing availability does not hide independent exact-line failures",()=>{
+  const c = context();
+  c.starters=[];
+  c.quotes=[];
+  const [row]=assessOffers([offer],c,now);
+  assert.equal(row.decisions[0].status,"pass");
+  assert.equal(row.decisions[0].reason,"availability_unverified");
+  assert.deepEqual(row.decisions[0].blockers,["availability_unverified","no_fresh_exact_quote"]);
+  assert.equal(row.decisions[0].expiresAt,null);
+  assert.equal(assessOffers([offer],context(),now)[0].decisions[0].status,"eligible");
+});
+
 test("late pregame cron can verify a starter from saved offers and prices without a paid request",async t=>{
   const checked = Date.parse(start)-5*60000;
   t.mock.method(Date,"now",()=>checked);
