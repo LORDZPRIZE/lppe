@@ -1987,6 +1987,13 @@ function prizePicksFeedMessage(board,now) {
   attempted:"sent to provider refresh",handler_failed:"refresh could not save its result",
   coordinator_failed:"refresh coordinator did not complete"};
  if (tick && Object.hasOwn(explanations,schedule?.outcome)) messages.push("Last scheduled check: "+tick+" · "+explanations[schedule.outcome]+".");
+ const manual=board.lastRecovery;
+ const manualTime=format(manual?.scheduledAt);
+ const manualReasons={...explanations,not_due:"outside the recovery window or no upcoming game",
+  daily_limit:"three attempts used today (UTC)",reserved:"remaining attempts reserved for scheduled checks",
+  recent_attempt:"waiting 30 minutes between requests"};
+ if(manualTime && Object.hasOwn(manualReasons,manual.outcome))
+  messages.push("Last manual check: "+manualTime+" · "+manualReasons[manual.outcome]+".");
  const refresh = board.lastRefresh;
  const attempted = format(refresh?.scheduledAt);
  if (attempted) {
