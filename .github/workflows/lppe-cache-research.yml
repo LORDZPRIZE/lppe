@@ -1,0 +1,48 @@
+name: LPPE cache-only research bridge
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lppe-cache-research.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '49 18,19,22,23 * * *'
+    - cron: '4 21,22 * * *'
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read existing public cache endpoints
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          const now = Date.now();
+          const clock = new Intl.DateTimeFormat('en-GB',{timeZone:'America/Los_Angeles',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);
+          if (process.env.EVENT_NAME === 'schedule' && !/^(11:[45]|12:0|14:0|15:[45]|16:0)/.test(clock)) {
+            console.log('Outside Pacific research window; no requests made.');
+            process.exit(0);
+          }
+          const origin = 'https://lppe-api.lord-joseph.workers.dev';
+          const paths = ['/health','/api/prizepicks','/api/prizepicks/research-feed','/api/lines/cached','/api/prizepicks/evidence'];
+          const pick = (o,keys) => Object.fromEntries(keys.filter(k=>o && Object.hasOwn(o,k)).map(k=>[k,o[k]]));
+          const fresh = (r,at) => typeof r[at]==='string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(r[at]) && now-Date.parse(r[at])>=0 && now-Date.parse(r[at])<30*60000 && Date.parse(r.eventStart)>now;
+          const results = await Promise.all(paths.map(async path=>{
+            try {
+              const response = await fetch(origin+path,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{Accept:'application/json'}});
+              const body = await response.text();
+              if(body.length>4000000) throw Error('Response too large');
+              const data = JSON.parse(body);
+              const meta = pick(data,['status','revision','tag','version','connected','source','observedAt','checkedAt','expiresAt','lastSuccessfulCheckAt','refreshPolicy','savedBoard','partial','scope','scanStatus','providerCode','retryAt','unavailableLeagues','archived','ungraded','windowDays']);
+              for(const k of ['lastRefresh','lastSchedule']) if(data[k]) meta[k]=pick(data[k],['scheduledAt','outcome','lineCount','observedAt','status','providerStatus','providerCode','retryAt']);
+              let rows=[];
+              if(response.ok && path==='/api/prizepicks' && data.connected===true && data.source==='prizepicksapi.com' && !data.savedBoard) rows=(data.lines??[]).filter(r=>r.league==='NBA' && fresh(r,'observedAt') && r.team && r.opponent && r.id && r.player && r.market && Number.isFinite(r.line) && Array.isArray(r.sides) && r.sides.length).map(r=>pick(r,['id','league','player','market','period','line','sides','team','opponent','eventStart','observedAt']));
+              return {path,httpStatus:response.status,meta,reportedRows:Array.isArray(data.lines)?data.lines.length:Array.isArray(data.offers)?data.offers.length:null,eligibleBoardRows:rows};
+            } catch(e) { return {path,error:e.name==='TimeoutError'?'timeout':'request_or_json_failed'}; }
+          }));
+          const report={schema:1,capturedAt:new Date(now).toISOString(),origin,cacheOnly:true,results};
+          console.log('LPPE_CACHE_REPORT '+JSON.stringify(report));
+          NODE
