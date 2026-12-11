@@ -156,11 +156,19 @@ async function loadPropContext(env,board,{cachedQuotesOnly=false}={}) {
     now-Date.parse(row.observedAt)>=0 && now-Date.parse(row.observedAt)<30*60000);
   if (!upcoming.length) return {};
   const origin=env.LPPE_EVIDENCE_ORIGIN ?? ORIGIN;
+  const matchups = new Map();
+  for (const offer of upcoming) {
+    const key = pregameMatchup([offer.team,offer.opponent])?.replace("/","-");
+    const start = Date.parse(offer.eventStart);
+    if (/^[A-Z]{2,3}-[A-Z]{2,3}$/.test(key ?? "")) matchups.set(key,Math.min(start,matchups.get(key) ?? Infinity));
+  }
+  const focused = [...matchups].sort((a,b)=>a[1]-b[1] || a[0].localeCompare(b[0])).slice(0,4);
   const requests=["part=0","part=1","availability=1","starters=1"].map(path=>nbaEvidence(path,origin));
   if (cachedQuotesOnly) requests.push(cachedSportsbookLines(env,now));
   else requests.push(boardOffersForOdds(board,now).length ? reusableSportsbookLines(env,board) : Promise.resolve({lines:[]}));
-  const [first,second,availability,starters,sportsbook]=(await Promise.allSettled(requests)).map(result=>result.value);
-  const parts=[first,second].filter(data=>Array.isArray(data?.schedule) && Array.isArray(data?.players));
+  for (const [matchup] of focused) requests.push(nbaEvidence("matchup="+matchup,origin));
+  const [first,second,availability,starters,sportsbook,...targeted]=(await Promise.allSettled(requests)).map(result=>result.value);
+  const parts=[first,second,...targeted].filter(data=>Array.isArray(data?.schedule) && Array.isArray(data?.players));
   const schedule=[...new Map(parts.flatMap(data=>data.schedule).filter(row=>row.id)
     .map(row=>[row.id,row])).values()];
   const players=mergePropHistory(parts);
