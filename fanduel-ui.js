@@ -1261,7 +1261,17 @@ async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "",{
   autoRequest = request;
   autoLoad.disabled = true;
   byId("fdStatus").textContent = listOnly ? "Looking for upcoming FanDuel slates…" : "Loading the selected FanDuel slate…";
-  const timeout = setTimeout(()=>request.abort(),listOnly ? 18000 : 25000);
+  // The salary service can spend 12 seconds on each page of up to 200 players.
+  // College football supports 12 pages plus two possible slate-list reads.
+  const collegeFootball = sport.value === "CFB";
+  const timeoutMs = listOnly ? (collegeFootball ? 30_000 : 20_000) :
+    (collegeFootball ? 180_000 : 75_000);
+  const timeout = setTimeout(()=>request.abort(),timeoutMs);
+  const slowNotice = listOnly ? null : setTimeout(()=>{
+    if (autoRequest === request && !request.signal.aborted) {
+      byId("fdStatus").textContent = "Still loading the player pool. Large slates can take longer. You can also import the FanDuel contest CSV.";
+    }
+  },15_000);
   try {
     if (savedMain) {
       byId("fdStatus").textContent = "Checking for a saved NBA Main slate…";
@@ -1299,6 +1309,7 @@ async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "",{
     if (autoRequest !== request) return;
     if (request.signal.aborted) throw new Error("Slate request timed out.");
     clearTimeout(timeout);
+    clearTimeout(slowNotice);
     if (listOnly) {
       if (!data.slates?.length) throw new Error("No upcoming Classic slates are available. You can import a FanDuel contest CSV.");
       listedSlates = data.slates;
@@ -1403,6 +1414,7 @@ async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "",{
     if (!players.length) byId("fdManualImport").open = true;
   } finally {
     clearTimeout(timeout);
+    clearTimeout(slowNotice);
     if (autoRequest === request) {
       autoRequest = undefined;
       autoLoad.disabled = !liveSlate.value;
