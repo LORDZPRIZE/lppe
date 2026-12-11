@@ -470,11 +470,12 @@ async function prizePicksLines(env) {
     return json({connected:false,source:"prizepicksapi.com",lines:[]});
   }
   const refreshPolicy = env.PRIZEPICKS_PREGAME_REFRESH === "1" ? "pregame" : "fixed";
-  const [{value:stored,metadata},cooldown,lastRefresh,lastSchedule,evidence] = await Promise.all([
+  const [{value:stored,metadata},cooldown,lastRefresh,lastSchedule,lastRecovery,evidence] = await Promise.all([
     env.PRIZEPICKS_BOARD.getWithMetadata("board","json"),
     env.PRIZEPICKS_BOARD.get("cooldown","json"),
     env.PRIZEPICKS_BOARD.get("lastRefresh","json"),
     env.PRIZEPICKS_BOARD.get("lastSchedule","json"),
+    env.PRIZEPICKS_BOARD.get("lastRecovery","json"),
     env.PRIZEPICKS_BOARD.get("boardEvidence","json")
   ]);
   let board = stored && evidence?.scheduledAt && evidence.scheduledAt===metadata?.scheduledAt ?
@@ -487,7 +488,7 @@ async function prizePicksLines(env) {
       board = {...board,evidence:[...byOffer.values()]};
     }
   }
-  const diagnostics = {lastSuccessfulCheckAt:board ? metadata?.scheduledAt ?? null : null,lastRefresh,lastSchedule,refreshPolicy};
+  const diagnostics = {lastSuccessfulCheckAt:board ? metadata?.scheduledAt ?? null : null,lastRefresh,lastSchedule,lastRecovery,refreshPolicy};
   if (cooldown && Date.parse(cooldown.retryAt) > Date.now()) {
     return board ? json({...board,...cooldown,savedBoard:true,...diagnostics}) :
       json({error:"PrizePicks provider limit reached",...cooldown,...diagnostics},429);
@@ -522,8 +523,10 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     await env.PRIZEPICKS_BOARD.put("lastRefresh",JSON.stringify({scheduledAt,outcome,...details}));
   };
   const noteSchedule = async outcome => {
-    if (recoveryTime !== undefined) return;
-    try { await env.PRIZEPICKS_BOARD.put("lastSchedule",JSON.stringify({scheduledAt,outcome})); }
+    const manual = recoveryTime !== undefined;
+    try { await env.PRIZEPICKS_BOARD.put(manual?"lastRecovery":"lastSchedule",JSON.stringify({
+      scheduledAt:manual?new Date(recoveryTime).toISOString():scheduledAt,outcome
+    })); }
     catch { log("schedule_status_not_saved"); }
   };
   const publish = async (board,etag,outcome,requestUrl,cachedQuotesOnly) => {
@@ -550,7 +553,10 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     const timing = pregame ? await shouldRefreshPregame(scheduledTime,availableAt,recoveryTime,previous.value) :
       {due:fixedSnapshotTime(scheduledTime)};
     if (!timing.due) return noteSchedule(timing.unavailable ? "schedule_unavailable" : timing.partial ? "schedule_partial" : "not_due");
-    if (pregame && !await reserve(scheduledAt,timing.protectedSlots)) return noteSchedule("budget_or_duplicate");
+    if (pregame) {
+      const result=await reserve(scheduledAt,timing.protectedSlots);
+      if(result!==true) return noteSchedule(typeof result==="string"?result:"budget_or_duplicate");
+    }
     await noteSchedule("attempted");
     // A capped all-sports page can be entirely NFL during an NBA slate.
     // Keep the same request budget but scope NBA-timed refreshes to NBA.
@@ -595,6 +601,11 @@ export class PrizePicksRefresh {
     const slots = previous?.day === day ? previous.slots :
       await this.env.PRIZEPICKS_BOARD.get("refresh-budget/"+day,"json") ?? [];
     const time = Date.parse(scheduledAt);
+    if(recoveryTime!==undefined) {
+      if(slots.length>=pregameDailyLimit) return "daily_limit";
+      if(slots.length>=pregameDailyLimit-protectedSlots) return "reserved";
+      if(slots.some(slot=>time-Date.parse(slot)<2*pregameInterval)) return "recent_attempt";
+    }
     if (previous?.day > day || slots.includes(scheduledAt) || slots.length >= pregameDailyLimit-protectedSlots ||
         (recoveryTime !== undefined && slots.some(slot => time-Date.parse(slot) < 2*pregameInterval))) return false;
     await this.storage.put(key,{day,slots:[...slots,scheduledAt]});
