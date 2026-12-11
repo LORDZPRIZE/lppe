@@ -1,3 +1,4 @@
+import {useCurrentNBAProjection} from "../fanduel-optimizer.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { automaticSlateChoice, liveRefreshSeconds, availabilityHold, availabilityHoldIds, nbaReportHoldIds, applyPlayerProjections, buildLineups, importPlayers, inspectSalaryCSV, profiles } from "../fanduel-optimizer.js";
@@ -216,6 +217,12 @@ test("adds fresh NBA projections only for unambiguous eligible players on the sa
   assert.equal(addNBAProjections(ambiguous,{...projection,rows:projection.rows.slice(2)},now),ambiguous);
   assert.equal(enriched.players[0].id,"1");
   assert.equal(enriched.players[0].source,"Daily Fantasy Fuel");
+  assert.equal(useCurrentNBAProjection(enriched.players[0],now),enriched.players[0]);
+  const expired = useCurrentNBAProjection(enriched.players[0],now+7200001);
+  assert.equal(expired.points,55);
+  assert.equal(expired.source,"FanDuel FPPG");
+  assert.equal(expired.projectionUpdatedAt,null);
+  assert.equal(useCurrentNBAProjection({...enriched.players[0],historicalPoints:null},now+7200001).selection,"exclude");
   assert.deepEqual(enriched.projectionCoverage,{matched:2,eligible:2,updatedAt:projection.updatedAt});
   assert.equal(addNBAProjections(pool,projection,now+7200001),pool);
   assert.equal(addNBAProjections(pool,{...projection,rows:[row,row]},now),pool);

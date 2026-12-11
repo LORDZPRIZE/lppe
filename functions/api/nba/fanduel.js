@@ -256,7 +256,7 @@ export function addNBAProjections(pool,{rows,updatedAt},now) {
     if (verifiedGame ? player.game !== projection.game :
         matchName(player.name) !== matchName(projection.name) || player.salary !== Number(projection.salary)) return player;
     matched++;
-    return {...player,points:projection.points,source:"Daily Fantasy Fuel",projectionUpdatedAt:new Date(updatedAt).toISOString(),
+    return {...player,points:projection.points,historicalPoints:player.points,source:"Daily Fantasy Fuel",projectionUpdatedAt:new Date(updatedAt).toISOString(),
       ceiling:undefined};
   });
   return matched ? {...pool,players,projectionCoverage:{matched,eligible,updatedAt}} : pool;
