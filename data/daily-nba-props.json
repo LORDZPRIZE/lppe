@@ -1,4 +1,172 @@
 {
-  "researchedAt": "2026-12-09T12:23:00-08:00",
-  "props": []
+  "researchedAt": "2026-12-11T11:56:06-08:00",
+  "props": [
+    {
+      "player": "Jayson Tatum",
+      "market": "points",
+      "side": "PASS",
+      "line": 25.5,
+      "startAt": "2026-12-11T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Both public pages agree; availability hold pending confirmed starters and shot volume.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "PrizePicks dated public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-11&from=2026-12-18"
+        },
+        {
+          "label": "NBA injury report 1:45 PM ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-11_01_45PM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Stephon Castle",
+      "market": "assists",
+      "side": "PASS",
+      "line": 6.5,
+      "startAt": "2026-12-11T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold: Harper and Wembanyama questionable; potential assists and role unresolved.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "PrizePicks dated public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-11&from=2026-12-18"
+        },
+        {
+          "label": "NBA injury report 1:45 PM ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-11_01_45PM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "De'Aaron Fox",
+      "market": "assists",
+      "side": "PASS",
+      "line": 5.5,
+      "startAt": "2026-12-11T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold: teammate injury scenarios may change ball handling.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "PrizePicks dated public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-11&from=2026-12-18"
+        },
+        {
+          "label": "NBA injury report 1:45 PM ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-11_01_45PM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Neemias Queta",
+      "market": "rebounds",
+      "side": "PASS",
+      "line": 6.5,
+      "startAt": "2026-12-11T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold: opposing frontcourt status and rebound chances unresolved.",
+      "sources": [
+        {
+          "label": "PrizePicks dated public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-11&from=2026-12-18"
+        },
+        {
+          "label": "NBA injury report 1:45 PM ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-11_01_45PM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Jayson Tatum",
+      "market": "rebounds",
+      "side": "PASS",
+      "line": 7,
+      "startAt": "2026-12-11T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold: frontcourt matchup unresolved; integer threshold can push.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "NBA injury report 1:45 PM ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-11_01_45PM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Victor Wembanyama",
+      "market": "rebounds",
+      "side": "PASS",
+      "line": 12,
+      "startAt": "2026-12-11T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold: questionable with knee contusion; minutes unknown; integer threshold can push.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "PrizePicks dated public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-11&from=2026-12-18"
+        },
+        {
+          "label": "NBA injury report 1:45 PM ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-11_01_45PM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Victor Wembanyama",
+      "market": "points",
+      "side": "PASS",
+      "line": 30.5,
+      "startAt": "2026-12-11T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold: questionable knee; public pages disagree (29.5 versus 30.5); exact board match required.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "PrizePicks dated public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-11&from=2026-12-18"
+        },
+        {
+          "label": "NBA injury report 1:45 PM ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-11_01_45PM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    }
+  ]
 }
