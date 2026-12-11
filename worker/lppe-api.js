@@ -449,8 +449,12 @@ async function shouldRefreshPregame(time,availableAt,recoveryTime,previousBoard)
       return {due:nearTip || early,protectedSlots,afternoon:early};
     }
     const nearTip = pregameWindows(events,time,availableAt,previousBoard).includes(time);
+    // Retry a missed afternoon board at the UTC reset, once, with a game still ahead.
+    const reset = time===dayStart && !nearTip && !hasFreshUpcomingLines(previousBoard,time) &&
+      events.some(event=>event.id && isEligibleNBAEvent(event) && Date.parse(event.date)>time &&
+        pacificDay.format(Date.parse(event.date))===pacificDay.format(time));
     const afternoon = !nearTip && afternoonBoardDue(events,time,previousBoard);
-    return {due:nearTip || afternoon,afternoon,partial:available.length !== dates.length};
+    return {due:nearTip || afternoon || reset,afternoon:afternoon || reset,partial:available.length !== dates.length};
   } catch {
     // Retain the original snapshots when the schedule cannot be checked.
     return {due:recoveryTime === undefined && fixedSnapshotTime(time),unavailable:true};
@@ -601,6 +605,11 @@ export class PrizePicksRefresh {
     const slots = previous?.day === day ? previous.slots :
       await this.env.PRIZEPICKS_BOARD.get("refresh-budget/"+day,"json") ?? [];
     const time = Date.parse(scheduledAt);
+    // A UTC budget includes the prior Pacific evening. Keep one slot until 2 pm.
+    const endOfDay = Math.floor(time/86400000)*86400000+86399999;
+    const beforeAfternoon = pacificDay.format(time)!==pacificDay.format(endOfDay) ||
+      pacificClock.format(time)<"14:00";
+    if(beforeAfternoon) protectedSlots=Math.max(1,protectedSlots);
     if(recoveryTime!==undefined) {
       if(slots.length>=pregameDailyLimit) return "daily_limit";
       if(slots.length>=pregameDailyLimit-protectedSlots) return "reserved";
