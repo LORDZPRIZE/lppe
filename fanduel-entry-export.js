@@ -37,7 +37,14 @@ export function readFanDuelEntries(source,sport) {
     entryIds.add(entryId);
     const contest=contests.get(contestId) ?? {id:contestId,name:contestName,entries:[]};
     if (contestName!==contest.name) throw new Error("The template gives conflicting names for a contest.");
-    contest.entries.push({meta:row.slice(0,meta.length),occupied:row.slice(meta.length,end).some(Boolean)});
+    const cells=row.slice(meta.length,end);
+    // FanDuel templates may contain either a bare ID or an ID followed by the player's name.
+    const ids=cells.map(cell=>cell.split(":",1)[0].trim());
+    const fixture=contestId.split("-")[0];
+    const complete=ids.length===roster.length && new Set(ids).size===roster.length &&
+      ids.every(id=>fullId.test(id) && id.split("-")[0]===fixture);
+    contest.entries.push({meta:row.slice(0,meta.length),occupied:cells.some(Boolean),
+      rosterKey:complete ? rosterKey(ids) : null});
     contests.set(contestId,contest);
   }
   if (!contests.size) throw new Error("No existing contest entries were found in the template.");
@@ -66,7 +73,9 @@ export function selectForEmptyFanDuelEntries(template,contestId,lineups) {
   const {roster}=profiles[template.sport];
   const fixture=contest.id.split("-")[0];
   const selected=[];
-  const seen=new Set();
+  const existing=contest.entries.map(entry=>entry.rosterKey).filter(Boolean);
+  const seen=new Set(existing);
+  if (seen.size!==existing.length) return [];
   for (const lineup of lineups) {
     if (selected.length>=empty) break;
     try {
@@ -92,12 +101,18 @@ export function fillFanDuelEntries(template,contestId,lineups) {
   const fixture=contest.id.split("-")[0];
   const rows=[];
   const assignments=[];
-  const seen=new Set();
   const targets=[...contest.entries.filter(e=>!e.occupied),...contest.entries.filter(e=>e.occupied)];
+  const kept=targets.slice(lineups.length).map(entry=>entry.rosterKey).filter(Boolean);
+  const keptKeys=new Set(kept);
+  if (keptKeys.size!==kept.length) {
+    throw new Error("The FanDuel template has duplicate rosters in entries this export leaves unchanged. Replace more existing entries or update them in FanDuel and download a new template.");
+  }
+  const seen=new Set();
   for (const [index,lineup] of lineups.entries()) {
     const ids=exportPlayerIds(lineup,roster,fixture);
     const key=rosterKey(ids);
     if (seen.has(key)) throw new Error("Two checked lineups contain the same players. Select one lineup per roster.");
+    if (keptKeys.has(key)) throw new Error("A checked lineup duplicates an existing roster this export leaves unchanged. Choose a different lineup or replace the matching roster.");
     seen.add(key);
     const entry=targets[index].meta;
     const safeName=/^[=+@\-\t\r]/.test(entry[2]) ? "'"+entry[2] : entry[2];

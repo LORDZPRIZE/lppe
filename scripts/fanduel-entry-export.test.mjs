@@ -161,3 +161,22 @@ test("the export rejects duplicate rosters even when eligible players swap slots
   assert.throws(()=>fillFanDuelEntries(data,"137134-11",[first,duplicate]),/same players/);
   assert.equal(fillFanDuelEntries(data,"137134-11",[first,next]).count,2);
 });
+
+test("checks the full resulting portfolio for duplicates while allowing roster replacements", () => {
+  const first=makeLineup("NBA");
+  const different=makeLineup("NBA",20);
+  const ids=[...first.picks].reverse().map(({player})=>player.id+":Player");
+  const header=metadata+","+slots.NBA;
+  const occupied=id=>[id,"137134-11","Fixture","0",...ids].join(",");
+  const empty="102,137134-11,Fixture,0";
+  const data=readFanDuelEntries([header,occupied(101),empty].join("\n"),"NBA");
+
+  assert.deepEqual(selectForEmptyFanDuelEntries(data,"137134-11",[first,different]),[different]);
+  assert.throws(()=>fillFanDuelEntries(data,"137134-11",[first]),/duplicates an existing roster/);
+  assert.equal(fillFanDuelEntries(data,"137134-11",[first,different]).replaced,1);
+
+  const repeated=readFanDuelEntries([header,occupied(101),empty,occupied(103)].join("\n"),"NBA");
+  assert.deepEqual(selectForEmptyFanDuelEntries(repeated,"137134-11",[different]),[]);
+  assert.throws(()=>fillFanDuelEntries(repeated,"137134-11",[different]),/duplicate rosters in entries/);
+  assert.equal(fillFanDuelEntries(repeated,"137134-11",[different,makeLineup("NBA",40)]).replaced,1);
+});
