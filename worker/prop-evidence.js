@@ -185,14 +185,18 @@ export function assessOffers(lines,context,now) {
       (starter===undefined && new Set(gamesBefore.map(item=>item.starter)).size>1);
     const availableUntil=Math.max(propAvailabilityExpiry(availability,offer.player,club,row.start,now),
       starter===true ? Date.parse(lineup.checkedAt)+ageLimit : 0);
-    const reasons= held ? "availability_hold" : !availableUntil ? "availability_unverified" :
-      !model ? "insufficient_games" : roleUncertain ? "role_uncertain" : marketIssue;
+    const sharedBlockers = [held ? "availability_hold" : !availableUntil ? "availability_unverified" : null,
+      !model ? "insufficient_games" : roleUncertain ? "role_uncertain" : null, marketIssue].filter(Boolean);
     return {...row,decisions:offer.sides.map(side=>{
-      const reason=reasons || (side.tier!=="standard" ? "alternate_tier" :
-        baseline[side.side]<.60 ? "market_below_threshold" : model[side.side]<=.50 ? "stats_opposes" :
-        Math.abs(baseline[side.side]-model[side.side])>.15 ? "models_disagree" : null);
+      const blockers = [...sharedBlockers];
+      if (side.tier!=="standard") blockers.push("alternate_tier");
+      if (baseline && baseline[side.side]<.60) blockers.push("market_below_threshold");
+      if (model && model[side.side]<=.50) blockers.push("stats_opposes");
+      if (baseline && model && Math.abs(baseline[side.side]-model[side.side])>.15) blockers.push("models_disagree");
+      const reason = blockers[0] ?? null;
       return {...side,status:reason ? "pass" : "eligible",reason,expiresAt:reason ? null :
-        Math.min(row.start,start,Date.parse(offer.observedAt)+ageLimit,baseline.expiresAt,availableUntil)};
+        Math.min(row.start,start,Date.parse(offer.observedAt)+ageLimit,baseline.expiresAt,availableUntil),
+        ...(blockers.length>1 ? {blockers} : {})};
     })};
   });
 }

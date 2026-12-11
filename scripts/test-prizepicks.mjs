@@ -1120,6 +1120,8 @@ test("pass explanations distinguish old lines, unavailable players, roles, and m
  const pick={id:"pp-test",league:"NBA",line:20.5,eventStart,observedAt,sides:[side,side]};
  const fresh=code=>explain(pick,{reason:code},now).message;
  assert.match(fresh("availability_unverified"),/same-game availability/);
+ assert.match(explain(pick,{status:"pass",reason:"availability_unverified",
+  blockers:["availability_unverified","no_fresh_exact_quote"]},now).message,/Also blocked by No fresh sportsbook quote at the exact line/);
  assert.match(fresh("role_uncertain"),/minutes or starting role/);
  assert.match(fresh("too_few_two_sided_books"),/two distinct books had both MORE and LESS/);
  assert.match(explain(pick,{},now,{held:true}).message,/flags this player/);

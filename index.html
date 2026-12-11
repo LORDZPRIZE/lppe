@@ -2787,7 +2787,10 @@ function propPassExplanation(pick,decision,now,{held = false} = {}) {
   too_few_two_sided_books:"Fewer than two distinct books had both MORE and LESS prices at this exact line.",
   display_threshold:"The displayed estimate did not meet the shortlist threshold."
  };
- return {code,message:Object.hasOwn(details,code) ? details[code] : passReasonLabel(code)+"."};
+ const message = Object.hasOwn(details,code) ? details[code] : passReasonLabel(code)+".";
+ const other = decision.status==="pass" && Array.isArray(decision.blockers) ?
+  [...new Set(decision.blockers.filter(reason=>reason!==code).map(passReasonLabel))].filter(label=>label!=="Reason unavailable") : [];
+ return {code,message:message+(other.length ? " Also blocked by "+other.join(" · ")+"." : "")};
 }
 
 function summarizePropPasses(board,now,slateDate,decide = offerEvidenceDecision,hold = availabilityHold) {
