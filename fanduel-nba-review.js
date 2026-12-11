@@ -1,11 +1,5 @@
-import {finalizedField, wilsonInterval} from "./fanduel-contest-metrics.js";
+import {easternLockLabel, finalizedField, wilsonInterval} from "./fanduel-contest-metrics.js";
 import {contestPlayerScores,csvRecords,buildLineups,matchName,profiles,teamCode,unavailable} from "./fanduel-optimizer.js";
-
-function easternLockLabel(lockAt) {
-  const date=new Date(lockAt);
-  const format=options=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",...options}).format(date);
-  return format({year:"numeric",month:"2-digit",day:"2-digit"})+" "+format({hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"})+" ET";
-}
 
 export function ownershipReview(rows,snapshot) {
   if (!Array.isArray(snapshot?.ownershipForecast) || !(Date.parse(snapshot.capturedAt)<Date.parse(snapshot.lockAt))) return null;

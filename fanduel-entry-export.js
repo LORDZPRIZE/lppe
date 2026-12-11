@@ -1,3 +1,4 @@
+import {contestHandle,easternLockLabel,finalizedField} from "./fanduel-contest-metrics.js";
 import {csvRecords, profiles} from "./fanduel-optimizer.js";
 
 const meta = ["entryid","contestid","contestname","entryfee"];
@@ -152,26 +153,39 @@ export function saveFanDuelExport(storage,template,contestId,result,now,lockAt) 
   return history;
 }
 
-export function matchFanDuelExportReview(exports,leaderboardFilename,rows) {
+export function leaderboardRosterKey(lineup) {
+  return typeof lineup==="string" ? [...lineup.matchAll(/\((\d+-\d+)\)/g)]
+    .map(match=>match[1]).sort().join(",") : "";
+}
+
+export function matchFanDuelExportReview(exports,leaderboardFilename,rows,{gradeFor} = {}) {
   const identity=/^(?:leaderboard_)?(\d+)-(\d+)(?:\s+\(\d+\))?\.csv$/i.exec(String(leaderboardFilename));
   if (!identity) return null;
   const [,slateId]=identity;
   const contestId=identity[1]+"-"+identity[2];
   const byId=new Map();
+  const starts=rows.filter(row=>row.contestinfo==="Start Time").map(row=>String(row.contestvalue).trim());
+  const contestStart=starts[0] && starts.every(start=>start===starts[0]) ? starts[0] : null;
   for (const record of exports) {
     if (record?.version!==1 || record.slateId!==slateId || record.contestId!==contestId ||
         !Object.hasOwn(profiles,record.sport) || !Array.isArray(record.entries)) continue;
     const size=profiles[record.sport].roster.length;
+    const exportedAt=Date.parse(record.exportedAt), lockAt=Date.parse(record.lockAt);
+    const prelock=Boolean(gradeFor && contestStart && exportedAt<lockAt &&
+      easternLockLabel(record.lockAt)===contestStart);
     for (const entry of record.entries) {
       if (!/^\d+$/.test(entry?.entryId ?? "") || !Array.isArray(entry.slots) || entry.slots.length!==size) continue;
       const ids=entry.slots.map(slot=>slot?.playerId ?? "");
       if (new Set(ids).size!==size || ids.some(id=>!fullId.test(id) || id.split("-")[0]!==slateId)) continue;
       const versions=byId.get(entry.entryId) ?? [];
-      versions.push({ids:ids.sort().join(","),slots:entry.slots});
+      versions.push({ids:ids.sort().join(","),slots:entry.slots,prelock,exportedAt});
       byId.set(entry.entryId,versions);
     }
   }
   if (!byId.size) return null;
+  const finalEntries=gradeFor && contestStart ? finalizedField(rows) : null;
+  const finalById=new Map((finalEntries ?? []).filter(row=>contestHandle(row.entryname)===gradeFor)
+    .map(row=>[String(row.entryid).trim(),Number(row.points)]));
   const leaderboard=new Map();
   for (const row of rows) {
     const id=String(row.entryid ?? "").trim();
@@ -180,28 +194,44 @@ export function matchFanDuelExportReview(exports,leaderboardFilename,rows) {
   const report={contestId,compared:byId.size,matched:0,changed:0,unknown:0,ambiguousProjection:0,entries:[]};
   for (const [entryId,versions] of byId) {
     const row=leaderboard.get(entryId);
-    const ids=typeof row?.lineup==="string" ? [...row.lineup.matchAll(/\((\d+-\d+)\)/g)].map(match=>match[1]).sort() : [];
+    const key=leaderboardRosterKey(row?.lineup);
+    const ids=key ? key.split(",") : [];
     if (!versions.some(version=>version.slots.length===ids.length) || new Set(ids).size!==ids.length ||
         ids.some(id=>id.split("-")[0]!==slateId)) {
       report.unknown++;
       report.entries.push({entryId,status:"roster_unavailable",projectedPoints:null});
       continue;
     }
-    const matched=versions.filter(version=>version.ids===ids.join(","));
+    const matched=versions.filter(version=>version.ids===key);
     if (!matched.length) {
       report.changed++;
       report.entries.push({entryId,status:"different_players",projectedPoints:null});
       continue;
     }
     report.matched++;
-    const distinct=new Set(matched.map(({slots})=>JSON.stringify(slots.map(slot=>[
-      slot.playerId,slot.projection,slot.projectionSource,slot.projectionUpdatedAt
-    ]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))))));
+    const distinct=new Set(matched.map(projectionSignature));
     if (distinct.size>1) report.ambiguousProjection++;
     const slots=matched[0].slots;
     const projectedPoints=distinct.size===1 && slots.every(slot=>Number.isFinite(slot.projection)) ?
       slots.reduce((sum,slot)=>sum+slot.projection,0) : null;
-    report.entries.push({entryId,status:"matched_players",projectedPoints,multipleProjectionVersions:distinct.size>1});
+    const result={entryId,status:"matched_players",projectedPoints,multipleProjectionVersions:distinct.size>1};
+    if (finalById.has(entryId)) {
+      const verified=matched.filter(version=>version.prelock && version.slots.every(slot=>
+        !slot.projectionUpdatedAt || Date.parse(slot.projectionUpdatedAt)<=version.exportedAt));
+      if (verified.length && new Set(verified.map(projectionSignature)).size===1 &&
+          verified[0].slots.every(slot=>Number.isFinite(slot.projection))) {
+        result.gradedProjection=verified[0].slots.reduce((sum,slot)=>sum+slot.projection,0);
+        result.actualPoints=finalById.get(entryId);
+        result.rosterKey=key;
+      }
+    }
+    report.entries.push(result);
   }
   return report;
+}
+
+function projectionSignature({slots}) {
+  return JSON.stringify(slots.map(slot=>[
+    slot.playerId,slot.projection,slot.projectionSource,slot.projectionUpdatedAt
+  ]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
 }

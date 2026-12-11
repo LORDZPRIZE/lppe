@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
-import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries,readFanDuelExportHistory,saveFanDuelExport,matchFanDuelExportReview} from "../fanduel-entry-export.js";
+import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries,readFanDuelExportHistory,saveFanDuelExport,matchFanDuelExportReview,leaderboardRosterKey} from "../fanduel-entry-export.js";
 import {csvRecords,profiles} from "../fanduel-optimizer.js";
 
 const metadata="entry_id,contest_id,contest_name,entry_fee";
@@ -179,4 +179,46 @@ test("checks the full resulting portfolio for duplicates while allowing roster r
   assert.deepEqual(selectForEmptyFanDuelEntries(repeated,"137134-11",[different]),[]);
   assert.throws(()=>fillFanDuelEntries(repeated,"137134-11",[different]),/duplicate rosters in entries/);
   assert.equal(fillFanDuelEntries(repeated,"137134-11",[different,makeLineup("NBA",40)]).replaced,1);
+});
+
+test("contest history grades exact pre-lock exports against finalized personal results", async () => {
+  const {makeRecord}=await import("../fanduel-results-history.js");
+  const data=readFanDuelEntries(template("NBA"),"NBA");
+  const chosen=makeLineup("NBA");
+  for (const {player} of chosen.picks) Object.assign(player,{points:20,source:"Manual CSV"});
+  const output=fillFanDuelEntries(data,"137134-11",[chosen]);
+  const exportedAt=Date.parse("2026-12-07T20:00:00Z");
+  const lockAt=Date.parse("2026-12-07T20:01:00Z");
+  const [saved]=saveFanDuelExport({getItem:()=>null,setItem:()=>{}},data,"137134-11",output,exportedAt,lockAt);
+  const grades=[
+    {contestinfo:"Seats Filled",contestvalue:"2"},
+    {contestinfo:"Start Time",contestvalue:"2026-12-07 15:01:00 ET"},
+    {entryid:output.assignments[0].entryId,entryname:"Example (1/1)",rank:"2",points:"166",won:"$0.00",
+      lineup:output.assignments[0].slots.map(slot=>`PG Player (${slot.playerId})`).join(" ")},
+    {entryid:"111",entryname:"Other",rank:"1",points:"200",won:"$1.00"}
+  ];
+  const record=(rows,records,previous)=>makeRecord(rows,[],"example",{name:"leaderboard_137134-11 (1).csv"},null,records,previous);
+  const grade=record(grades,[saved]);
+  assert.equal(grade.contestId,"11");
+  assert.deepEqual(grade.exportProjectionAccuracy,{
+    entries:[{entryId:output.assignments[0].entryId,projectedPoints:180,actualPoints:166,rosterKey:leaderboardRosterKey(grades[2].lineup)}],
+    meanAbsoluteError:14
+  });
+
+  const late={...saved,exportedAt:saved.lockAt};
+  const wrongLock={...saved,lockAt:"2026-12-07T20:03:00Z"};
+  const future=structuredClone(saved);
+  future.entries[0].slots[0].projectionUpdatedAt=saved.lockAt;
+  const different=structuredClone(saved);
+  different.entries[0].slots[0].projection=42;
+  const changed=grades.map(row=>row.entryid===output.assignments[0].entryId ?
+    {...row,lineup:row.lineup.replace("137134-1)","137134-999)")} : row);
+  const unfinalized=grades.slice(0,-1);
+  for (const records of [[late],[wrongLock],[future],[saved,different]]) {
+    assert.equal(record(grades,records).exportProjectionAccuracy,null);
+  }
+  assert.deepEqual(record(grades,[],[grade]).exportProjectionAccuracy,grade.exportProjectionAccuracy);
+  assert.equal(record(changed,[],[grade]).exportProjectionAccuracy,null);
+  assert.equal(record(changed,[saved]).exportProjectionAccuracy,null);
+  assert.equal(record(unfinalized,[saved]).exportProjectionAccuracy,null);
 });

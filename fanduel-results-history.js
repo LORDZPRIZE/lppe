@@ -1,3 +1,5 @@
+import {finalizedField} from "./fanduel-contest-metrics.js";
+import {leaderboardRosterKey,matchFanDuelExportReview,readFanDuelExportHistory} from "./fanduel-entry-export.js";
 import {parseCSV} from "./fanduel-optimizer.js";
 
 const STORAGE_KEY = "lppe.fanduel.contest-results.v1";
@@ -53,14 +55,14 @@ function summarizeProjectionReview(rows) {
   };
 }
 
-function makeRecord(rows, reviewRows, username, leaderboardFile, reviewFile) {
+export function makeRecord(rows, reviewRows, username, leaderboardFile, reviewFile, savedExports=[], previousRecords=[]) {
   const entries=rows.filter(row=>String(row.entryid ?? "").trim());
   const own=entries.filter(row=>normalizeHandle(row.entryname)===username.toLowerCase());
   if (!own.length) throw new Error("No leaderboard entries matched the FanDuel username.");
   const ids=own.map(row=>String(row.entryid).trim()).sort();
   if (new Set(ids).size!==ids.length) throw new Error("The leaderboard repeats one of your entry IDs.");
   const contestName=String(rows.find(row=>row.contestinfo==="Contest Name")?.contestvalue || leaderboardFile.name).trim();
-  const identity=/^(?:leaderboard_)?(\d+)-(\d+)\.csv$/i.exec(leaderboardFile.name);
+  const identity=/^(?:leaderboard_)?(\d+)-(\d+)(?:\s+\(\d+\))?\.csv$/i.exec(leaderboardFile.name);
   const metadata=Object.fromEntries(rows.filter(row=>row.contestinfo).map(row=>[row.contestinfo,row.contestvalue]));
   const feeRows=rows.filter(row=>row.contestinfo==="Entry Fee").map(row=>money(row.contestvalue)).filter(Number.isFinite);
   const fee=feeRows.length && feeRows.every(value=>value===feeRows[0]) ? feeRows[0] : null;
@@ -77,6 +79,29 @@ function makeRecord(rows, reviewRows, username, leaderboardFile, reviewFile) {
   const entryFees=fee!==null ? fee*own.length : null;
   const net=settled && entryFees!==null && gross!==null ? gross-entryFees : null;
   const review=summarizeProjectionReview(reviewRows);
+  const audit=matchFanDuelExportReview(savedExports,leaderboardFile.name,rows,{gradeFor:normalizeHandle(username)});
+  const grades=(audit?.entries ?? []).filter(entry=>Number.isFinite(entry.gradedProjection))
+    .map(({entryId,gradedProjection,actualPoints,rosterKey})=>({entryId,projectedPoints:gradedProjection,actualPoints,rosterKey}));
+  // An identical reimport can retain its evidence when the original device
+  // export has aged out. A new or conflicting export takes precedence.
+  const previous=!audit && identity && metadata["Start Time"] && previousRecords.find(item=>
+    item.contestId===identity[2] && item.slateId===identity[1] &&
+    normalizeHandle(item.username)===normalizeHandle(username) && item.startsAt===metadata["Start Time"]);
+  const savedGrades=previous?.exportProjectionAccuracy?.entries;
+  if (Array.isArray(savedGrades) && finalizedField(rows)) {
+    const ownById=new Map(own.map(row=>[String(row.entryid).trim(),row]));
+    for (const grade of savedGrades) {
+      const row=ownById.get(grade?.entryId);
+      if (!row || !grade.rosterKey || grade.rosterKey!==leaderboardRosterKey(row.lineup) ||
+          money(row.points)!==grade.actualPoints || !Number.isFinite(grade.projectedPoints)) continue;
+      grades.push(grade);
+      ownById.delete(grade.entryId);
+    }
+  }
+  const exportProjectionAccuracy=grades.length ? {
+    entries:grades,
+    meanAbsoluteError:grades.reduce((sum,entry)=>sum+Math.abs(entry.projectedPoints-entry.actualPoints),0)/grades.length
+  } : null;
   const key=[contestName.toLowerCase(),username.toLowerCase(),ids.join(",")].join("|");
   const seatRow=rows.find(row=>row.contestinfo==="Seats Filled");
   const fieldSize=money(seatRow?.contestvalue);
@@ -89,7 +114,7 @@ function makeRecord(rows, reviewRows, username, leaderboardFile, reviewFile) {
     fieldSize:fieldSize ?? entries.length,userEntries:own.length,entryFee:fee,entryFeeSource:fee===null ? null : "FanDuel leaderboard metadata",
     totalEntryFees:entryFees,grossWinnings:gross,net,roi:net!==null && entryFees>0 ? net/entryFees : null,
     cashRate:entryResults.length ? entryResults.filter(row=>row.payout>0).length/entryResults.length : null,
-    bestRank:rankValues.length ? Math.min(...rankValues) : null,settled,projectionReview:review
+    bestRank:rankValues.length ? Math.min(...rankValues) : null,settled,projectionReview:review,exportProjectionAccuracy
   };
 }
 
@@ -121,7 +146,9 @@ function saveRecord(record) {
 async function saveLeaderboard(file, reviewFile, username) {
   const rows=parseCSV(await file.text());
   const reviewRows=reviewFile ? parseCSV(await reviewFile.text()) : [];
-  const record=makeRecord(rows,reviewRows,username,file,reviewFile);
+  let savedExports=[];
+  try { savedExports=readFanDuelExportHistory(localStorage); } catch {}
+  const record=makeRecord(rows,reviewRows,username,file,reviewFile,savedExports,readHistory());
   saveRecord(record);
   return record;
 }
@@ -147,7 +174,7 @@ function renderHistory(container, exportButton, status) {
   container.append(totals);
   const table=document.createElement("table");
   const header=table.createTHead().insertRow();
-  for (const label of ["Contest","Slate and start","Entries","Best rank","Fees","Prizes","Net","ROI","Projection source and time"]) {
+  for (const label of ["Contest","Slate and start","Entries","Best rank","Fees","Prizes","Net","ROI","Projection source and time","Pre-lock projection error"]) {
     const cell=document.createElement("th");cell.scope="col";cell.textContent=label;header.append(cell);
   }
   const body=table.createTBody();
@@ -167,7 +194,10 @@ function renderHistory(container, exportButton, status) {
       row.grossWinnings===null ? "Pending" : currency.format(row.grossWinnings),
       row.net===null ? "Pending" : currency.format(row.net),
       row.roi===null ? "—" : percent.format(row.roi),
-      sourceText
+      sourceText,
+      Array.isArray(row.exportProjectionAccuracy?.entries) && Number.isFinite(row.exportProjectionAccuracy.meanAbsoluteError) ?
+        row.exportProjectionAccuracy.meanAbsoluteError.toFixed(2)+" FPTS average error · "+
+          row.exportProjectionAccuracy.entries.length+"/"+row.userEntries+" entries" : "No verified matches"
     ];
     for (const value of values) tr.insertCell().textContent=value;
   }
