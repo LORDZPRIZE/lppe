@@ -442,7 +442,11 @@ async function shouldRefreshPregame(time,availableAt,recoveryTime,previousBoard)
       // Allow a requested same-day snapshot from noon, protecting scheduled attempts.
       const early = !nearTip && pacificClock.format(recoveryTime)>="12:00" &&
         upcoming.some(event => event.id && pacificDay.format(Date.parse(event.date))===pacificDay.format(recoveryTime));
-      return {due:nearTip || early,early,afternoon:early};
+      // Only reserve a pretip attempt here if its window precedes the UTC reset.
+      const protectTip = available.length!==dates.length || upcoming.some(event =>
+        Date.parse(event.date)-pregameCoverageMs < dayStart+86400000);
+      const protectedSlots = early ? Number(pacificClock.format(recoveryTime)<"14:00")+Number(protectTip) : 0;
+      return {due:nearTip || early,protectedSlots,afternoon:early};
     }
     const nearTip = pregameWindows(events,time,availableAt,previousBoard).includes(time);
     const afternoon = !nearTip && afternoonBoardDue(events,time,previousBoard);
@@ -546,7 +550,7 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     const timing = pregame ? await shouldRefreshPregame(scheduledTime,availableAt,recoveryTime,previous.value) :
       {due:fixedSnapshotTime(scheduledTime)};
     if (!timing.due) return noteSchedule(timing.unavailable ? "schedule_unavailable" : timing.partial ? "schedule_partial" : "not_due");
-    if (pregame && !await reserve(scheduledAt,timing.early)) return noteSchedule("budget_or_duplicate");
+    if (pregame && !await reserve(scheduledAt,timing.protectedSlots)) return noteSchedule("budget_or_duplicate");
     await noteSchedule("attempted");
     // A capped all-sports page can be entirely NFL during an NBA slate.
     // Keep the same request budget but scope NBA-timed refreshes to NBA.
@@ -583,7 +587,7 @@ export class PrizePicksRefresh {
     this.lastRecoverySlot = null;
   }
 
-  async reserve(scheduledAt,recoveryTime,early=false) {
+  async reserve(scheduledAt,recoveryTime,protectedSlots=0) {
     const day = scheduledAt.slice(0,10);
     const key = "budget";
     const previous = await this.storage.get(key);
@@ -591,7 +595,6 @@ export class PrizePicksRefresh {
     const slots = previous?.day === day ? previous.slots :
       await this.env.PRIZEPICKS_BOARD.get("refresh-budget/"+day,"json") ?? [];
     const time = Date.parse(scheduledAt);
-    const protectedSlots = early ? (pacificClock.format(time)<"14:00" ? 2 : 1) : 0;
     if (previous?.day > day || slots.includes(scheduledAt) || slots.length >= pregameDailyLimit-protectedSlots ||
         (recoveryTime !== undefined && slots.some(slot => time-Date.parse(slot) < 2*pregameInterval))) return false;
     await this.storage.put(key,{day,slots:[...slots,scheduledAt]});
@@ -607,7 +610,7 @@ export class PrizePicksRefresh {
     if (isRecovery) this.lastRecoverySlot = slot;
     const recoveryTime = isRecovery ? now : undefined;
     this.pending = runPrizePicksRefresh(this.env,slot,{
-      recoveryTime,reserve: (scheduledAt,early) => this.reserve(scheduledAt,recoveryTime,early)
+      recoveryTime,reserve: (scheduledAt,protectedSlots) => this.reserve(scheduledAt,recoveryTime,protectedSlots)
     });
     try {
       await this.pending;
