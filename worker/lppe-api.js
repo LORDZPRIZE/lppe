@@ -635,6 +635,20 @@ export class PrizePicksRefresh {
   }
 
   async fetch(request) {
+    if (new URL(request.url).pathname==="/retry-free-board") {
+      const slot=Number(await request.text());
+      const now=Date.now();
+      const day=new Date(now).toISOString().slice(0,10);
+      const state=await this.storage.get("boardRecovery");
+      const count=state?.day===day?state.count:0;
+      if (this.env.PROPLINE_API_KEY && !this.env.PROP_RESEARCH_FEED_URL &&
+          slot===await this.storage.get("researchSlot") && freeBoardDue(slot) &&
+          now-slot>=60000 && now-slot<1800000 && count<2 && state?.slot!==slot) {
+        await this.storage.put("boardRecovery",{day,count:count+1,slot});
+        await collectFreeBoard(this.env,slot,(board,options)=>loadPropContext(this.env,board,options),this.storage);
+      }
+      return new Response(null,{status:204});
+    }
     if (new URL(request.url).pathname==="/research") {
       const slot=Number(await request.text());
       if (!Number.isFinite(slot) || slot<=Number(await this.storage.get("researchSlot")??0))
@@ -782,7 +796,15 @@ export default {
       return json(scorecard ?? {checkedAt:null,windowDays:14,archived:0,ungraded:0,groups:[]});
     }
     if (path === "/api/prizepicks/picks") {
-      try { return json(publishPicks(await deliveryFeed(env))); }
+      try {
+        const feed=await deliveryFeed(env);
+        // Only a total transport failure can trigger one retry of this slot.
+        // Even on the DST transition: 768 + (23+2)*8 = 968 free calls.
+        if (feed.retrySlot && ctx && env.PRIZEPICKS_REFRESH && Date.now()-feed.retrySlot>=60000)
+          ctx.waitUntil(refreshCoordinator(env).fetch("https://refresh.internal/retry-free-board",{
+            method:"POST",body:String(feed.retrySlot)}));
+        return json(publishPicks(feed));
+      }
       catch { return json(publishPicks({status:"unavailable"}),503); }
     }
     if (path === "/api/prizepicks/research-feed") {
