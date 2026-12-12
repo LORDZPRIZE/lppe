@@ -110,6 +110,20 @@ export function renderVerified(doc,data,now) {
   return next-now;
 }
 
+export async function readBoard(player=null) {
+  const query=player===null?"":"?player="+encodeURIComponent(player);
+  const urls=["/api/board-review"+query,"https://lppe-api.lord-joseph.workers.dev/api/prizepicks/"+(player===null?"picks":"check"+query)];
+  for(const url of urls) {
+    try {
+      const response=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(5000)});
+      if(!response.ok) continue;
+      const payload=await response.json();
+      if(typeof payload.status==="string" && (player===null?Array.isArray(payload.picks):Array.isArray(payload.rows))) return payload;
+    } catch {}
+  }
+  throw Error("Board read unavailable");
+}
+
 if (typeof document!=="undefined") {
   let timer,sequence=0,search=0;
   document.getElementById("checkProp")?.addEventListener("submit",async e=>{
@@ -118,10 +132,7 @@ if (typeof document!=="undefined") {
     output.textContent="Checking current offers…";
     try {
       const query=document.getElementById("checkPlayer").value.trim();
-      const res=await fetch("https://lppe-api.lord-joseph.workers.dev/api/prizepicks/check?player="+encodeURIComponent(query),
-        {cache:"no-store",signal:AbortSignal.timeout(8000)});
-      if(!res.ok) throw Error();
-      const data=await res.json();
+      const data=await readBoard(query);
       if(id!==search) return;
       output.textContent=data.status!=="current"?"Fresh board unavailable":!data.rows.length?"No fresh same-day matches":"Snapshot · up to 30 matches. Check again for updates.";
       for(const r of data.rows) {
@@ -141,9 +152,7 @@ if (typeof document!=="undefined") {
     if(document.hidden) { renderVerified(document,empty,Date.now()); return; }
     let data=empty;
     try {
-      const response=await fetch("https://lppe-api.lord-joseph.workers.dev/api/prizepicks/picks",
-        {cache:"no-store",signal:AbortSignal.timeout(8000)});
-      if(response.ok) data=await response.json();
+      data=await readBoard();
     } catch {}
     if(id!==sequence) return;
     button.textContent="Refresh picks";
