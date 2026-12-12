@@ -88,7 +88,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
         const wait=r.headers.get("Retry-After");
         await storage.put("propLineResume",Math.max(Date.now()+3600000,(/^\d+$/.test(wait)?Date.now()+Number(wait)*1000:Date.parse(wait))||0));
       }
-      if(!r.ok) return null;
+      if(!r.ok) return {failure:r.status===409?"ambiguous_player":"provider_http_"+r.status};
       const payload=await r.json();
       return payload.data??payload;
     } catch {return null;}
@@ -141,7 +141,10 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
             const matches=(context.players??[]).filter(player=>
               normal(player.player)===normal(row.player) &&
               [row.team,row.opponent].includes(team(player.team)));
-            if(matches.length!==1) row.team=null;
+            if(matches.length!==1) {
+              row.matchFailure=matches.length?"ambiguous_player":"player_history_missing";
+              row.team=null;
+            }
             else if(team(matches[0].team)===row.opponent) [row.team,row.opponent]=[row.opponent,row.team];
           }
           const reports=[...(context.availability?.reports??[])];
@@ -176,6 +179,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
         }
         if(league==="nba") {
           const extraHolds=[];
+          if(line.matchFailure && offer.blockers?.includes("ambiguous_matchup"))
+            offer.blockers=offer.blockers.map(b=>b==="ambiguous_matchup"?line.matchFailure:b);
           if(price.reason) extraHolds.push(price.reason);
           if(availability.reason==="ambiguous_player") extraHolds.push(availability.reason);
           if(assessed[i]?.history?.length>=4) {
