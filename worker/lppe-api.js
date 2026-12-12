@@ -1,3 +1,4 @@
+import {planRotations,reconcileRotations} from "./rotation-history.js";
 import {combinedFeed,collectFreeBoard} from "./free-board.js";
 import {archivedNBAProjections,captureNBAPrelock,validArchiveDate} from "./nba-prelock.js";
 import {handleAvailabilityRequest,syncPlayerAvailability} from "./player-availability.js";
@@ -151,7 +152,7 @@ async function nbaEvidence(path,origin) {
   return response.json();
 }
 
-async function loadPropContext(env,board,{cachedQuotesOnly=false}={}) {
+async function loadPropContext(env,board,{cachedQuotesOnly=false,rotate=false}={}) {
   const now=Date.now();
   const upcoming=board.lines.filter(row=>Date.parse(row.eventStart)>now &&
     now-Date.parse(row.observedAt)>=0 && now-Date.parse(row.observedAt)<30*60000);
@@ -163,7 +164,12 @@ async function loadPropContext(env,board,{cachedQuotesOnly=false}={}) {
     const start = Date.parse(offer.eventStart);
     if (/^[A-Z]{2,3}-[A-Z]{2,3}$/.test(key ?? "")) matchups.set(key,Math.min(start,matchups.get(key) ?? Infinity));
   }
-  const focused = [...matchups].sort((a,b)=>a[1]-b[1] || a[0].localeCompare(b[0])).slice(0,4);
+  if(rotate) for(const [pair,start] of matchups) {
+    if(pacificDay.format(start)!==pacificDay.format(now)) matchups.delete(pair);
+  }
+  const plan=rotate && env.PRIZEPICKS_BOARD ?
+    await planRotations(env.PRIZEPICKS_BOARD,matchups,now):null;
+  const focused = plan?.focused??[...matchups].sort((a,b)=>a[1]-b[1] || a[0].localeCompare(b[0])).slice(0,4);
   const requests=["part=0","part=1","availability=1","starters=1"].map(path=>nbaEvidence(path,origin));
   if (cachedQuotesOnly) requests.push(cachedSportsbookLines(env,now));
   else requests.push(boardOffersForOdds(board,now).length ? reusableSportsbookLines(env,board) : Promise.resolve({lines:[]}));
@@ -172,6 +178,7 @@ async function loadPropContext(env,board,{cachedQuotesOnly=false}={}) {
   const parts=[first,second,...targeted].filter(data=>Array.isArray(data?.schedule) && Array.isArray(data?.players));
   const schedule=[...new Map(parts.flatMap(data=>data.schedule).filter(row=>row.id)
     .map(row=>[row.id,row])).values()];
+  if(plan) parts.push(...await reconcileRotations(env.PRIZEPICKS_BOARD,plan,targeted,schedule,now));
   const players=mergePropHistory(parts);
   return {schedule,players,availability,starters:starters?.teams,quotes:sportsbook?.lines};
 }
