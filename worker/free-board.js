@@ -1,3 +1,4 @@
+import {openingLines,target,comparisons,environment,workload} from "./board-review.js";
 import {splits,movement,contextEstimate,rollingNBA} from "./prop-insights.js";
 import {track} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
@@ -81,10 +82,12 @@ export function flatten(lines,assessments,now) {
 
 // One coordinated poll per selected slot. Never use the synthetic DFS price
 // as independent evidence. Store only the selections, not the book payload.
-export async function collectFreeBoard(env,slot,loadContext,storage) {
+export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) {
   const reports={},offers=[],holds={};
   const checkedAt=new Date().toISOString();
   const candidates=[];
+  const previous=focus?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
+  if(focus && (!previous||previous.slot!==slot-900000||!Object.values(feeds).includes(focus))) return;
   async function extra(path) {
     if(Date.now()<Number(await storage.get("propLineResume")??0)) return null;
     try {
@@ -99,6 +102,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
     } catch {return null;}
   }
   for(const [league,sport] of Object.entries(feeds)) {
+    if(focus&&sport!==focus) continue;
     const map=markets[sport.split("_")[0]];
     if(Date.now()<Number(await storage.get("propLineResume")??0)) {reports[league]="cooldown";continue;}
     let stage="request";
@@ -119,7 +123,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
       if(!rows) {reports[league]="unexpected odds format";continue;}
       stage="parse";
       const {lines,quotes}=parseSport(rows,league,Date.now());
-      const prices=priceIndex(quotes,Date.now());
+      const prices=priceIndex(quotes,Date.now()),compare=comparisons(quotes,Date.now());
       const roster=lines.length && ["nba","nhl","nfl"].includes(league) ? await extra(sport+"/lineups"):null;
       // Keep explicit inactive declarations separate from injury report timestamps.
       if(roster?.games) {
@@ -138,7 +142,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
       }
       const injuries=lines.length && league!=="esports" ? await latestLiveAvailability(env,league):null;
       const checks=lines.map(line=>confirmed(line,roster,injuries,Date.now()));
-      let assessed=[],defense=[],outs=[],gameHolds=[];
+      let profiles=[],assessed=[],defense=[],outs=[],gameHolds=[];
       if(league==="nba" && lines.length && quotes.length) {
         try {
           const context=await loadContext({lines},{cachedQuotesOnly:true,rotate:true});
@@ -158,6 +162,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
               row.rolling=matches[0].rolling;
             }
           }
+          profiles=context.profiles??[];
           defense=context.defenses??[];
           if(injuries?.status==="ok"&&fresh(injuries.observedAt,Date.now()))
             outs=injuries.records.filter(r=>["out","inactive"].includes(r.statusCategory));
@@ -189,7 +194,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
         if(!offer) continue;
         const price=consensus(line,prices,Date.now()),availability=checks[i];
         if(availability.until && availability.until<=Date.now()) availability.reason="availability_unverified";
-        Object.assign(offer,{eventId:line.eventId,playerId:line.playerId,sport,confirmedUntil:availability.until});
+        Object.assign(offer,{eventId:line.eventId,playerId:line.playerId,sport,rosterIssue:availability.detail,confirmedUntil:availability.until});
+        if(offer.tier==="standard") offer.lineComparison=compare(offer);
         if(price.prices.length) {
           offer.books=price.prices.length;
           offer.reference=price.score;
@@ -211,6 +217,9 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
             if(indices) {
               const values=h.history.map(g=>indices.reduce((sum,j)=>sum+g.values[j],0)).filter(Number.isFinite);
               offer.opponent=line.opponent;
+              offer.workload=workload(h.history,indices);
+              offer.environment=environment(profiles,line.team,h.start);
+              offer.opposingEnvironment=environment(profiles,line.opponent,h.start);
               offer.defense=defense.find(d=>d.club===line.opponent);
               const absent=new Set(outs.filter(r=>team(r.team)===line.team&&(!r.eventId||String(r.eventId)===String(line.eventId))).map(r=>normal(r.athlete)));
               const sample=h.history.map(g=>({...g,club:line.team,nextOpponent:line.opponent,opponent:team(g.opponent),inactive:g.inactive?.map(normal)}));
@@ -237,13 +246,23 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
       reports[league]??=lines.length?"current":rows.length?"no fresh matching lines":"no events";
     } catch (err) {reports[league]=stage+" "+(err?.name==="TimeoutError"?"timeout":"failed");}
   }
-  const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now());
+  const reserved=focus?null:target(offers,slot);
+  if(reserved) await storage.put("closeReview",{slot:slot+900000,sport:reserved});
+  const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),focus?0:reserved?1:3);
+  if(focus) {
+    const league=Object.keys(feeds).find(k=>feeds[k]===focus);
+    if(!["current","no events","no fresh matching lines"].includes(reports[league])) return;
+    for(const o of previous.offers) if(o.sport!==focus && fresh(o.observedAt,Date.now())&&Date.parse(o.eventStart)>Date.now()) offers.push(o);
+    for(const [k,v] of Object.entries(previous.reports??{})) if(k!==league) reports[k]=v;
+    const priorHolds=await env.PRIZEPICKS_BOARD.get("roster-holds/v1","json");
+    for(const [k,v] of Object.entries(priorHolds??{})) if(k!==league) holds[k]=v;
+  }
   try {
-    const prior=await env.PRIZEPICKS_BOARD.get(key,"json");
-    if(Array.isArray(prior?.offers)) movement(offers,prior.offers);
+    const prior=previous??await env.PRIZEPICKS_BOARD.get(key,"json");
+    if(Array.isArray(prior?.offers)) {movement(offers,prior.offers);openingLines(offers,prior.offers);}
   } catch { console.log("Prior board unavailable"); }
-  const snapshot={checkedAt,offers,reports,slot,historyStats,version:2};
-  try {snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now());}
+  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,version:3};
+  try {snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now(),!focus);}
   catch { console.log("Pregame tracker unavailable"); }
   try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
   catch {console.log("Roster supplement unavailable");}
@@ -270,5 +289,5 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
   return {retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
-    checkedAt,offers,reports:snapshot?.reports,historyStats:live?snapshot.historyStats:null,results:snapshot?.results,audit:snapshot?.audit,partial:true};
+    checkedAt,offers,reports:snapshot?.reports,historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models:snapshot?.models,results:snapshot?.results,audit:snapshot?.audit,partial:true};
 }

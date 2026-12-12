@@ -1,4 +1,5 @@
 import {planRotations,reconcileRotations} from "./rotation-history.js";
+import {diagnose} from "./board-review.js";
 import {combinedFeed,collectFreeBoard} from "./free-board.js";
 import {archivedNBAProjections,captureNBAPrelock,validArchiveDate} from "./nba-prelock.js";
 import {handleAvailabilityRequest,syncPlayerAvailability} from "./player-availability.js";
@@ -180,7 +181,8 @@ async function loadPropContext(env,board,{cachedQuotesOnly=false,rotate=false}={
     .map(row=>[row.id,row])).values()];
   if(plan) parts.push(...await reconcileRotations(env.PRIZEPICKS_BOARD,plan,targeted,schedule,now));
   const players=mergePropHistory(parts);
-  return {schedule,players,defenses:first?.defenses??second?.defenses,availability,gameReports:starters?.reports,starters:starters?.teams,quotes:sportsbook?.lines};
+  const profiles=[...new Map(parts.flatMap(p=>p.profiles??[]).map(g=>[g.club+g.date,g])).values()];
+  return {schedule,players,profiles,defenses:first?.defenses??second?.defenses,availability,gameReports:starters?.reports,starters:starters?.teams,quotes:sportsbook?.lines};
 }
 
 const latePropEvidenceCron = "10,25,40,55 * * * *";
@@ -656,6 +658,15 @@ export class PrizePicksRefresh {
       }
       return new Response(null,{status:204});
     }
+    if (new URL(request.url).pathname==="/close-review") {
+      const slot=Number(await request.text()),plan=await this.storage.get("closeReview");
+      if(this.env.PROPLINE_API_KEY && !this.env.PROP_RESEARCH_FEED_URL && plan?.slot===slot && plan.sport &&
+         Date.now()>=slot && Date.now()-slot<600000 && await this.storage.get("researchSlot")===slot-900000) {
+        await this.storage.put("closeReview",{slot,sport:null});
+        await collectFreeBoard(this.env,slot,(b,opt)=>loadPropContext(this.env,b,opt),this.storage,plan.sport);
+      }
+      return new Response(null,{status:204});
+    }
     if (new URL(request.url).pathname==="/research") {
       const slot=Number(await request.text());
       if (!Number.isFinite(slot) || slot<=Number(await this.storage.get("researchSlot")??0))
@@ -755,6 +766,10 @@ export default {
         const {picks,research,...report}=publishPicks(await deliveryFeed(env));
         console.log("Pacific delivery check",JSON.stringify({...report,count:picks.length}));
       }
+      if (!env.PROP_RESEARCH_FEED_URL && env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH && freeBoardDue(propSlot-900000)) {
+        await refreshCoordinator(env).fetch("https://refresh.internal/close-review",{method:"POST",body:String(propSlot)});
+        return;
+      }
       if (!env.PROP_RESEARCH_FEED_URL && !(env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH && freeBoardDue(propSlot))) return;
       if (env.PRIZEPICKS_REFRESH) {
         await refreshCoordinator(env).fetch("https://refresh.internal/research",{
@@ -808,6 +823,11 @@ export default {
     if (path === "/api/prizepicks/evidence") {
       const scorecard=await env.PRIZEPICKS_BOARD?.get("prop-evidence/scorecard","json");
       return json(scorecard ?? {checkedAt:null,windowDays:14,archived:0,ungraded:0,groups:[]});
+    }
+    if (path === "/api/prizepicks/check") {
+      const query=new URL(request.url).searchParams.get("player")??"";
+      const feed=await deliveryFeed(env);
+      return json({status:feed.status,rows:diagnose(feed,query,Date.now())});
     }
     if (path === "/api/prizepicks/picks") {
       try {

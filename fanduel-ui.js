@@ -5,7 +5,7 @@ import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-
 import {makeNflSnapshot,saveNflSnapshot,readStoredNflSnapshots} from "./fanduel-nfl-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,comparePairedNBAResults,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
-import { batchSensitivity, AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, nbaReportHoldIds, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, projectionCoverageStatus, useCurrentNBAProjection, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
+import { fieldSignals, replaySubsets, batchSensitivity, AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, nbaReportHoldIds, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, projectionCoverageStatus, useCurrentNBAProjection, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
@@ -859,6 +859,10 @@ function renderLineups(result,requested,highCeiling) {
     if (lineup.tournament?.top20 != null) meta.append(" · "+percent.format(lineup.tournament.top20)+" modeled top 20");
     if (lineup.tournament) {
       const {top,top3,win,ceiling,duplicates} = lineup.tournament;
+      const signals=fieldSignals(lineup,result.ownershipForecast,result.simulation?.opponents);
+      if(signals) meta.append(" · Mean modeled ownership "+percent.format(signals.average)+
+        " (imported shares weighted as 50 entries where available) · simulated duplicate rate "+percent.format(signals.rate)+
+        " · sample range "+signals.range.map(x=>(x*100).toFixed(2)+"%").join("–"));
       if (sport.value==="CFB" && lineup.tournament.top1 != null) {
         meta.append(" · "+percent.format(lineup.tournament.top1)+" modeled top-1% share");
       }
@@ -1873,6 +1877,18 @@ byId("fdContestReview").addEventListener("submit",async event => {
       const paired=pairHeldOut(rows,replay);
       if (paired) {
         const snapshot=records[paired.tournament.recordIndex]?.[paired.tournament.version];
+        const strategies=replaySubsets(snapshot,rows);
+        if(strategies.length) {
+          const panel=document.createElement("details"),title=document.createElement("summary");
+          title.textContent="Pre-lock strategy replay · "+strategies[0].k+" entries per strategy";
+          panel.append(title);
+          for(const s of strategies) {
+            const p=document.createElement("p");
+            p.textContent=s.label+" · mean "+s.mean.toFixed(2)+" FPTS · best rank against the exported field "+s.bestRank;
+            panel.append(p);
+          }
+          output.append(panel);
+        }
         const ceilings=reviewPlayerCeilings(rows,snapshot);
         if (ceilings) {
           const panel=document.createElement("details"),title=document.createElement("summary");
