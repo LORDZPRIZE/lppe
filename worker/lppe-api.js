@@ -684,13 +684,20 @@ export class PrizePicksRefresh {
   }
 }
 
+// Reserve free capacity for lineups, raw stats and esports. Keep 15-minute
+// updates 16:00–04:00 UTC and 30-minute updates overnight.
+export function injuryDue(time) {
+  const d=new Date(time);
+  return d.getUTCHours()>=16 || d.getUTCHours()<4 || d.getUTCMinutes()%30===0;
+}
+
 export default {
   async scheduled(controller,env,ctx) {
     if (controller.cron===latePropEvidenceCron) {
       await recheckLatePropEvidence(env,controller.scheduledTime);
       return;
     }
-    if (ctx && env.AVAILABILITY_DB) {
+    if (ctx && env.AVAILABILITY_DB && injuryDue(controller.scheduledTime)) {
       ctx.waitUntil(syncPlayerAvailability(env,controller.scheduledTime).then(result => {
         if (result.status === "error") { const failures=(result.leagues ?? []).filter(item=>item.status==="error").map(item=>item.leagueKey+": "+item.error); console.log("Player availability sync failed: "+(failures.join("; ")||result.error||"source unavailable")); }
       }).catch(() => console.log("NFL availability sync failed")));
@@ -738,7 +745,7 @@ export default {
     };
     const research = (async()=>{
       if (pacificClock.format(propSlot)==="09:00") {
-        const {picks,...report}=publishPicks(await deliveryFeed(env));
+        const {picks,research,...report}=publishPicks(await deliveryFeed(env));
         console.log("Pacific delivery check",JSON.stringify({...report,count:picks.length}));
       }
       if (!env.PROP_RESEARCH_FEED_URL && !(env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH && freeBoardDue(propSlot))) return;
@@ -799,7 +806,7 @@ export default {
       try {
         const feed=await deliveryFeed(env);
         // Only a total transport failure can trigger one retry of this slot.
-        // Even on the DST transition: 768 + (23+2)*8 = 968 free calls.
+        // Even on the DST transition: 576 + (23+2)*15 = 951 free calls.
         if (feed.retrySlot && ctx && env.PRIZEPICKS_REFRESH && Date.now()-feed.retrySlot>=60000)
           ctx.waitUntil(refreshCoordinator(env).fetch("https://refresh.internal/retry-free-board",{
             method:"POST",body:String(feed.retrySlot)}));
@@ -816,7 +823,7 @@ export default {
         const offers=feed.offers.filter(o=>{
           counts.set(o.league,(counts.get(o.league)??0)+1);
           return counts.get(o.league)<=4;
-        }).map(({score,expiresAt,...row})=>row);
+        }).map(({score,reference,quotes,history,expiresAt,...row})=>row);
         return json({...feed,offers});
       }
       catch { return json({status:"unavailable",offers:[]},503); }

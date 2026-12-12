@@ -222,6 +222,7 @@ export function availabilityHold(status) {
   const value = String(status ?? "").trim();
   const normalized = value.replace(/[_-]+/g," ").replace(/\s+/g," ").trim();
   return unavailable(value) || unavailable(normalized) ||
+    /^(?:scratched|healthy scratch|late scratch|did not travel|will not play|not dressing|not in lineup|not in starting lineup|ruled out|dnp|injured reserve|inactive list|out for season|IR|PUP|NFI|IL|GTD|DTD|Q|O)(?:$|\s|[(:/])/i.test(normalized) ||
     /^(Q|GTD|DTD|PUP|NFI|IL(?:-?(?:10|15|60))?|(?:10|15|60)[ -]day IL|injured|day[ -]to[ -]day|game[ -]time decision|reserve|physically unable to perform|not[ _-]active|not playing|unavailable)$/i.test(value) ||
     /^(Q|GTD|DTD|PUP|NFI|IL(?:-?(?:10|15|60))?|(?:10|15|60)[ -]day IL|injured|day[ -]to[ -]day|game[ -]time decision|reserve|physically unable to perform|not[ _-]active|not playing|unavailable)$/i.test(normalized) ||
     /^(?:reserve[ /-].*|questionable\b|doubtful\b|inactive\b|out\b|suspended\b)|\b(?:injured[ -]reserve|injured list|ruled out|non[ -]football injury)\b/i.test(value) ||
@@ -501,7 +502,10 @@ export function buildLineups(players, count, difference, searchLimit = 160000, s
       !Number.isInteger(difference) || difference < 1 || difference > roster.length) {
     throw new Error("Choose 1–20 lineups and a minimum difference of 1–" + roster.length + " players.");
   }
-  const available = players.filter(player => player.selection !== "exclude" && !availabilityHold(player.status));
+  // A second position or stale duplicate must not reintroduce a held player.
+  const blockedIds=new Set(players.filter(p=>p.id && (availabilityHold(p.status) ||
+    availabilityHold(p.injuryStatus) || availabilityHold(p.statusCategory) || p.active===false)).map(p=>p.id));
+  const available = players.filter(player => player.selection !== "exclude" && !blockedIds.has(player.id) && !availabilityHold(player.status));
   const eligible = available.filter(player => Number.isFinite(player.points));
   const locked = available.filter(player => player.selection === "lock");
   if (locked.some(player => !Number.isFinite(player.points))) throw new Error("A locked player is missing a projection.");

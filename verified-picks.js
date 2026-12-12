@@ -1,14 +1,37 @@
 const clock=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",
   month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
+const readable=s=>s.replaceAll("_"," ");
+function explain(doc,li,row,now) {
+  if(!row.quotes?.length || !(row.quoteExpiry>now)) return;
+  const details=doc.createElement("details"),summary=doc.createElement("summary");
+  summary.textContent=row.quotes.length+(row.quotes.length===1?" book · ":" books · ")+(row.blockers?.length?row.blockers.map(readable).join(", "):"View exact prices");
+  details.append(summary);
+  const odds=n=>n>0?"+"+n:String(n);
+  for(const price of row.quotes) {
+    const item=doc.createElement("small");
+    item.textContent=price.book+" · Over "+odds(price.over)+" / Under "+odds(price.under)+" · "+clock.format(Date.parse(price.at));
+    details.append(item);
+  }
+  if(row.history?.windows) {
+    const h=row.history,stats=doc.createElement("small");
+    stats.textContent=h.hits+" of "+h.games+" past games cleared this side at today’s line. Rolling test ("+h.windows+" games), mean absolute error in stat units · last five "+h.recentMAE.toFixed(2)+" · full history "+h.baselineMAE.toFixed(2);
+    details.append(stats);
+  }
+  li.append(details);
+}
 export function renderVerified(doc,data,now) {
   const list=doc.getElementById("verifiedList");
   list.replaceChildren();
+  let verified=0;
   let next=now+60000;
   const until=Date.parse(data.checkedAt)+1800000;
   const current=data.status==="current" && until>now && until<=now+1800000;
   if (current) {
     next=Math.min(next,until);
-    for (const row of data.picks.slice(0,10)) {
+    for (const row of [...data.picks,...(data.research??[])].slice(0,10)) {
+      const unverified=!data.picks.includes(row);
+      if(unverified && !(row.quoteExpiry>now)) continue;
+      if(row.quoteExpiry>now) next=Math.min(next,row.quoteExpiry);
       const start=Date.parse(row.eventStart),seen=Date.parse(row.observedAt);
       if (row.expiresAt!==undefined && !(row.expiresAt>now)) continue;
       if (!(start>now && seen<=now && seen+1800000>now)) continue;
@@ -17,10 +40,24 @@ export function renderVerified(doc,data,now) {
       li.textContent=[row.league,row.player,row.market,row.side+" "+row.line,row.period,row.tier].filter(Boolean).join(" · ");
       detail.textContent="Starts "+clock.format(start)+" · Observed "+clock.format(seen);
       li.append(detail);
+      const badge=doc.createElement("small");
+      if(unverified) {
+        const availability=row.confirmedUntil>now?"Lineup confirmed":"Availability unconfirmed";
+        badge.textContent="Lean · "+row.books+(row.books===1?" book":" books")+" at this line · "+availability;
+        if(row.confirmedUntil>now) next=Math.min(next,row.confirmedUntil);
+      } else {
+        verified++;
+        badge.textContent="Verified · Passed LPPE checks";
+      }
+      li.append(badge);
+      explain(doc,li,row,now);
       list.append(li);
     }
   }
-  const reason=current ? "Verified selections only" : ({
+  doc.getElementById("sportReasons").textContent=current ?
+    Object.entries(data.exclusions??{}).map(([r,n])=>readable(r)+" ("+n+")").join(" · ")||"No exclusions reported." : "Waiting for fresh evidence.";
+  doc.getElementById("slowSports").hidden=current;
+  const reason=current ? (list.children.length?verified+" verified · "+(list.children.length-verified)+" leans":"No fresh matching prices yet") : ({
     not_connected:"All-sports feed not connected",waiting:"Waiting for first snapshot",
     empty:"No fresh eligible offers",stale:"Stale snapshot excluded",current:"Stale snapshot excluded"
   }[data.status] || "All-sports feed unavailable");
@@ -39,6 +76,8 @@ if (typeof document!=="undefined") {
   let timer,sequence=0;
   async function refresh(){
     const id=++sequence;
+    const button=document.getElementById("retrySports");
+    button.textContent="Refreshing…";
     clearTimeout(timer);
     const empty={status:"unavailable"};
     if(document.hidden) { renderVerified(document,empty,Date.now()); return; }
@@ -49,6 +88,7 @@ if (typeof document!=="undefined") {
       if(response.ok) data=await response.json();
     } catch {}
     if(id!==sequence) return;
+    button.textContent="Refresh picks";
     let delay=60000;
     try { delay=renderVerified(document,data,Date.now()); }
     catch { renderVerified(document,empty,Date.now()); }
@@ -57,6 +97,8 @@ if (typeof document!=="undefined") {
       refresh();
     },delay+1);
   }
+  document.getElementById("retrySports")?.addEventListener("click",refresh);
+  window.addEventListener("pageshow",e=>{ if(e.persisted) refresh(); });
   document.addEventListener("visibilitychange",refresh);
   document.getElementById("findTodayProps").addEventListener("click",refresh);
   refresh();

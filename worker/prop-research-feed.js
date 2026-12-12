@@ -110,9 +110,37 @@ export function publishPicks(feed,now=Date.now()) {
     if (!unique.has(id)) unique.set(id,o);
   }
   const sports=[...new Set(offers.map(o=>o.league))];
+  const reasons=new Map(),candidates=[];
+  for(const o of offers) {
+    if(Number.isFinite(o.score) && (o.expiresAt===undefined||o.expiresAt>now)) continue;
+    const blockers=o.score!==undefined?["evidence_expired"]:o.blockers?.length?o.blockers:["evidence_unavailable"];
+    for(const reason of blockers) reasons.set(reason,(reasons.get(reason)??0)+1);
+    if(!(o.quoteExpiry>now && o.reference>.5 && o.books>=1 && o.tier==="standard" && o.line%1===.5) ||
+        blockers.some(r=>["availability_hold","player_id_conflict","ambiguous_player","books_disagree","evidence_expired"].includes(r))) continue;
+    // Selection score for ordering only, never displayed as a probability.
+    // Shrink thin prices toward even and penalize contradictory history.
+    const weight=o.books/(o.books+2);
+    const conflict=blockers.some(b=>["history_opposes","stats_opposes","models_disagree"].includes(b));
+    const rank=(o.reference-.5)*weight*(conflict?.5:1);
+    candidates.push({...o,blockers,rank});
+  }
+  const research=[];
+  if(unique.size<10) {
+    const selected=new Set(unique.keys());
+    candidates.sort((a,b)=>b.rank-a.rank||b.books-a.books||b.observedAt.localeCompare(a.observedAt));
+    for(const o of candidates) {
+      const key=JSON.stringify([o.league,o.eventStart,o.player,o.market,o.period]);
+      if(selected.has(key)) continue;
+      selected.add(key);
+      const {reference,score,rank,...display}=o;
+      research.push(display);
+      if(research.length+unique.size===10) break;
+    }
+  }
+  const exclusions=Object.fromEntries([...reasons].sort((a,b)=>b[1]-a[1]));
   return {reports:feed.reports,partial:feed.partial,status:feed.status,checkedAt:feed.checkedAt,offerCount:offers.length,sports,
     latestObservation:offers.map(o=>o.observedAt).sort().at(-1)??null,
     missing:commonPrizePicksLeagues.filter(s=>!sports.includes(s)),
     unranked:sports.filter(s=>!ranked.some(o=>o.league===s)),
-    picks:[...unique.values()].slice(0,10)};
+    research,exclusions,picks:[...unique.values()].slice(0,10).map(({score,reference,...row})=>row)};
 }
