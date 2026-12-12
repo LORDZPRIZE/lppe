@@ -136,7 +136,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
       let assessed=[];
       if(league==="nba" && lines.length && quotes.length) {
         try {
-          const context=await loadContext({lines},{cachedQuotesOnly:true});
+          const context=await loadContext({lines},{cachedQuotesOnly:true,rotate:true});
           for(const row of lines) {
             const matches=(context.players??[]).filter(player=>
               normal(player.player)===normal(row.player) &&
