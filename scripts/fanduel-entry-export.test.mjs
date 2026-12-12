@@ -32,11 +32,34 @@ for (const sport of Object.keys(slots)) test("exports checked "+sport+" Classic 
   assert.equal(output.replaced,0);
   assert.equal(output.count,1);
   assert.equal(output.filename,"UPLOAD-TO-FANDUEL-137134-11.csv");
-  const [header,row,...others]=csvRecords(output.csv);
-  assert.deepEqual(header.join(","),metadata+","+slots[sport]);
+  const [header,...rows]=csvRecords(output.csv);
+  const submitted=rows.filter(row=>row[0]);
+  assert.deepEqual(header.join(","),metadata+","+slots[sport]+",,Instructions");
+  assert.equal(submitted.length,1);
+  const [row]=submitted;
   assert.deepEqual(row.slice(0,4),["102","137134-11","Contest, Saturday","0.25"]);
   assert.deepEqual(row.slice(4),[...lineup.picks].reverse().map(pick=>pick.player.id));
-  assert.equal(others.length,0);
+  assert.equal(rows.at(-1).at(-1),"137134-503:Catalog player");
+});
+
+test("preserves template instructions and original lineup while omitting unused entries",()=>{
+  const initial=makeLineup("NBA",100).picks.reverse().map(pick=>pick.player.id);
+  const header=metadata+","+slots.NBA+',,"Instructions"\n';
+  const other=["100","137134-12","Other contest","0",...initial,"",'"Instructions, part 1"'].join(",")+"\n";
+  const kept=["101","137134-11","Selected contest","0",...initial].join(",");
+  const notes=',,"Instructions with a\nline break"\n';
+  const empty=["102","137134-11","Selected contest","0",...Array(9).fill('""')].join(",")+notes;
+  const unused="103,137134-11,Selected contest,0\n";
+  const catalog=",".repeat(14)+'"137134-200:Catalog player"\n';
+  const source=header+other+kept+"\n"+empty+unused+catalog;
+  const result=fillFanDuelEntries(readFanDuelEntries(source,"NBA"),"137134-11",[makeLineup("NBA")]);
+  const [, ...rows]=csvRecords(result.csv);
+  assert.deepEqual(rows.filter(row=>row[0]).map(row=>row[0]),["101","102"]);
+  assert.deepEqual(rows[0].slice(4,13),initial);
+  assert.deepEqual(rows.map(row=>row[14]).filter(Boolean),csvRecords(source).slice(1).map(row=>row[14]).filter(Boolean));
+  assert.ok(result.csv.startsWith(header));
+  assert.ok(result.csv.includes(notes));
+  assert.ok(result.csv.endsWith(catalog));
 });
 
 test("the controlled export rejects a different sport, different slate, or invalid lineup",()=>{
@@ -53,7 +76,8 @@ test("prefers empty entries and reports when another checked lineup replaces an 
   const result=fillFanDuelEntries(readFanDuelEntries(template("NFL"),"NFL"),"137134-11",
     [makeLineup("NFL",10),makeLineup("NFL",50)]);
   assert.equal(result.replaced,1);
-  assert.deepEqual(csvRecords(result.csv).slice(1).map(row=>row[0]),["102","101"]);
+  assert.deepEqual(csvRecords(result.csv).slice(1).filter(row=>row[0]).map(row=>row[0]),["101","102"]);
+  assert.deepEqual(result.assignments.map(entry=>entry.entryId),["102","101"]);
 });
 
 test("quick selection follows build order and fills only empty rows on the exact slate",()=>{
@@ -100,7 +124,8 @@ test("keeps exact checked assignments and input provenance across rebuilds and e
  assert.equal(initial.lockAt,"2026-12-07T20:01:00.000Z");
  assert.deepEqual(initial.entries.map(x=>x.entryId),["102","103","101"]);
  assert.deepEqual(initial.entries.map(x=>x.replacesOccupied),[false,false,true]);
- assert.deepEqual(initial.entries.map(e=>e.slots.map(p=>p.playerId)),csvRecords(output.csv).slice(1).map(row=>row.slice(4)));
+ const uploaded=new Map(csvRecords(output.csv).slice(1).map(row=>[row[0],row.slice(4)]));
+ assert.deepEqual(initial.entries.map(e=>e.slots.map(p=>p.playerId)),initial.entries.map(e=>uploaded.get(e.entryId)));
  assert.equal(initial.entries[0].slots[0].projection,42.25);
  assert.equal(initial.entries[0].slots[0].projectionSource,"Custom CSV");
  assert.equal(initial.entries[0].slots[0].projectionUpdatedAt,"2026-12-07T19:45:00.000Z");

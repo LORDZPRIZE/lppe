@@ -85,9 +85,16 @@ function positionCodes(raw, sport, allowed) {
     .map(position => aliases[position] || position).filter(position => allowed.has(position)))];
 }
 
-export function csvRecords(source) {
+export function csvRecords(source, onRecord) {
   const records = [];
   let record = [], field = "", quoted = false;
+  let start = 0, fieldEnds = onRecord ? [] : null;
+  function finishRecord(end) {
+    if (record.some(Boolean)) {
+      records.push(record);
+      onRecord?.({start,end,fieldEnds});
+    }
+  }
   for (let i = 0; i < source.length; i++) {
     const character = source[i];
     if (character === '"') {
@@ -99,11 +106,14 @@ export function csvRecords(source) {
       }
     } else if (!quoted && (character === "," || character === "\n" || character === "\r")) {
       record.push(field.trim());
+      fieldEnds?.push(i);
       field = "";
       if (character !== ",") {
+        finishRecord(i);
         if (character === "\r" && source[i + 1] === "\n") i++;
-        if (record.some(Boolean)) records.push(record);
+        start = i + 1;
         record = [];
+        if (onRecord) fieldEnds = [];
       }
     } else {
       field += character;
@@ -111,7 +121,8 @@ export function csvRecords(source) {
   }
   if (quoted) throw new Error("The CSV has an unclosed quoted field.");
   record.push(field.trim());
-  if (record.some(Boolean)) records.push(record);
+  fieldEnds?.push(source.length);
+  finishRecord(source.length);
   return records;
 }
 
