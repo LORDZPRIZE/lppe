@@ -1,5 +1,6 @@
 // Keep pregame observations distinct from final box scores. Only track a
 // selection's first publication. Never reconstruct past lines from results.
+import {audit} from "./prop-insights.js";
 import {normal,statFor} from "./sport-checks.js";
 import {publishPicks} from "./prop-research-feed.js";
 const key="prop-tracker/v1",hour=3600000;
@@ -12,7 +13,8 @@ export function capture(state,snapshot,now) {
        !/^[a-z0-9_]+$/.test(o.sport)||!/^[a-z0-9_-]+$/i.test(o.eventId)) continue;
     const {sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market}=o;
     state.rows.push({sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market,
-      kind,capturedAt:now,result:"pending"});
+      kind,consensus:snapshot.offers.find(x=>id(x)===id(o)&&x.line===line&&x.side===side&&x.observedAt===observedAt)?.reference,
+      capturedAt:now,result:"pending"});
     known.add(id(o));
   }
 }
@@ -57,5 +59,6 @@ export async function track(kv,snapshot,lookup,now) {
     }
   }
   await kv.put(key,JSON.stringify(state));
+  snapshot.audit=audit(state.rows);
   return summarize(state.rows);
 }

@@ -5,7 +5,7 @@ import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-
 import {makeNflSnapshot,saveNflSnapshot,readStoredNflSnapshots} from "./fanduel-nfl-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,comparePairedNBAResults,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
-import { AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, nbaReportHoldIds, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, projectionCoverageStatus, useCurrentNBAProjection, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
+import { batchSensitivity, AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, nbaReportHoldIds, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, projectionCoverageStatus, useCurrentNBAProjection, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
@@ -800,6 +800,13 @@ function renderLineups(result,requested,highCeiling) {
       summary.textContent=(top3 ? "Top-3%" : "Top-20")+" comparison across "+batches.length+" batches of "+batches[0].scenarios+
         " simulated slates against the same field: tournament ahead in "+ahead+", tied in "+tied+
         ", behind in "+(batches.length-ahead-tied)+".";
+      const sensitivity=batchSensitivity(pairs.map((pair,i)=>[...pair,batches[i].scenarios]));
+      if(sensitivity) {
+        const {low,high}=sensitivity;
+        summary.textContent+=" Dropping one batch at a time, the simulated tournament advantage ranged from "+
+          (100*low).toFixed(1)+" to "+(100*high).toFixed(1)+" percentage points."+
+          (low<=0&&high>=0?" The lead is sensitive to the simulation sample.":"");
+      }
       panel.append(summary);
     }
     output.append(panel);

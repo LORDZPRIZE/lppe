@@ -154,5 +154,5 @@ export function publishPicks(feed,now=Date.now()) {
     latestObservation:offers.map(o=>o.observedAt).sort().at(-1)??null,
     missing:commonPrizePicksLeagues.filter(s=>!sports.includes(s)),
     unranked:sports.filter(s=>!ranked.some(o=>o.league===s)),
-    coverage,historyStats:feed.historyStats,results:feed.results,research,exclusions,picks:[...unique.values()].slice(0,10).map(({score,reference,...row})=>row)};
+    coverage,audit:feed.audit,historyStats:feed.historyStats,results:feed.results,research,exclusions,picks:[...unique.values()].slice(0,10).map(({score,reference,...row})=>row)};
 }

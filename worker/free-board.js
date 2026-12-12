@@ -1,3 +1,4 @@
+import {splits,movement,contextEstimate} from "./prop-insights.js";
 import {track} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
 import {normal,priceIndex,consensus,confirmed,evaluate} from "./sport-checks.js";
@@ -133,11 +134,12 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
       }
       const injuries=lines.length && league!=="esports" ? await latestLiveAvailability(env,league):null;
       const checks=lines.map(line=>confirmed(line,roster,injuries,Date.now()));
-      let assessed=[];
+      let assessed=[],defense=[],outs=[];
       if(league==="nba" && lines.length && quotes.length) {
         try {
           const context=await loadContext({lines},{cachedQuotesOnly:true,rotate:true});
           for(const row of lines) {
+            row.homeClub=row.team;
             const matches=(context.players??[]).filter(player=>
               normal(player.player)===normal(row.player) &&
               [row.team,row.opponent].includes(team(player.team)));
@@ -147,6 +149,9 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
             }
             else if(team(matches[0].team)===row.opponent) [row.team,row.opponent]=[row.opponent,row.team];
           }
+          defense=context.defenses??[];
+          if(injuries?.status==="ok"&&fresh(injuries.observedAt,Date.now()))
+            outs=injuries.records.filter(r=>["out","inactive"].includes(r.statusCategory));
           const reports=[...(context.availability?.reports??[])];
           lines.forEach((line,i)=>{
             const a=checks[i];
@@ -179,6 +184,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
         }
         if(league==="nba") {
           const extraHolds=[];
+          if(assessed[i]?.availableUntil>Date.now()) offer.confirmedUntil=assessed[i].availableUntil;
+          if(availability.until && line.team && team(availability.club)!==line.team) extraHolds.push("player_id_conflict");
           if(line.matchFailure && offer.blockers?.includes("ambiguous_matchup"))
             offer.blockers=offer.blockers.map(b=>b==="ambiguous_matchup"?line.matchFailure:b);
           if(price.reason) extraHolds.push(price.reason);
@@ -188,7 +195,12 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
             const indices={"points":[0],"rebounds":[1],"assists":[2],"three-pointers":[3],"points + rebounds + assists":[0,1,2]}[h.stat];
             if(indices) {
               const values=h.history.map(g=>indices.reduce((sum,j)=>sum+g.values[j],0)).filter(Number.isFinite);
-              offer.history={games:values.length,hits:values.filter(x=>offer.side==="MORE"?x>line.line:x<line.line).length};
+              offer.opponent=line.opponent;
+              offer.defense=defense.find(d=>d.club===line.opponent);
+              const absent=new Set(outs.filter(r=>team(r.team)===line.team&&(!r.eventId||String(r.eventId)===String(line.eventId))).map(r=>normal(r.athlete)));
+              const sample=h.history.map(g=>({...g,club:line.team,nextOpponent:line.opponent,opponent:team(g.opponent),inactive:g.inactive?.map(normal)}));
+              offer.context=contextEstimate(sample,values,h.start,line.homeClub===line.team,[...absent]);
+              offer.history={rates:splits(values.slice().reverse(),offer.side,line.line),games:values.length,hits:values.filter(x=>offer.side==="MORE"?x>line.line:x<line.line).length};
             }
           }
           if(availability.reason==="availability_hold"||availability.reason==="player_id_conflict") extraHolds.push(availability.reason);
@@ -211,6 +223,10 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
     } catch (err) {reports[league]=stage+" "+(err?.name==="TimeoutError"?"timeout":"failed");}
   }
   const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now());
+  try {
+    const prior=await env.PRIZEPICKS_BOARD.get(key,"json");
+    if(Array.isArray(prior?.offers)) movement(offers,prior.offers);
+  } catch { console.log("Prior board unavailable"); }
   const snapshot={checkedAt,offers,reports,slot,historyStats,version:2};
   try {snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now());}
   catch { console.log("Pregame tracker unavailable"); }
@@ -239,5 +255,5 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
   return {retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
-    checkedAt,offers,reports:snapshot?.reports,historyStats:live?snapshot.historyStats:null,results:snapshot?.results,partial:true};
+    checkedAt,offers,reports:snapshot?.reports,historyStats:live?snapshot.historyStats:null,results:snapshot?.results,audit:snapshot?.audit,partial:true};
 }

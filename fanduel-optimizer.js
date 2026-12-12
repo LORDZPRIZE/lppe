@@ -838,3 +838,13 @@ export function liveRefreshSeconds(lockAt,now = Date.now()) {
   if (remaining <= 3600) return 600;
   return Math.min(1800,remaining-3600);
 }
+
+// Sensitivity of paired tournament vs projection outcomes to a single batch.
+export function batchSensitivity(pairs) {
+  if(pairs.length<3||pairs.some(([a,b,n])=>!Number.isInteger(n)||n<1||
+    [a,b].some(x=>!Number.isInteger(x)||x<0||x>n))) return null;
+  const total=pairs.reduce((s,[a,b])=>s+a-b,0);
+  const count=pairs.reduce((s,[,,n])=>s+n,0);
+  const deltas=pairs.map(([a,b,n])=>(total-a+b)/(count-n));
+  return {low:Math.min(...deltas),high:Math.max(...deltas)};
+}
