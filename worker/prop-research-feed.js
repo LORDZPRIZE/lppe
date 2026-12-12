@@ -1,4 +1,4 @@
-import {prizePicksLeague} from "../prizepicks-leagues.js";
+import {prizePicksLeague,commonPrizePicksLeagues} from "../prizepicks-leagues.js";
 
 const key = "prop-research-feed/v1";
 const maxAge = 30 * 60_000;
@@ -14,16 +14,26 @@ export function normalizeResearchFeed(payload,now) {
   for (const input of payload.offers) {
     const league = prizePicksLeague(input?.league);
     const player = text(input?.player,120), market = text(input?.market,120);
-    const side = text(input?.side,5).toUpperCase();
+    const side = text(input?.side,40).toUpperCase();
     const period = text(input?.period,60), tier = text(input?.tier,40);
-    if (!league || !player || !market || !period || !Number.isFinite(input.line) ||
+    if (input?.suspended || input?.started || (input?.status!=null && input.status!=="active") || !league || !player || !market || !period || !Number.isFinite(input.line) ||
         !["MORE","LESS"].includes(side) || !fresh(input,now)) {
       skipped++;
       continue;
     }
     const offer = {league,player,market,side,line:input.line,period,tier,
       eventStart:new Date(time(input.eventStart)).toISOString(),observedAt:new Date(time(input.observedAt)).toISOString()};
-    offers.set(JSON.stringify(offer),offer);
+    // A board line alone conveys no recommendation. Require an explicit,
+    // exact selection from the configured trusted publisher.
+    const pick=input.recommendation;
+    if (input.status==="active" && input.verified===true && input.available===true &&
+        input.provider==="PrizePicks" && pick?.verified===true &&
+        pick.side===side && pick.line===offer.line && Number.isFinite(pick.score)) {
+      offer.score=pick.score;
+    }
+    const id=JSON.stringify([league,player,market,period,tier,offer.eventStart,side,offer.line]);
+    const prior=offers.get(id);
+    if (!prior || prior.observedAt<=offer.observedAt) offers.set(id,offer);
   }
   return {offers:[...offers.values()],skipped};
 }
@@ -54,7 +64,7 @@ export async function refreshPropResearchFeed(env,now=Date.now()) {
   const {PROP_RESEARCH_FEED_URL:url,PROP_RESEARCH_FEED_TOKEN:token,PRIZEPICKS_BOARD:kv} = env;
   if (!url || !kv) return;
   const checkedAt = new Date(now).toISOString();
-  let result;
+  let result,retryAt;
   try {
     const endpoint = new URL(url);
     const host = endpoint.hostname.toLowerCase().replace(/\.$/,"");
@@ -62,12 +72,17 @@ export async function refreshPropResearchFeed(env,now=Date.now()) {
         /(?:^|\.)(?:prizepicksapi\.com|the-odds-api\.com)$/.test(host)) throw new Error("Unsupported research source");
     const response = await fetch(endpoint,{redirect:"error",signal:AbortSignal.timeout(8000),
       headers:{Accept:"application/json",...(token ? {Authorization:"Bearer "+token} : {})}});
+    if (response.status===429 || response.status===503) {
+      const after=response.headers.get("Retry-After");
+      retryAt=Math.max(now+900000,(/^\d+$/.test(after) ? now+Number(after)*1000 : Date.parse(after)) || now+3600000);
+    }
     const {offers,skipped} = normalizeResearchFeed(await boundedJSON(response),Math.max(now,Date.now()));
     result = {checkedAt,status:offers.length ? "current" : "empty",offers,skipped};
   } catch {
     result = {checkedAt,status:"unavailable",offers:[]};
   }
   await kv.put(key,JSON.stringify(result),{expirationTtl:3600});
+  return retryAt;
 }
 
 export async function readPropResearchFeed(env,now=Date.now()) {
@@ -78,4 +93,23 @@ export async function readPropResearchFeed(env,now=Date.now()) {
   if (!(age>=0 && age<maxAge)) return {status:"stale",offers:[],checkedAt:saved.checkedAt};
   const offers = saved.offers.filter(offer=>fresh(offer,now));
   return {...saved,offers,status:saved.status==="current" && !offers.length ? "stale" : saved.status};
+}
+
+const day = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
+export function publishPicks(feed,now=Date.now()) {
+  const offers=feed.status==="current" ? feed.offers.filter(o=>fresh(o,now) &&
+    day.format(time(o.eventStart))===day.format(now)) : [];
+  const ranked=offers.filter(o=>Number.isFinite(o.score))
+    .sort((a,b)=>b.score-a.score || b.observedAt.localeCompare(a.observedAt));
+  const unique=new Map();
+  for (const o of ranked) {
+    const id=JSON.stringify([o.league,o.eventStart,o.player,o.market,o.period]);
+    if (!unique.has(id)) unique.set(id,o);
+  }
+  const sports=[...new Set(offers.map(o=>o.league))];
+  return {status:feed.status,checkedAt:feed.checkedAt,offerCount:offers.length,sports,
+    latestObservation:offers.map(o=>o.observedAt).sort().at(-1)??null,
+    missing:commonPrizePicksLeagues.filter(s=>!sports.includes(s)),
+    unranked:sports.filter(s=>!ranked.some(o=>o.league===s)),
+    picks:[...unique.values()].slice(0,10)};
 }
