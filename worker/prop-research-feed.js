@@ -9,14 +9,16 @@ const fresh = (offer,now) => time(offer.eventStart)>now && now-time(offer.observ
 
 export function normalizeResearchFeed(payload,now) {
   if (!Array.isArray(payload?.offers) || payload.offers.length>2000) throw new Error("Invalid research feed");
-  const offers = new Map();
+  const offers = new Map(), blocked = new Set();
   let skipped = 0;
   for (const input of payload.offers) {
     const league = prizePicksLeague(input?.league);
     const player = text(input?.player,120), market = text(input?.market,120);
     const side = text(input?.side,40).toUpperCase();
     const period = text(input?.period,60), tier = text(input?.tier,40);
-    if (input?.suspended || input?.started || (input?.status!=null && input.status!=="active") || !league || !player || !market || !period || !Number.isFinite(input.line) ||
+    const identity=JSON.stringify([league,player,market,period,tier,input?.eventStart,side,input?.line]);
+    if (input?.suspended || input?.started || input?.available===false || input?.status==="suspended") blocked.add(identity);
+    if (input?.suspended || input?.started || (input?.status!=null && !["active","eligible"].includes(input.status)) || !league || !player || !market || !period || !Number.isFinite(input.line) ||
         !["MORE","LESS"].includes(side) || !fresh(input,now)) {
       skipped++;
       continue;
@@ -31,10 +33,11 @@ export function normalizeResearchFeed(payload,now) {
         pick.side===side && pick.line===offer.line && Number.isFinite(pick.score)) {
       offer.score=pick.score;
     }
-    const id=JSON.stringify([league,player,market,period,tier,offer.eventStart,side,offer.line]);
+    const id=identity;
     const prior=offers.get(id);
     if (!prior || prior.observedAt<=offer.observedAt) offers.set(id,offer);
   }
+  for (const key of blocked) offers.delete(key);
   return {offers:[...offers.values()],skipped};
 }
 

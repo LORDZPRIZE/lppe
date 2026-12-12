@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {scheduledBoardDue,PrizePicksRefresh} from "../worker/lppe-api.js";
-import {normalizeResearchFeed,readPropResearchFeed,publishPicks} from "../worker/prop-research-feed.js";
+import {scheduledBoardDue,PrizePicksRefresh} from "./lppe-api.js";
+import {normalizeResearchFeed,readPropResearchFeed,publishPicks} from "./prop-research-feed.js";
 import {renderVerified} from "../verified-picks.js";
 
 for(const stamp of ["2026-03-08T15:45Z","2026-11-01T16:45Z","2026-12-12T16:45Z"]) {
