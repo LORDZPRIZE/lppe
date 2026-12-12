@@ -102,7 +102,7 @@ const day = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 export function publishPicks(feed,now=Date.now()) {
   const offers=feed.status==="current" ? feed.offers.filter(o=>fresh(o,now) &&
     day.format(time(o.eventStart))===day.format(now)) : [];
-  const ranked=offers.filter(o=>Number.isFinite(o.score))
+  const ranked=offers.filter(o=>Number.isFinite(o.score) && (o.expiresAt===undefined || o.expiresAt>now))
     .sort((a,b)=>b.score-a.score || b.observedAt.localeCompare(a.observedAt));
   const unique=new Map();
   for (const o of ranked) {
@@ -110,7 +110,7 @@ export function publishPicks(feed,now=Date.now()) {
     if (!unique.has(id)) unique.set(id,o);
   }
   const sports=[...new Set(offers.map(o=>o.league))];
-  return {status:feed.status,checkedAt:feed.checkedAt,offerCount:offers.length,sports,
+  return {reports:feed.reports,partial:feed.partial,status:feed.status,checkedAt:feed.checkedAt,offerCount:offers.length,sports,
     latestObservation:offers.map(o=>o.observedAt).sort().at(-1)??null,
     missing:commonPrizePicksLeagues.filter(s=>!sports.includes(s)),
     unranked:sports.filter(s=>!ranked.some(o=>o.league===s)),
