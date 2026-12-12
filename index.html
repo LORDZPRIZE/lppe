@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<link rel="modulepreload" href="/verified-picks.js?v=228">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#171528">
 <title>Lord's PrizePicks Prop Engine</title>
@@ -258,9 +259,19 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 
 <div data-view="today">
  <section class="section" id="today" aria-labelledby="verifiedHeading">
-  <h2 id="verifiedHeading">Today’s verified PrizePicks</h2>
+  <h2 id="verifiedHeading">Best Available Today</h2>
   <p role="status" id="verifiedStatus">Checking all sports…</p>
+  <p class="sub">Up to 10 PrizePicks props across sports. Verified picks come first. Other leans favor the stronger side at the exact line, with more weight for agreement across books. Tap a row’s details to see prices and missing checks.</p>
+  <button type="button" id="retrySports">Refresh picks</button>
+  <p id="slowSports" class="sub" hidden>Still waiting for the live feed. <a href="/?reload=1#today">Reopen dashboard</a> · <a href="/fanduel">Open FanDuel</a></p>
+  <script type="text/javascript">
+   setTimeout(function(){
+     if(document.getElementById("verifiedStatus").textContent.includes("Checking"))
+       document.getElementById("slowSports").hidden=false;
+   },10000);
+  </script>
   <ol class="daily-picks" id="verifiedList"></ol>
+  <details class="disclosure"><summary>Why offers missed verification</summary><p id="sportReasons" class="sub"></p></details>
   <details class="disclosure"><summary>All-sports coverage</summary><p id="verifiedCoverage"></p></details>
   <details class="disclosure"><summary>NBA research and board diagnostics</summary>
   <div class="section-heading">
@@ -1907,7 +1918,7 @@ async function loadNBAModel() {
  section.hidden = false;
  document.getElementById("nbaModelTable").hidden = true;
  status.textContent = "Loading recent NBA box scores…";
- setAPIStatus("Loading automatic NBA projections…");
+ setAPIStatus("NBA projections are loading in the background. Picks refresh separately.");
  const controller = new AbortController();
  const timer = setTimeout(() => controller.abort(),40000);
  try {
@@ -4153,6 +4164,6 @@ import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
 });
 
 </script>
-<script type="module" src="/verified-picks.js"></script>
+<script type="module" src="/verified-picks.js?v=228"></script>
 </body>
 </html>

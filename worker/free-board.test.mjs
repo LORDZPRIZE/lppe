@@ -72,6 +72,6 @@ test("total transport failure recovery is bounded and accepts nested events",asy
   });
   const coordinator=new PrizePicksRefresh({storage},{PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{put:(key,v)=>saved=JSON.parse(v)}});
   for(let n=0;n<3;n++) await coordinator.fetch(new Request("https://refresh.internal/retry-free-board",{method:"POST",body:String(now)}));
-  assert.equal(fetch.mock.callCount(),8);
+  assert.equal(fetch.mock.callCount(),9);
   assert.equal(saved.reports.nba,"no events");
 });

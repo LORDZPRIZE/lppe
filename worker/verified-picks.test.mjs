@@ -44,5 +44,5 @@ test("partial slate, display and expiry",async()=>{
   assert.equal((await readPropResearchFeed({},now)).status,"not_connected");
   assert.equal(publishPicks({...feed,status:"stale"},now).picks.length,0);
   const many=Array.from({length:16},(_,score)=>({...row,score,player:String(score)}));
-  assert.deepEqual(publishPicks({...feed,offers:many},now).picks.map(o=>o.score),[15,14,13,12,11,10,9,8,7,6]);
+  assert.deepEqual(publishPicks({...feed,offers:many},now).picks.map(o=>Number(o.player)),[15,14,13,12,11,10,9,8,7,6]);
 });

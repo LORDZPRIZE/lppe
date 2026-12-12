@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {priceIndex,consensus,confirmed,historyCheck,evaluate} from "./sport-checks.js";
+import {publishPicks} from "./prop-research-feed.js";
+import {parseSport} from "./free-board.js";
+import {freeBoardDue,injuryDue} from "./lppe-api.js";
+import {availabilityHold,buildLineups} from "../fanduel-optimizer.js";
+import {renderVerified} from "../verified-picks.js";
+
+const now=Date.parse("2026-12-12T17:00Z"),iso=t=>new Date(now+t).toISOString();
+const line={id:"42",league:"NHL",eventId:"game",eventStart:iso(3600000),player:"A Player",market:"Shots on goal",period:"Full game",
+  line:2.5,sides:[{side:"more",tier:"standard"}],observedAt:iso(-10000)};
+const quotes=["fanduel","draftkings"].flatMap(bookmakerKey=>["MORE","LESS"].map(side=>({
+  ...line,bookmakerKey,side,americanOdds:side==="MORE"?-180:155,updatedAt:iso(-30000)})));
+const price=consensus(line,priceIndex(quotes,now),now);
+const injuries={status:"ok",observedAt:iso(-1000),records:[]};
+const roster={games:[{event_id:"game",teams:[{team_abbr:"ABC",updated_at:iso(-10000),status:"confirmed",
+  players:[{player_name:"A Player",role:"active",status:"confirmed"}]}]}]};
+const log={player_name:"A Player",sport_key:"hockey_nhl",games:Array.from({length:11},(_,i)=>({
+  event_id:String(i),team_abbr:"ABC",commence_time:iso((i-9)*86400000),season_type:"regular",status:"final",stats:{shots_on_goal:i<3?1:4}}))};
+test("NHL exact independent prices plus confirmed roster and prior results",()=>{
+  assert.equal(price.prices.length,2);
+  const availability=confirmed(line,roster,injuries,now);
+  const history=historyCheck(line,log,"hockey_nhl",now,"ABC");
+  assert.equal(history.games,9);
+  assert.equal(history.windows,4);
+  assert.equal(history.hits,6);
+  assert.ok(evaluate(line,price,availability,history,now).score>.6);
+  assert.equal(confirmed(line,null,injuries,now).reason,"availability_unverified");
+  assert.equal(confirmed(line,roster,{...injuries,records:[{athlete:line.player,statusCategory:"out"}]},now).reason,"availability_hold");
+  assert.ok(evaluate(line,price,availability,history,now+1800000).blockers.includes("evidence_expired"));
+});
+test("mismatched, stale, duplicate, synthetic and one-sided prices cannot qualify",()=>{
+  for(const change of [{eventId:"bad"},{line:3.5},{period:"Map 1"},{updatedAt:iso(-1800000)},{bookmakerKey:"prizepicks"}]){
+    const index=priceIndex(quotes.map(q=>({...q,...change})),now);
+    assert.equal(consensus(line,index,now).prices.length,0);
+  }
+  assert.equal(consensus(line,priceIndex([quotes[0]],now),now).prices.length,0);
+  assert.equal(consensus(line,priceIndex([...quotes,...quotes],now),now).prices.length,2);
+});
+test("best available uses a single exact book only as a lean, excludes holds, caps total and never sends internal ranking",()=>{
+  const offer={...line,side:"MORE",tier:"standard",quotes:price.prices.slice(0,1),books:1,reference:.61,quoteExpiry:price.until};
+  const data=publishPicks({status:"current",checkedAt:iso(0),offers:[
+    {...offer,score:.62,expiresAt:now+30000},
+    {...offer,player:"held",blockers:["availability_hold"]},{...offer,player:"expired",quoteExpiry:now},
+    ...Array.from({length:15},(_,i)=>({...offer,player:"Player "+i}))]},now);
+  assert.equal(data.picks.length,1);
+  assert.equal(data.research.length,9);
+  assert.ok(data.research.every(x=>x.player.startsWith("Player ")&&!Object.hasOwn(x,"rank")));
+  const nodes={},make=()=>({children:[],append(el){this.children.push(el)},replaceChildren(){this.children=[]}});
+  const doc={getElementById:id=>nodes[id]??=make(),createElement:make};
+  renderVerified(doc,data,now);
+  assert.match(nodes.verifiedStatus.textContent,/1 verified · 9 leans/);
+  assert.match(nodes.verifiedList.children[1].children[1].textContent,/Availability unconfirmed/);
+  renderVerified(doc,data,price.until);
+  assert.equal(nodes.verifiedList.children.length,0);
+});
+test("CS2 map one prices cannot leak into full match lines",()=>{
+  const row={sport_key:"esports",tour:"CS2",id:1,commence_time:iso(10000),bookmakers:[{key:"prizepicks",markets:[
+    {key:"player_kills",last_update:iso(0),outcomes:[{name:"Over",point:12.5,description:"Example",dfs_odds_type:"standard"}]}]}]};
+  const {lines}=parseSport([row],"esports",now);
+  assert.equal(lines[0].league,"CS2");
+  assert.equal(lines[0].period,"Map 1");
+});
+test("scheduled free request ceiling includes lineups, odds, histories and retries",()=>{
+  for(const date of ["2026-03-08","2026-11-01","2026-12-12"]) {
+    const slots=Array.from({length:96},(_,i)=>Date.parse(date)+900000*i);
+    assert.equal(slots.filter(injuryDue).length,72);
+    assert.ok(8*slots.filter(injuryDue).length+15*(slots.filter(freeBoardDue).length+2)<=951);
+  }
+});
+test("DFS cannot reintroduce a scratched multi-position player by duplicate id",()=>{
+  for(const text of ["Healthy scratch","IR - injured","Late scratch (illness)","Will not play"]) assert.ok(availabilityHold(text));
+  const rows=Array.from({length:9},(_,i)=>({id:String(i),name:"P"+i,team:"T"+i,positions:["PG","SG","SF","PF","C"],points:40,salary:5000}));
+  assert.equal(buildLineups([...rows,{...rows[0],status:"scratched"}],1,1,500).lineups.length,0);
+});

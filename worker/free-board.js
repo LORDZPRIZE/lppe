@@ -1,4 +1,6 @@
-import {PROPLINE_SPORTS} from "./player-availability.js";
+import {priceIndex,consensus,confirmed,historyCheck,evaluate} from "./sport-checks.js";
+import {prizePicksLeague} from "../prizepicks-leagues.js";
+import {latestLiveAvailability,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team} from "./prop-evidence.js";
 import {readPropResearchFeed} from "./prop-research-feed.js";
 
@@ -7,19 +9,22 @@ const basketball={player_points:"Points",player_rebounds:"Rebounds",player_assis
 const football={player_pass_yds:"Passing yards",player_rush_yds:"Rushing yards",player_reception_yds:"Receiving yards",player_receptions:"Receptions"};
 const hockey={player_shots_on_goal:"Shots on goal",player_points:"Points",player_assists:"Assists",player_goals:"Goals",player_saves:"Saves"};
 const baseball={pitcher_strikeouts:"Pitcher strikeouts",batter_hits:"Hits",batter_total_bases:"Total bases"};
-const markets={basketball,football,hockey,baseball};
+const markets={basketball,football,hockey,baseball,esports:{player_kills:"Map 1 kills"}};
+const feeds={...PROPLINE_SPORTS,esports:"esports"};
 const books=["draftkings","fanduel","betmgm","caesars","betrivers","pinnacle"];
 const fresh=(at,now)=>typeof at==="string" && /(?:Z|[+-]\d\d:\d\d)$/.test(at) && Date.parse(at)<=now && now-Date.parse(at)<1800000;
 const active=o=>o && !o.suspended && !o.is_suspended && !o.restricted && !o.is_restricted &&
   o.available!==false && !o.is_live && !o.started && (!o.status || ["active","scheduled","open","upcoming","pre"].includes(o.status));
 
 export function parseSport(rows,leagueKey,now) {
-  const sport=PROPLINE_SPORTS[leagueKey];
-  const league=({ncaam:"CBB",ncaaw:"WCBB"})[leagueKey]??leagueKey.toUpperCase();
+  const sport=feeds[leagueKey];
+  const sportCode=({ncaam:"CBB",ncaaw:"WCBB"})[leagueKey]??leagueKey.toUpperCase();
   const map=markets[sport.split("_")[0]];
   const lines=[],quotes=[];
   for(const game of rows) {
     if(!active(game) || game.sport_key!==sport || !game.id || !(Date.parse(game.commence_time)>now)) continue;
+    const league=sport==="esports"?prizePicksLeague(game.tour):sportCode;
+    if(!league) continue;
     for(const book of game.bookmakers??[]) {
       if(!active(book) || (book.key!=="prizepicks" && !books.includes(book.key))) continue;
       for(const m of book.markets??[]) {
@@ -28,13 +33,13 @@ export function parseSport(rows,leagueKey,now) {
           if(!active(o) || !["Over","Under"].includes(o.name) || !Number.isFinite(o.point) ||
             typeof o.description!=="string" || !o.description.trim()) continue;
           const side=o.name==="Over"?"more":"less";
-          const row={league,player:o.description.trim(),market:map[m.key],line:o.point,
-            eventStart:game.commence_time,period:"Full game"};
+          const row={league,eventId:game.id,playerId:o.player_id,player:o.description.trim(),market:map[m.key],line:o.point,
+            eventStart:game.commence_time,period:sport==="esports"?"Map 1":"Full game"};
           if(book.key==="prizepicks") {
             const tier=o.dfs_odds_type??m.dfs_odds_type;
             if(!["standard","goblin","demon"].includes(tier) || (tier!=="standard" && side==="less")) continue;
             lines.push({...row,team:team(game.home_team),opponent:team(game.away_team),id:o.book_outcome_id,observedAt:m.last_update,sides:[{side,tier}]});
-          } else if(league==="NBA" && Number.isFinite(o.price) && Math.abs(o.price)>=100) {
+          } else if(Number.isFinite(o.price) && Math.abs(o.price)>=100) {
             quotes.push({...row,eventId:game.id,homeTeam:game.home_team,awayTeam:game.away_team,
               bookmakerKey:book.key,bookmaker:book.title,americanOdds:o.price,updatedAt:m.last_update,side:side.toUpperCase()});
           }
@@ -60,6 +65,7 @@ export function flatten(lines,assessments,now) {
         offer.score=evidence.forecasts?.market?.[side]??evidence.marketScore[side];
         offer.expiresAt=decision.expiresAt;
       }
+      if(!Number.isFinite(offer.score)) offer.blockers=decision?.blockers??[decision?.reason??"evidence_unavailable"];
       offers.push(offer);
     }
   }
@@ -71,14 +77,28 @@ export function flatten(lines,assessments,now) {
 export async function collectFreeBoard(env,slot,loadContext,storage) {
   const reports={},offers=[];
   const checkedAt=new Date().toISOString();
-  for(const [league,sport] of Object.entries(PROPLINE_SPORTS)) {
+  const candidates=[];
+  async function extra(path) {
+    if(Date.now()<Number(await storage.get("propLineResume")??0)) return null;
+    try {
+      const r=await fetch("https://api.prop-line.com/v1/sports/"+path,{headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(6000)});
+      if([429,503].includes(r.status)) {
+        const wait=r.headers.get("Retry-After");
+        await storage.put("propLineResume",Math.max(Date.now()+3600000,(/^\d+$/.test(wait)?Date.now()+Number(wait)*1000:Date.parse(wait))||0));
+      }
+      if(!r.ok) return null;
+      const payload=await r.json();
+      return payload.data??payload;
+    } catch {return null;}
+  }
+  for(const [league,sport] of Object.entries(feeds)) {
     const map=markets[sport.split("_")[0]];
     if(Date.now()<Number(await storage.get("propLineResume")??0)) {reports[league]="cooldown";continue;}
     let stage="request";
     try {
       const url=new URL("https://api.prop-line.com/v1/sports/"+sport+"/odds");
       url.search=new URLSearchParams({markets:Object.keys(map).join(","),max_age:"1500",includeBookIds:"true",
-        bookmakers:league==="nba"?["prizepicks",...books].join(","):"prizepicks"}).toString();
+        ...(league==="esports"?{period:"map1"}:{}),bookmakers:["prizepicks",...books].join(",")}).toString();
       const response=await fetch(url.href,{headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(12000)});
       if(response.status===429 || response.status===503) {
         const retry=response.headers.get("Retry-After");
@@ -92,6 +112,10 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
       if(!rows) {reports[league]="unexpected odds format";continue;}
       stage="parse";
       const {lines,quotes}=parseSport(rows,league,Date.now());
+      const prices=priceIndex(quotes,Date.now());
+      const roster=lines.length && ["nba","nhl","nfl"].includes(league) ? await extra(sport+"/lineups"):null;
+      const injuries=lines.length && league!=="esports" ? await latestLiveAvailability(env,league):null;
+      const checks=lines.map(line=>confirmed(line,roster,injuries,Date.now()));
       let assessed=[];
       if(league==="nba" && lines.length && quotes.length) {
         try {
@@ -103,12 +127,69 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
             if(matches.length!==1) row.team=null;
             else if(team(matches[0].team)===row.opponent) [row.team,row.opponent]=[row.opponent,row.team];
           }
-          assessed=assessOffers(lines,{...context,quotes},Date.now());
+          const reports=[...(context.availability?.reports??[])];
+          lines.forEach((line,i)=>{
+            const a=checks[i];
+            if(a.until && team(a.club)===line.team) reports.push({player:line.player,team:line.team,status:"active",eventStart:line.eventStart,updatedAt:new Date(a.until-1800000).toISOString()});
+          });
+          const availability=context.availability?.checkedAt ? {...context.availability,reports} :
+            {checkedAt:new Date().toISOString(),reports:reports.filter(r=>r.status==="active" && r.eventStart)};
+          // Avoid a quadratic join on all books and alternate tiers.
+          const byPlayer=new Map();
+          for(const q of quotes) {
+            const k=q.player.toLowerCase();
+            if(!byPlayer.has(k)) byPlayer.set(k,[]);
+            byPlayer.get(k).push(q);
+          }
+          assessed=lines.map(line=>line.sides[0].tier==="standard"?
+            assessOffers([line],{...context,availability,quotes:byPlayer.get(line.player.toLowerCase())??[]},Date.now())[0]:null);
         } catch {reports[league]="evidence unavailable";}
       }
-      offers.push(...flatten(lines,assessed,Date.now()));
+      for(const [i,line] of lines.entries()) {
+        const [offer]=flatten([line],[assessed[i]],Date.now());
+        if(!offer) continue;
+        const price=consensus(line,prices,Date.now()),availability=checks[i];
+        offer.confirmedUntil=availability.until;
+        if(price.prices.length) {
+          offer.books=price.prices.length;
+          offer.reference=price.score;
+          offer.quoteExpiry=price.until;
+          if(price.score>.5 && offer.tier==="standard") offer.quotes=price.prices;
+        }
+        if(league==="nba") {
+          const extraHolds=[];
+          if(availability.reason==="availability_hold"||availability.reason==="player_id_conflict") extraHolds.push(availability.reason);
+          if(price.spread>.10) extraHolds.push("books_disagree");
+          if(price.prices.length<2) extraHolds.push("need_two_exact_books");
+          if(offer.tier!=="standard") extraHolds.push("alternate_tier");
+          if(extraHolds.length) {
+            delete offer.score;
+            offer.blockers=[...new Set([...(offer.blockers??[]),...extraHolds])];
+          }
+        } else {
+          Object.assign(offer,evaluate(line,price,availability,null,Date.now()));
+          if(price.score>.5 && offer.tier==="standard" && line.line%1===.5)
+            candidates.push({offer,line,sport,price,availability});
+        }
+        offers.push(offer);
+      }
       reports[league]??=lines.length?"current":rows.length?"no fresh matching lines":"no events";
     } catch (err) {reports[league]=stage+" "+(err?.name==="TimeoutError"?"timeout":"failed");}
+  }
+  // Prioritize confirmed players, then the strongest exact-line consensus.
+  // Three free game-log calls per batch. Do not infer availability from odds.
+  const used=new Set();
+  for(const c of candidates.sort((a,b)=>Number(!!b.availability.until)-Number(!!a.availability.until) ||
+      Math.min(b.offer.books,2)-Math.min(a.offer.books,2) || b.price.score-a.price.score)) {
+    if(used.size===3) break;
+    const {offer,line,sport,price,availability}=c;
+    const id=sport+"/"+line.player;
+    if(used.has(id)||!line.player.trim()||/[/\\]/.test(line.player)||/^\.+$/.test(line.player)) continue;
+    used.add(id);
+    const log=await extra(sport+"/players/"+encodeURIComponent(line.player)+"/games?limit=20");
+    const history=historyCheck(line,log,sport,Date.now(),availability.club);
+    offer.history=history;
+    Object.assign(offer,evaluate(line,price,availability,history,Date.now()));
   }
   const snapshot={checkedAt,offers,reports,slot};
   await env.PRIZEPICKS_BOARD.put(key,JSON.stringify(snapshot),{expirationTtl:7200});
@@ -128,7 +209,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const supplemental=live?snapshot.offers.filter(o=>fresh(o.observedAt,now) && Date.parse(o.eventStart)>now):[];
   const offers=[...native,...supplemental];
   const checkedAt=[native.length?board.lastSuccessfulCheckAt:null,live?snapshot.checkedAt:null].filter(Boolean).sort().at(-1);
-  const failed=live && Object.values(snapshot.reports??{}).length===8 &&
+  const failed=live && Object.values(snapshot.reports??{}).length>=8 &&
     Object.values(snapshot.reports).every(v=>["unavailable","request failed","request timeout","response failed","parse failed"].includes(v));
   return {retrySlot:failed?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
     checkedAt,offers,reports:snapshot?.reports,partial:true};

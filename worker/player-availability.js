@@ -305,7 +305,7 @@ async function pollLiveAvailability(env,time,completedAt) {
   return reports;
 }
 
-async function latestLiveAvailability(env,leagueKey,now=Date.now()) {
+export async function latestLiveAvailability(env,leagueKey,now=Date.now()) {
   try {
     const snapshots = await Promise.all([0,1,2,3].map(offset =>
       env.PRIZEPICKS_BOARD.get(liveAvailabilityKey(now-offset*liveAvailabilitySlotMs),"json")));
