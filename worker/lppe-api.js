@@ -363,8 +363,8 @@ function isEligibleNBAEvent(event) {
     !["STATUS_CANCELED","STATUS_POSTPONED"].includes(event.status?.type?.name);
 }
 
-function afternoonBoardDue(events,time,previousBoard) {
-  if (pacificClock.format(time) !== "14:00" || hasFreshUpcomingLines(previousBoard,time)) return false;
+function scheduledBoardDue(events,time,previousBoard) {
+  if (!["09:00","14:00"].includes(pacificClock.format(time)) || hasFreshUpcomingLines(previousBoard,time)) return false;
   const day = pacificDay.format(time);
   return events.some(event => {
     const start = Date.parse(event?.date);
@@ -453,8 +453,10 @@ async function shouldRefreshPregame(time,availableAt,recoveryTime,previousBoard)
     const reset = time===dayStart && !nearTip && !hasFreshUpcomingLines(previousBoard,time) &&
       events.some(event=>event.id && isEligibleNBAEvent(event) && Date.parse(event.date)>time &&
         pacificDay.format(Date.parse(event.date))===pacificDay.format(time));
-    const afternoon = !nearTip && afternoonBoardDue(events,time,previousBoard);
-    return {due:nearTip || afternoon || reset,afternoon:afternoon || reset,partial:available.length !== dates.length};
+    const dailySnapshot = !nearTip && scheduledBoardDue(events,time,previousBoard);
+    return {due:nearTip || dailySnapshot || reset,afternoon:dailySnapshot || reset,
+      protectedSlots:dailySnapshot && pacificClock.format(time)==="09:00" ? 2 : 0,
+      partial:available.length !== dates.length};
   } catch {
     // Retain the original snapshots when the schedule cannot be checked.
     return {due:recoveryTime === undefined && fixedSnapshotTime(time),unavailable:true};
