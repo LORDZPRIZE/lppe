@@ -63,10 +63,10 @@ function slateGames(events,today,through,part) {
   return part === null ? games : games.filter((_,index) => index % 2 === part);
 }
 
-function sampleCompletedGames(events, teams, limit) {
+function sampleCompletedGames(events, teams, limit, normalize = code => code) {
   const candidates = [...events].sort((a,b) => Date.parse(b.date) - Date.parse(a.date))
     .map(game => ({game, clubs:(game.competitions?.[0]?.competitors ?? [])
-      .map(entry => nbaTeamCode(entry.team?.abbreviation)).filter(club => teams.has(club))}));
+      .map(entry => normalize(entry.team?.abbreviation)).filter(club => teams.has(club))}));
   const counts = new Map([...teams].map(club => [club,0]));
   const selected = [];
   while (candidates.length && selected.length < limit) {
@@ -122,7 +122,7 @@ async function recentNBA(request, now, part, matchup = null) {
       }
     }
     // Reserve room under the Worker subrequest limit and bound provider concurrency.
-    const games = sampleCompletedGames(finished.values(),teams,matchup ? 18 : 33);
+    const games = sampleCompletedGames(finished.values(),teams,matchup ? 18 : 33,nbaTeamCode);
     const players = new Map();
     let partial = games.length < finished.size || days.length < dates.length;
     for (let offset = 0; offset < games.length; offset += 6) {
