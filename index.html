@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<link rel="modulepreload" href="/verified-picks.js?v=228">
+<link rel="modulepreload" href="/verified-picks.js?v=229">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#171528">
 <title>Lord's PrizePicks Prop Engine</title>
@@ -271,6 +271,14 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    },10000);
   </script>
   <ol class="daily-picks" id="verifiedList"></ol>
+  <details class="disclosure"><summary>Verification by sport</summary>
+   <div id="sportChecks" class="sub"></div>
+   <p class="sub">Counts are offer sides. Availability and history are separate checks among standard lines with at least two fresh, two-sided sportsbook prices.</p>
+  </details>
+  <details class="disclosure"><summary>Pregame results · 30 days</summary>
+   <p class="sub">First tracked selection per event, player, period and market on scheduled free boards. Only exact final results count. Pending and unresolved selections are excluded from wins and losses.</p>
+   <div id="trackedResults" class="sub"></div>
+  </details>
   <details class="disclosure"><summary>Why offers missed verification</summary><p id="sportReasons" class="sub"></p></details>
   <details class="disclosure"><summary>All-sports coverage</summary><p id="verifiedCoverage"></p></details>
   <details class="disclosure"><summary>NBA research and board diagnostics</summary>
@@ -4164,6 +4172,6 @@ import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
 });
 
 </script>
-<script type="module" src="/verified-picks.js?v=228"></script>
+<script type="module" src="/verified-picks.js?v=229"></script>
 </body>
 </html>

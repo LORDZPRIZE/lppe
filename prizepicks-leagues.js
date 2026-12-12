@@ -1,6 +1,7 @@
 const aliases = new Map([
   ["NCAAF","CFB"], ["NCAAM","CBB"], ["NCAAB","CBB"], ["NCAAW","WCBB"],
-  ["CSGO","CS2"], ["COUNTER STRIKE 2","CS2"], ["LEAGUE OF LEGENDS","LOL"]
+  ["COUNTER-STRIKE 2","CS2"], ["DOTA 2","DOTA2"],
+  ["CALL OF DUTY","COD"], ["VAL","VALORANT"], ["CSGO","CS2"], ["COUNTER STRIKE 2","CS2"], ["LEAGUE OF LEGENDS","LOL"]
 ]);
 
 export const leagueLabel = league => ({
@@ -16,6 +17,7 @@ export const commonPrizePicksLeagues = Object.freeze([
 export function prizePicksLeague(value) {
   if (typeof value !== "string") return null;
   const code = value.trim().toUpperCase().replace(/\s+/g," ");
+  if(code==="CS:GO") return "CS2";
   if (!/^[A-Z0-9][A-Z0-9 ._&+/-]{0,47}$/.test(code)) return null;
   return aliases.get(code) ?? code;
 }

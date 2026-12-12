@@ -12,9 +12,10 @@ function explain(doc,li,row,now) {
     item.textContent=price.book+" · Over "+odds(price.over)+" / Under "+odds(price.under)+" · "+clock.format(Date.parse(price.at));
     details.append(item);
   }
-  if(row.history?.windows) {
+  if(row.history?.games && Number.isFinite(row.history.hits)) {
     const h=row.history,stats=doc.createElement("small");
-    stats.textContent=h.hits+" of "+h.games+" past games cleared this side at today’s line. Rolling test ("+h.windows+" games), mean absolute error in stat units · last five "+h.recentMAE.toFixed(2)+" · full history "+h.baselineMAE.toFixed(2);
+    stats.textContent=h.hits+" of "+h.games+" past games cleared this side at today’s line.";
+    if(h.windows) stats.textContent+=" Rolling test ("+h.windows+" games), mean absolute error in stat units · last five "+h.recentMAE.toFixed(2)+" · full history "+h.baselineMAE.toFixed(2);
     details.append(stats);
   }
   li.append(details);
@@ -54,6 +55,19 @@ export function renderVerified(doc,data,now) {
       list.append(li);
     }
   }
+  const checks=doc.getElementById("sportChecks"),results=doc.getElementById("trackedResults");
+  if(checks) {
+    checks.replaceChildren();
+    for(const s of current?data.coverage??[]:[]) {
+      const p=doc.createElement("p");
+      p.textContent=s.league+" · "+s.standard+" standard · "+s.priced+" matched · "+s.confirmed+" confirmed · "+s.history+" with history · "+s.verified+" verified";
+      checks.append(p);
+    }
+    if(!checks.children.length) checks.textContent="No fresh coverage yet.";
+  }
+  if(results) results.textContent=Object.entries(data.results??{}).map(([kind,r])=>
+    (kind==="verified"?"Verified":"Leans")+" · "+r.win+" won, "+r.loss+" lost, "+r.push+" pushed, "+r.pending+" pending, "+r.unresolved+" unresolved"
+  ).join(" | ")||"No tracked pregame selections yet.";
   doc.getElementById("sportReasons").textContent=current ?
     Object.entries(data.exclusions??{}).map(([r,n])=>readable(r)+" ("+n+")").join(" · ")||"No exclusions reported." : "Waiting for fresh evidence.";
   doc.getElementById("slowSports").hidden=current;

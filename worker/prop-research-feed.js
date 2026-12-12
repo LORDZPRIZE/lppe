@@ -100,8 +100,12 @@ export async function readPropResearchFeed(env,now=Date.now()) {
 
 const day = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 export function publishPicks(feed,now=Date.now()) {
-  const offers=feed.status==="current" ? feed.offers.filter(o=>fresh(o,now) &&
-    day.format(time(o.eventStart))===day.format(now)) : [];
+  const today=day.format(now),eventDays=new Map();
+  const offers=feed.status==="current" ? feed.offers.filter(o=>{
+    if(!fresh(o,now)) return false;
+    if(!eventDays.has(o.eventStart)) eventDays.set(o.eventStart,day.format(time(o.eventStart)));
+    return eventDays.get(o.eventStart)===today;
+  }) : [];
   const ranked=offers.filter(o=>Number.isFinite(o.score) && (o.expiresAt===undefined || o.expiresAt>now))
     .sort((a,b)=>b.score-a.score || b.observedAt.localeCompare(a.observedAt));
   const unique=new Map();
@@ -137,10 +141,18 @@ export function publishPicks(feed,now=Date.now()) {
       if(research.length+unique.size===10) break;
     }
   }
+  const coverage=sports.map(league=>{
+    const rows=offers.filter(o=>o.league===league && o.tier==="standard");
+    const priced=rows.filter(o=>o.books>=2 && o.quoteExpiry>now);
+    return {league,standard:rows.length,priced:priced.length,
+      confirmed:priced.filter(o=>o.confirmedUntil>now||Number.isFinite(o.score)&&o.expiresAt>now).length,
+      history:priced.filter(o=>o.history?.games>=4).length,
+      verified:ranked.filter(o=>o.league===league).length};
+  });
   const exclusions=Object.fromEntries([...reasons].sort((a,b)=>b[1]-a[1]));
   return {reports:feed.reports,partial:feed.partial,status:feed.status,checkedAt:feed.checkedAt,offerCount:offers.length,sports,
     latestObservation:offers.map(o=>o.observedAt).sort().at(-1)??null,
     missing:commonPrizePicksLeagues.filter(s=>!sports.includes(s)),
     unranked:sports.filter(s=>!ranked.some(o=>o.league===s)),
-    research,exclusions,picks:[...unique.values()].slice(0,10).map(({score,reference,...row})=>row)};
+    coverage,historyStats:feed.historyStats,results:feed.results,research,exclusions,picks:[...unique.values()].slice(0,10).map(({score,reference,...row})=>row)};
 }

@@ -66,7 +66,7 @@ test("scheduled free request ceiling includes lineups, odds, histories and retri
   for(const date of ["2026-03-08","2026-11-01","2026-12-12"]) {
     const slots=Array.from({length:96},(_,i)=>Date.parse(date)+900000*i);
     assert.equal(slots.filter(injuryDue).length,72);
-    assert.ok(8*slots.filter(injuryDue).length+15*(slots.filter(freeBoardDue).length+2)<=951);
+    assert.ok(8*slots.filter(injuryDue).length+16*(slots.filter(freeBoardDue).length+2)<=976);
   }
 });
 test("DFS cannot reintroduce a scratched multi-position player by duplicate id",()=>{

@@ -1,0 +1,48 @@
+import {normal,historyCheck,evaluate} from "./sport-checks.js";
+
+const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
+const key="free-history/v1";
+const identity=c=>JSON.stringify([c.sport,c.line.eventId,c.line.playerId||"",normal(c.line.player)]);
+function priority(c) {
+  const best=c.price.score>=.60&&c.offer.books>=2;
+  return (best?4:0)+(c.availability.until?2:0)+(c.offer.books>=2?1:0)+c.price.score;
+}
+export async function enrich(candidates,kv,lookup,now) {
+  let cache=[];
+  try { cache=await kv.get(key,"json")??[]; } catch {}
+  const saved=new Map((Array.isArray(cache)?cache:[]).filter(([,v])=>v.time<=now && now-v.time<6*3600000));
+  const pool=candidates.filter(c=>day.format(Date.parse(c.line.eventStart))===day.format(now) &&
+    Date.parse(c.line.eventStart)>now && c.price.until>now && c.price.spread<=.1 &&
+    !["availability_hold","player_id_conflict","ambiguous_player"].includes(c.availability.reason));
+  const eligible=pool.sort((a,b)=>priority(b)-priority(a));
+  const seen=new Set();
+  let calls=0,reused=0,assessed=0;
+  for(const c of eligible) {
+    const {offer,line,sport,price,availability}=c;
+    const id=identity(c);
+    if(!saved.has(id) && !seen.has(id) && calls<3) {
+      const player=String(line.playerId||line.player).trim();
+      if(!player || /[/\\]/.test(player)||/^\.+$/.test(player)) continue;
+      seen.add(id);
+      calls++;
+      const log=await lookup(sport+"/players/"+encodeURIComponent(player)+"/games?limit=20");
+      if(!Array.isArray(log?.games) || log.sport_key!==sport || normal(log.player_name)!==normal(line.player)) {
+        offer.blockers=[...(offer.blockers??[]),"history_unavailable"];
+        continue;
+      }
+      saved.set(id,{time:now,log});
+    }
+    const item=saved.get(id);
+    if(!item) continue;
+    if(!seen.has(id)) reused++;
+    const history=historyCheck(line,item.log,sport,now,availability.club);
+    offer.history=history;
+    if(history.windows) assessed++;
+    Object.assign(offer,evaluate(line,price,availability,history,Date.now()));
+  }
+  if(calls) {
+    try {await kv.put(key,JSON.stringify([...saved].slice(-72)),{expirationTtl:21600});}
+    catch {console.log("History cache unavailable");}
+  }
+  return {calls,reused,assessed};
+}

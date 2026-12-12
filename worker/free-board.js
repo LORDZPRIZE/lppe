@@ -1,4 +1,6 @@
-import {priceIndex,consensus,confirmed,historyCheck,evaluate} from "./sport-checks.js";
+import {track} from "./pick-tracker.js";
+import {enrich} from "./history-cache.js";
+import {normal,priceIndex,consensus,confirmed,evaluate} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {latestLiveAvailability,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team} from "./prop-evidence.js";
@@ -75,7 +77,7 @@ export function flatten(lines,assessments,now) {
 // One coordinated poll per selected slot. Never use the synthetic DFS price
 // as independent evidence. Store only the selections, not the book payload.
 export async function collectFreeBoard(env,slot,loadContext,storage) {
-  const reports={},offers=[];
+  const reports={},offers=[],holds={};
   const checkedAt=new Date().toISOString();
   const candidates=[];
   async function extra(path) {
@@ -114,6 +116,21 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
       const {lines,quotes}=parseSport(rows,league,Date.now());
       const prices=priceIndex(quotes,Date.now());
       const roster=lines.length && ["nba","nhl","nfl"].includes(league) ? await extra(sport+"/lineups"):null;
+      // Keep explicit inactive declarations separate from injury report timestamps.
+      if(roster?.games) {
+        const starts=new Map(rows.map(g=>[String(g.id),g.commence_time]));
+        holds[league]=[];
+        for(const game of roster.games) for(const club of game.teams??[]) {
+          const start=starts.get(String(game.event_id));
+          if(!club.team_abbr || !(Date.parse(start)>Date.now()) || !fresh(club.updated_at,Date.now())) continue;
+          for(const player of club.players??[]) {
+            if(!player.player_name||!["inactive","scratch","scratched","out","injured"].includes(player.role)) continue;
+            holds[league].push({leagueKey:league,athlete:player.player_name,team:club.team_abbr,eventStart:start,
+              status:player.role,statusCategory:"inactive",observedAt:club.updated_at,
+              sourceUrl:"https://api.prop-line.com/v1/sports/"+sport+"/lineups"});
+          }
+        }
+      }
       const injuries=lines.length && league!=="esports" ? await latestLiveAvailability(env,league):null;
       const checks=lines.map(line=>confirmed(line,roster,injuries,Date.now()));
       let assessed=[];
@@ -122,7 +139,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
           const context=await loadContext({lines},{cachedQuotesOnly:true});
           for(const row of lines) {
             const matches=(context.players??[]).filter(player=>
-              player.player.trim().toLowerCase()===row.player.toLowerCase() &&
+              normal(player.player)===normal(row.player) &&
               [row.team,row.opponent].includes(team(player.team)));
             if(matches.length!==1) row.team=null;
             else if(team(matches[0].team)===row.opponent) [row.team,row.opponent]=[row.opponent,row.team];
@@ -137,19 +154,20 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
           // Avoid a quadratic join on all books and alternate tiers.
           const byPlayer=new Map();
           for(const q of quotes) {
-            const k=q.player.toLowerCase();
+            const k=normal(q.player);
             if(!byPlayer.has(k)) byPlayer.set(k,[]);
             byPlayer.get(k).push(q);
           }
           assessed=lines.map(line=>line.sides[0].tier==="standard"?
-            assessOffers([line],{...context,availability,quotes:byPlayer.get(line.player.toLowerCase())??[]},Date.now())[0]:null);
+            assessOffers([line],{...context,availability,quotes:(byPlayer.get(normal(line.player))??[]).filter(q=>String(q.eventId)===String(line.eventId)&&(!line.playerId||!q.playerId||String(line.playerId)===String(q.playerId)))},Date.now())[0]:null);
         } catch {reports[league]="evidence unavailable";}
       }
       for(const [i,line] of lines.entries()) {
         const [offer]=flatten([line],[assessed[i]],Date.now());
         if(!offer) continue;
         const price=consensus(line,prices,Date.now()),availability=checks[i];
-        offer.confirmedUntil=availability.until;
+        if(availability.until && availability.until<=Date.now()) availability.reason="availability_unverified";
+        Object.assign(offer,{eventId:line.eventId,playerId:line.playerId,sport,confirmedUntil:availability.until});
         if(price.prices.length) {
           offer.books=price.prices.length;
           offer.reference=price.score;
@@ -158,7 +176,18 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
         }
         if(league==="nba") {
           const extraHolds=[];
+          if(price.reason) extraHolds.push(price.reason);
+          if(availability.reason==="ambiguous_player") extraHolds.push(availability.reason);
+          if(assessed[i]?.history?.length>=4) {
+            const h=assessed[i];
+            const indices={"points":[0],"rebounds":[1],"assists":[2],"three-pointers":[3],"points + rebounds + assists":[0,1,2]}[h.stat];
+            if(indices) {
+              const values=h.history.map(g=>indices.reduce((sum,j)=>sum+g.values[j],0)).filter(Number.isFinite);
+              offer.history={games:values.length,hits:values.filter(x=>offer.side==="MORE"?x>line.line:x<line.line).length};
+            }
+          }
           if(availability.reason==="availability_hold"||availability.reason==="player_id_conflict") extraHolds.push(availability.reason);
+          if(Number.isFinite(offer.score) && !(price.score>=.60)) extraHolds.push("market_below_threshold");
           if(price.spread>.10) extraHolds.push("books_disagree");
           if(price.prices.length<2) extraHolds.push("need_two_exact_books");
           if(offer.tier!=="standard") extraHolds.push("alternate_tier");
@@ -176,22 +205,12 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
       reports[league]??=lines.length?"current":rows.length?"no fresh matching lines":"no events";
     } catch (err) {reports[league]=stage+" "+(err?.name==="TimeoutError"?"timeout":"failed");}
   }
-  // Prioritize confirmed players, then the strongest exact-line consensus.
-  // Three free game-log calls per batch. Do not infer availability from odds.
-  const used=new Set();
-  for(const c of candidates.sort((a,b)=>Number(!!b.availability.until)-Number(!!a.availability.until) ||
-      Math.min(b.offer.books,2)-Math.min(a.offer.books,2) || b.price.score-a.price.score)) {
-    if(used.size===3) break;
-    const {offer,line,sport,price,availability}=c;
-    const id=sport+"/"+line.player;
-    if(used.has(id)||!line.player.trim()||/[/\\]/.test(line.player)||/^\.+$/.test(line.player)) continue;
-    used.add(id);
-    const log=await extra(sport+"/players/"+encodeURIComponent(line.player)+"/games?limit=20");
-    const history=historyCheck(line,log,sport,Date.now(),availability.club);
-    offer.history=history;
-    Object.assign(offer,evaluate(line,price,availability,history,Date.now()));
-  }
-  const snapshot={checkedAt,offers,reports,slot};
+  const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now());
+  const snapshot={checkedAt,offers,reports,slot,historyStats,version:2};
+  try {snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now());}
+  catch { console.log("Pregame tracker unavailable"); }
+  try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
+  catch {console.log("Roster supplement unavailable");}
   await env.PRIZEPICKS_BOARD.put(key,JSON.stringify(snapshot),{expirationTtl:7200});
   console.log("Free board",JSON.stringify({checkedAt,reports,sides:offers.length}));
 }
@@ -211,6 +230,9 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const checkedAt=[native.length?board.lastSuccessfulCheckAt:null,live?snapshot.checkedAt:null].filter(Boolean).sort().at(-1);
   const failed=live && Object.values(snapshot.reports??{}).length>=8 &&
     Object.values(snapshot.reports).every(v=>["unavailable","request failed","request timeout","response failed","parse failed"].includes(v));
-  return {retrySlot:failed?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
-    checkedAt,offers,reports:snapshot?.reports,partial:true};
+  // Migrate a pre-upgrade snapshot through the same single-slot recovery
+  // ledger. Never add an unbounded client-triggered provider fetch.
+  const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
+  return {retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
+    checkedAt,offers,reports:snapshot?.reports,historyStats:live?snapshot.historyStats:null,results:snapshot?.results,partial:true};
 }

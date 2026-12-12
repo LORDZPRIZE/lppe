@@ -1,5 +1,5 @@
 // Exact market keys include the provider event and period. No synthetic DFS prices.
-const normal=x=>String(x??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+export const normal=x=>String(x??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const identity=o=>JSON.stringify([o.league,String(o.eventId),o.eventStart,normal(o.player),o.period,o.market,o.line]);
 const age=1800000;
 const when=s=>typeof s==="string" && /(?:Z|[+-]\d\d:\d\d)$/.test(s)?Date.parse(s):NaN;
@@ -14,16 +14,23 @@ export function priceIndex(quotes,now) {
     const key=identity(q);
     if(!index.has(key)) index.set(key,new Map());
     const group=index.get(key),book=q.bookmakerKey;
-    if(!group.has(book)||group.get(book).t<t) group.set(book,{t,MORE:new Set(),LESS:new Set()});
+    if(!group.has(book)||group.get(book).t<t) group.set(book,{t,ids:new Set(),MORE:new Set(),LESS:new Set()});
     const pair=group.get(book);
-    if(pair.t===t) pair[q.side].add(q.americanOdds);
+    if(pair.t===t) {
+      if(q.playerId) pair.ids.add(String(q.playerId));
+      pair[q.side].add(q.americanOdds);
+    }
   }
   return index;
 }
 
 export function consensus(line,index,now) {
   const prices=[];
+  const known=new Set();
+  for(const pair of index.get(identity(line))?.values()??[]) for(const id of pair.ids) known.add(id);
+  if(!line.playerId && known.size>1) return {prices,reason:"player_id_conflict"};
   for(const [book,p] of index.get(identity(line))??[]) {
+    if(p.ids.size>1 || (line.playerId && p.ids.size && !p.ids.has(String(line.playerId)))) continue;
     if(p.MORE.size!==1||p.LESS.size!==1||p.t+age<=now) continue;
     const [over]=p.MORE,[under]=p.LESS;
     const total=implied(over)+implied(under);
@@ -45,12 +52,29 @@ export function confirmed(line,roster,injuries,now) {
   for(const game of roster?.games??[]) {
     if(!line.eventId||String(game.event_id)!==String(line.eventId)) continue;
     for(const team of game.teams??[]) for(const player of team.players??[]) {
-      if(!normal(line.player)||normal(player.player_name)!==normal(line.player)) continue;
+      if(!normal(line.player)) continue;
+      const sameId=line.playerId && String(player.player_id)===String(line.playerId);
+      if(!sameId && normal(player.player_name)!==normal(line.player)) continue;
       entries.push({team,player});
+    }
+  }
+  const exact=entries.filter(({player})=>line.playerId && String(line.playerId)===String(player.player_id));
+  if(exact.length===1) entries.splice(0,entries.length,exact[0]);
+  // A general injury-list entry, return date or projected starter cannot
+  // confirm participation. Accept explicit current game-specific clearance.
+  if(!entries.length && line.playerId && line.eventId && injuries?.status==="ok") {
+    const cleared=(injuries.records??[]).filter(r=>r.eventId===String(line.eventId) &&
+      String(r.athleteId)===String(line.playerId) && normal(r.athlete)===normal(line.player) && r.team &&
+      ["active","available"].includes(r.statusCategory) && /^(active|available)$/i.test(r.status));
+    if(cleared.length===1) {
+      const row=cleared[0],t=when(row.sourceUpdatedAt),checked=when(injuries.observedAt);
+      if(t<=now && checked<=now && now-Math.min(t,checked)<age)
+        return {until:Math.min(t,checked)+age,club:row.team,playerId:line.playerId};
     }
   }
   if(entries.length!==1) return {reason:entries.length?"ambiguous_player":"availability_unverified"};
   const {team,player}=entries[0],t=when(team.updated_at);
+  if(normal(player.player_name)!==normal(line.player)) return {reason:"player_id_conflict"};
   if(line.playerId && String(line.playerId)!==String(player.player_id)) return {reason:"player_id_conflict"};
   if(["inactive","scratch","scratched","out","injured"].includes(player.role)) return {reason:"availability_hold"};
   if(!team.team_abbr||player.status!=="confirmed"||team.status!=="confirmed" ||
@@ -68,9 +92,11 @@ const stats={"Passing yards":"passing_yards","Rushing yards":"rushing_yards","Re
   Receptions:"receptions","Shots on goal":"shots_on_goal",Goals:"goals",Saves:"saves",Hits:"hits",
   "Pitcher strikeouts":"strikeouts","Total bases":"total_bases","Three-pointers":"threes",
   "Points + Rebounds + Assists":"points_rebounds_assists","Map 1 kills":"kills_map_1"};
+export const statFor=line=>line.league==="NHL"&&line.market==="Points"?"points_nhl":stats[line.market]??line.market.toLowerCase();
 const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
 export function historyCheck(line,log,sport,now,club) {
-  const stat=line.league==="NHL"&&line.market==="Points"?"points_nhl":stats[line.market]??line.market.toLowerCase();
+  const stat=statFor(line);
+  if(log?.player_id && line.playerId && String(log.player_id)!==String(line.playerId)) return {reason:"player_id_conflict"};
   if(log?.sport_key!==sport||normal(log?.player_name)!==normal(line.player)||!Array.isArray(log.games))
     return {reason:"history_unavailable"};
   const games=new Map();
@@ -105,6 +131,7 @@ export function evaluate(line,price,availability,history,now) {
   if(!line.id) blockers.push("missing_projection_id");
   if(line.sides[0].tier!=="standard") blockers.push("alternate_tier");
   if(line.line%1!==.5) blockers.push("push_possible");
+  if(price.reason) blockers.push(price.reason);
   if(price.prices.length<2) blockers.push("need_two_exact_books");
   if(price.spread>.10) blockers.push("books_disagree");
   if(!(price.score>=.60)) blockers.push("below_market_threshold");
