@@ -16,7 +16,8 @@ function templateSlot(label,sport) {
 
 export function readFanDuelEntries(source,sport) {
   if (!Object.hasOwn(profiles,sport)) throw new Error("Choose a supported FanDuel Classic sport.");
-  const [header,...rows]=csvRecords(source);
+  const locations=[];
+  const [header,...rows]=csvRecords(source,location=>locations.push(location));
   if (!meta.every((name,index)=>normalize(header?.[index]).toLowerCase()===name)) {
     throw new Error("Choose the FanDuel entries template from Upcoming → CSV Edit.");
   }
@@ -28,7 +29,8 @@ export function readFanDuelEntries(source,sport) {
 
   const contests=new Map();
   const entryIds=new Set();
-  for (const row of rows) {
+  const entries=[];
+  for (const [index,row] of rows.entries()) {
     const [entryId,contestId,contestName,fee]=row;
     if (!entryId) continue; // Help and salary-list rows have no entry ID.
     if (!/^\d+$/.test(entryId) || !fullId.test(contestId) || !contestName ||
@@ -44,12 +46,14 @@ export function readFanDuelEntries(source,sport) {
     const fixture=contestId.split("-")[0];
     const complete=ids.length===roster.length && new Set(ids).size===roster.length &&
       ids.every(id=>fullId.test(id) && id.split("-")[0]===fixture);
-    contest.entries.push({meta:row.slice(0,meta.length),occupied:cells.some(Boolean),
-      rosterKey:complete ? rosterKey(ids) : null});
+    const entry={meta:row.slice(0,meta.length),occupied:cells.some(Boolean),
+      rosterKey:complete ? rosterKey(ids) : null,location:locations[index+1]};
+    entries.push(entry);
+    contest.entries.push(entry);
     contests.set(contestId,contest);
   }
   if (!contests.size) throw new Error("No existing contest entries were found in the template.");
-  return {sport,header:header.slice(0,end),contests};
+  return {sport,header:header.slice(0,end),contests,source,entries};
 }
 
 function exportPlayerIds(lineup,roster,fixture) {
@@ -100,7 +104,7 @@ export function fillFanDuelEntries(template,contestId,lineups) {
   }
   const {roster}=profiles[template.sport];
   const fixture=contest.id.split("-")[0];
-  const rows=[];
+  const updates=new Map();
   const assignments=[];
   const targets=[...contest.entries.filter(e=>!e.occupied),...contest.entries.filter(e=>e.occupied)];
   const kept=targets.slice(lineups.length).map(entry=>entry.rosterKey).filter(Boolean);
@@ -116,8 +120,7 @@ export function fillFanDuelEntries(template,contestId,lineups) {
     if (keptKeys.has(key)) throw new Error("A checked lineup duplicates an existing roster this export leaves unchanged. Choose a different lineup or replace the matching roster.");
     seen.add(key);
     const entry=targets[index].meta;
-    const safeName=/^[=+@\-\t\r]/.test(entry[2]) ? "'"+entry[2] : entry[2];
-    rows.push([entry[0],entry[1],safeName,entry[3],...ids]);
+    updates.set(targets[index],ids);
     const players = [...lineup.picks].sort((a,b)=>a.slot-b.slot);
     assignments.push({entryId:entry[0],replacesOccupied:targets[index].occupied,
       slots:players.map(({player},slot)=>({slot,position:template.header[meta.length+slot],playerId:ids[slot],
@@ -126,8 +129,41 @@ export function fillFanDuelEntries(template,contestId,lineups) {
         projectionUpdatedAt:typeof player.projectionUpdatedAt==="string" ? player.projectionUpdatedAt.slice(0,64) : null
       }))});
   }
-  return {filename:"UPLOAD-TO-FANDUEL-"+contest.id+".csv",csv:[template.header,...rows].map(row=>row.map(escapeCell).join(",")).join("\r\n")+"\r\n",
-    count:rows.length,assignments,replaced:targets.slice(0,rows.length).filter(e=>e.occupied).length};
+  return {filename:"UPLOAD-TO-FANDUEL-"+contest.id+".csv",
+    csv:fillTemplateRows(template,contest,updates),count:assignments.length,assignments,
+    replaced:assignments.filter(entry=>entry.replacesOccupied).length};
+}
+
+function fillTemplateRows({source,header,entries},contest,updates) {
+  // Keep the template's instructions and player catalog in their original columns.
+  // Put submitted entries first so omitted entries cannot leave a gap in the upload.
+  const submitted=contest.entries.filter(entry=>updates.has(entry) || entry.rosterKey);
+  let output="",cursor=0;
+  for (const [index,{location}] of entries.entries()) {
+    const entry=submitted[index];
+    const ids=updates.get(entry);
+    let leftEnd=location.fieldEnds[header.length-1] ?? location.end;
+    if (entry===entries[index] && !ids) continue;
+    let prefix;
+    if (ids) {
+      const [id,contestId,name,fee]=entry.meta;
+      const safeName=/^[=+@\-\t\r]/.test(name) ? "'"+name : name;
+      const trailing=location.fieldEnds.slice(header.length).map((end,index)=>{
+        const raw=source.slice(location.fieldEnds[header.length+index-1]+1,end);
+        return raw.startsWith('"') ? raw : escapeCell(raw);
+      });
+      prefix=[...[id,contestId,safeName,fee,...ids].map(escapeCell),...trailing].join(",");
+      leftEnd=location.end;
+    } else if (entry) {
+      const from=entry.location;
+      prefix=source.slice(from.start,from.fieldEnds[header.length-1] ?? from.end);
+    } else {
+      prefix=",".repeat(header.length-1);
+    }
+    output+=source.slice(cursor,location.start)+prefix;
+    cursor=leftEnd;
+  }
+  return output+source.slice(cursor);
 }
 
 const exportHistoryKey = "lppe-fanduel-export-history-v1";

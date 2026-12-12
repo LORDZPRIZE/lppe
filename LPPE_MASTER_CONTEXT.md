@@ -100,7 +100,7 @@ Worker previews use the dedicated **lppe-prizepicks-preview** KV namespace. It i
 
 ### FanDuel checked-lineup CSV export
 
-NBA, NFL, MLB, and CFB Classic builds now support exporting checked lineups into an existing contest's FanDuel entries template. The browser checks roster headers and exact slate-prefixed player IDs, fills one entry per checked lineup, and excludes unrelated contests and untouched rows from the download. FanDuel upload and review remain separate.
+NBA, NFL, MLB, and CFB Classic builds now support exporting checked lineups into an existing contest's FanDuel entries template. The browser checks roster headers and exact slate-prefixed player IDs, fills one entry per checked lineup, and preserves the original header, instructions, player catalog, and completed entries for the selected contest. Unrelated and unfilled entries are omitted. On December 12, FanDuel accepted a manually rebuilt template for the 19 NBA entries rejected by the previous export format. FanDuel upload and review remain separate.
 
 ### LORDZPRIZE home-screen app
 
