@@ -137,7 +137,9 @@ test("archive settles only verified final stat rows and handles ties, deduplicat
   const game={id:"59",start,players:[{id:"101",team:"BOS",values:[21,2,3,1]}]};
   const partial=await updateScorecard(kv,async()=>({partial:true,results:[game]}),asOf);
   assert.equal(partial.ungraded,4);
-  const result=await updateScorecard(kv,async()=>({partial:false,results:[game]}),asOf);
+  const conflicting=await updateScorecard(kv,async()=>({partial:true,results:[{...game,final:true},game]}),asOf);
+  assert.equal(conflicting.ungraded,4);
+  const result=await updateScorecard(kv,async()=>({partial:true,results:[{...game,final:true}]}),asOf);
   assert.equal(result.archived,4);
   assert.equal(result.ungraded,0);
   const more=result.groups.find(group=>group.side==="MORE");

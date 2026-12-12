@@ -156,7 +156,7 @@ async function completedNBA(request, date) {
   const results = [];
   for (let offset = 0; offset < games.length; offset += 6) {
     const batch = await Promise.allSettled(games.slice(offset,offset+6).map(async game => ({
-      id:game.id,start:game.date,
+      id:game.id,start:game.date,final:true,
       players:await cachedNBA(request,"box-v1/" + game.id,86400,async () =>
         playerBoxScores(await getJson(espnNBA + "/summary?event=" + encodeURIComponent(game.id))))
     })));

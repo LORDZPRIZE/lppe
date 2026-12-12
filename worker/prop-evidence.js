@@ -214,11 +214,11 @@ export async function captureOffers(kv,board,scheduledAt,loadContext,now=Date.no
   return rows;
 }
 
-function outcome(row,games,now) {
+function outcome(row,games,now,{requireFinal=false}={}) {
   if (!row.start || now-row.start<4*3600000 || !row.eventId || !row.playerId) return null;
   const matching=games.filter(game=>String(game.id)===row.eventId &&
     Math.abs(Date.parse(game.start)-row.start)<=15*60000);
-  if (matching.length!==1) return null;
+  if (matching.length!==1 || (requireFinal && matching[0].final!==true)) return null;
   const players=matching[0].players.filter(player=>String(player.id)===row.playerId && team(player.team)===team(row.team));
   if (players.length!==1) return null;
   const value=markets.get(row.stat)?.[0].reduce((sum,column)=>sum+players[0].values[column],0);
@@ -244,8 +244,10 @@ export async function updateScorecard(kv,loadResults,now=Date.now()) {
           const date=dateKey(row.start);
           if (!days.has(date)) days.set(date,await loadResults(date).catch(()=>null));
           const results=days.get(date);
-          if (results?.partial===false && Array.isArray(results.results)) {
-            const result=outcome(row,results.results,now);
+          if (typeof results?.partial==="boolean" && Array.isArray(results.results)) {
+            // A missing box score elsewhere on the date does not invalidate
+            // a uniquely matched, explicitly final game with verified stats.
+            const result=outcome(row,results.results,now,{requireFinal:results.partial});
             if (result) {row.outcome=result; dirty=true;}
           }
         }
