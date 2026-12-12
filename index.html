@@ -257,7 +257,12 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
  <div id="apiStatus" class="notice" role="status" aria-live="polite">Checking LPPE API connection…</div>
 
 <div data-view="today">
- <section class="section" id="today" aria-labelledby="todayPicksHeading">
+ <section class="section" id="today" aria-labelledby="verifiedHeading">
+  <h2 id="verifiedHeading">Today’s verified PrizePicks</h2>
+  <p role="status" id="verifiedStatus">Checking all sports…</p>
+  <ol class="daily-picks" id="verifiedList"></ol>
+  <details class="disclosure"><summary>All-sports coverage</summary><p id="verifiedCoverage"></p></details>
+  <details class="disclosure"><summary>NBA research and board diagnostics</summary>
   <div class="section-heading">
    <h2 id="todayPicksHeading">Today’s Top 10 NBA Props</h2>
    <button type="button" id="findTodayProps">Check for picks</button>
@@ -272,6 +277,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <ul id="todayGameCoverageList"></ul>
   </details>
   <ol id="todayPicksCards" class="daily-picks"></ol>
+  </details>
   <details id="sportCoverage" class="disclosure daily-research">
    <summary>Prop coverage by sport</summary>
    <div id="sportCoverageContent" style="overflow-x:auto"><p class="sub">Loading feed coverage…</p></div>
@@ -2652,7 +2658,7 @@ const pacificCheckTime = new Intl.DateTimeFormat("en-US",{
 
 function showNextPrizePicksSnapshot(timing,now) {
  if (prizePicksRefreshPolicy === "pregame" && prizePicksRetryAt <= now) {
-  timing.textContent = "This page checks again within five minutes while visible. From noon Pacific, Check for picks can request an early snapshot and rechecks after 15 and 75 seconds. The feed checks at 2 p.m. Pacific when NBA games are still ahead and again before selected tipoffs, within three attempts per UTC day.";
+  timing.textContent = "This page checks again within five minutes while visible. From noon Pacific, Check for picks can request an early snapshot and rechecks after 15 and 75 seconds. The NBA feed checks at 8:45 a.m. and 2 p.m. Pacific when NBA games are still ahead and again before selected tipoffs, within three attempts per UTC day.";
   timing.hidden = false;
   return;
  }
@@ -4147,5 +4153,6 @@ import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
 });
 
 </script>
+<script type="module" src="/verified-picks.js"></script>
 </body>
 </html>

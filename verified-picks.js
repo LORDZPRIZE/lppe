@@ -1,0 +1,60 @@
+const clock=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",
+  month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
+export function renderVerified(doc,data,now) {
+  const list=doc.getElementById("verifiedList");
+  list.replaceChildren();
+  let next=now+60000;
+  const until=Date.parse(data.checkedAt)+1800000;
+  const current=data.status==="current" && until>now && until<=now+1800000;
+  if (current) {
+    next=Math.min(next,until);
+    for (const row of data.picks.slice(0,10)) {
+      const start=Date.parse(row.eventStart),seen=Date.parse(row.observedAt);
+      if (!(start>now && seen<=now && seen+1800000>now)) continue;
+      next=Math.min(next,start,seen+1800000);
+      const li=doc.createElement("li"),detail=doc.createElement("small");
+      li.textContent=[row.league,row.player,row.market,row.side+" "+row.line,row.period,row.tier].filter(Boolean).join(" · ");
+      detail.textContent="Starts "+clock.format(start)+" · Observed "+clock.format(seen);
+      li.append(detail);
+      list.append(li);
+    }
+  }
+  const reason=current ? "Verified selections only" : ({
+    not_connected:"All-sports feed not connected",waiting:"Waiting for first snapshot",
+    empty:"No fresh eligible offers",stale:"Stale snapshot excluded",current:"Stale snapshot excluded"
+  }[data.status] || "All-sports feed unavailable");
+  doc.getElementById("verifiedStatus").textContent=list.children.length+" of 10 · "+reason;
+  doc.getElementById("verifiedCoverage").textContent=current ? [
+    "Fresh boards",data.sports.join(", ")||"None",
+    "No verified selections",data.unranked.join(", ")||"None",
+    "No fresh upcoming offers today",data.missing.join(", ")||"None"
+  ].join(" · ") : "All sports including NHL and esports · "+reason;
+  return next-now;
+}
+
+if (typeof document!=="undefined") {
+  let timer,sequence=0;
+  async function refresh(){
+    const id=++sequence;
+    clearTimeout(timer);
+    const empty={status:"unavailable"};
+    if(document.hidden) { renderVerified(document,empty,Date.now()); return; }
+    let data=empty;
+    try {
+      const response=await fetch("https://lppe-api.lord-joseph.workers.dev/api/prizepicks/picks",
+        {cache:"no-store",signal:AbortSignal.timeout(8000)});
+      if(response.ok) data=await response.json();
+    } catch {}
+    if(id!==sequence) return;
+    let delay=60000;
+    try { delay=renderVerified(document,data,Date.now()); }
+    catch { renderVerified(document,empty,Date.now()); }
+    timer=setTimeout(()=>{
+      renderVerified(document,data,Date.now());
+      refresh();
+    },delay+1);
+  }
+  document.addEventListener("visibilitychange",refresh);
+  document.getElementById("findTodayProps").addEventListener("click",refresh);
+  refresh();
+}

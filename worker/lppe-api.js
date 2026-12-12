@@ -3,7 +3,7 @@ import {handleAvailabilityRequest,syncPlayerAvailability} from "./player-availab
 import {captureOffers,mergePropHistory,updateScorecard,market as nbaPropMarket,team as nbaTeamCode} from "./prop-evidence.js";
 import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
-import {readPropResearchFeed,refreshPropResearchFeed} from "./prop-research-feed.js";
+import {publishPicks,readPropResearchFeed,refreshPropResearchFeed} from "./prop-research-feed.js";
 // LPPE Cloudflare Worker — deploy this separately to lppe-api after configuring secrets.
 // THE_ODDS_API_KEY: Cloudflare Worker secret (never store a key in GitHub).
 // The Odds API: https://the-odds-api.com/sports/nba-odds.html
@@ -363,8 +363,8 @@ function isEligibleNBAEvent(event) {
     !["STATUS_CANCELED","STATUS_POSTPONED"].includes(event.status?.type?.name);
 }
 
-function scheduledBoardDue(events,time,previousBoard) {
-  if (!["09:00","14:00"].includes(pacificClock.format(time)) || hasFreshUpcomingLines(previousBoard,time)) return false;
+export function scheduledBoardDue(events,time,previousBoard) {
+  if (!["08:45","14:00"].includes(pacificClock.format(time)) || hasFreshUpcomingLines(previousBoard,time)) return false;
   const day = pacificDay.format(time);
   return events.some(event => {
     const start = Date.parse(event?.date);
@@ -455,7 +455,7 @@ async function shouldRefreshPregame(time,availableAt,recoveryTime,previousBoard)
         pacificDay.format(Date.parse(event.date))===pacificDay.format(time));
     const dailySnapshot = !nearTip && scheduledBoardDue(events,time,previousBoard);
     return {due:nearTip || dailySnapshot || reset,afternoon:dailySnapshot || reset,
-      protectedSlots:dailySnapshot && pacificClock.format(time)==="09:00" ? 2 : 0,
+      protectedSlots:dailySnapshot && pacificClock.format(time)==="08:45" ? 2 : 0,
       partial:available.length !== dates.length};
   } catch {
     // Retain the original snapshots when the schedule cannot be checked.
@@ -624,6 +624,17 @@ export class PrizePicksRefresh {
   }
 
   async fetch(request) {
+    if (new URL(request.url).pathname==="/research") {
+      const slot=Number(await request.text());
+      if (!Number.isFinite(slot) || slot<=Number(await this.storage.get("researchSlot")??0))
+        return new Response(null,{status:204});
+      await this.storage.put("researchSlot",slot);
+      const retryAt=await this.storage.get("researchRetryAt");
+      if (retryAt>Date.now()) return new Response(null,{status:204});
+      const resume=await refreshPropResearchFeed(this.env);
+      if (resume) await this.storage.put("researchRetryAt",resume);
+      return new Response(null,{status:204});
+    }
     const isRecovery = new URL(request.url).pathname === "/recover";
     const now = Date.now();
     const slot = isRecovery ? Math.floor(now/pregameInterval)*pregameInterval : Number(await request.text());
@@ -695,7 +706,17 @@ export default {
         catch {console.log("PrizePicks evidence settlement unavailable");}
       }
     };
-    const research = refreshPropResearchFeed(env)
+    const research = (async()=>{
+      if (pacificClock.format(propSlot)==="09:00") {
+        const {picks,...report}=publishPicks(await readPropResearchFeed(env));
+        console.log("Pacific delivery check",JSON.stringify({...report,count:picks.length}));
+      }
+      if (!env.PROP_RESEARCH_FEED_URL) return;
+      if (env.PRIZEPICKS_REFRESH) {
+        await refreshCoordinator(env).fetch("https://refresh.internal/research",{
+          method:"POST",body:String(propSlot)});
+      } else await refreshPropResearchFeed(env);
+    })()
       .catch(() => console.log("Prop research snapshot could not be saved"));
     await Promise.all([refresh(),extras(),research]);
   },
@@ -743,6 +764,10 @@ export default {
     if (path === "/api/prizepicks/evidence") {
       const scorecard=await env.PRIZEPICKS_BOARD?.get("prop-evidence/scorecard","json");
       return json(scorecard ?? {checkedAt:null,windowDays:14,archived:0,ungraded:0,groups:[]});
+    }
+    if (path === "/api/prizepicks/picks") {
+      try { return json(publishPicks(await readPropResearchFeed(env))); }
+      catch { return json(publishPicks({status:"unavailable"}),503); }
     }
     if (path === "/api/prizepicks/research-feed") {
       try { return json(await readPropResearchFeed(env)); }
