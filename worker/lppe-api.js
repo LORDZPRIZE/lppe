@@ -1,9 +1,10 @@
+import {combinedFeed,collectFreeBoard} from "./free-board.js";
 import {archivedNBAProjections,captureNBAPrelock,validArchiveDate} from "./nba-prelock.js";
 import {handleAvailabilityRequest,syncPlayerAvailability} from "./player-availability.js";
 import {captureOffers,mergePropHistory,updateScorecard,market as nbaPropMarket,team as nbaTeamCode} from "./prop-evidence.js";
 import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
-import {publishPicks,readPropResearchFeed,refreshPropResearchFeed} from "./prop-research-feed.js";
+import {publishPicks,refreshPropResearchFeed} from "./prop-research-feed.js";
 // LPPE Cloudflare Worker — deploy this separately to lppe-api after configuring secrets.
 // THE_ODDS_API_KEY: Cloudflare Worker secret (never store a key in GitHub).
 // The Odds API: https://the-odds-api.com/sports/nba-odds.html
@@ -136,8 +137,8 @@ async function archiveBoardEvidence(env,board,scheduledAt,options) {
     const rows=await captureOffers(env.PRIZEPICKS_BOARD,nbaBoard,scheduledAt,()=>loadPropContext(env,nbaBoard,options));
     // Expose only the canonical sports identities needed to reconcile a local
     // paper card against published final results. Do not include player history.
-    return {...board,evidence:rows.map(({id,line,observedAt,eventId,playerId,stat,start,decisions})=>
-      ({id,line,observedAt,eventId,playerId,stat,start,decisions}))};
+    return {...board,evidence:rows.map(({id,line,observedAt,eventId,playerId,stat,start,decisions,forecasts})=>
+      ({id,line,observedAt,eventId,playerId,stat,start,decisions,marketScore:forecasts?.market ? {more:forecasts.market.more,less:forecasts.market.less}:undefined}))};
   } catch {
     console.log("PrizePicks evidence archive unavailable");
     return board;
@@ -471,6 +472,15 @@ async function claimPregameRefresh(env,scheduledAt) {
   return true;
 }
 
+async function deliveryFeed(env) {
+  return combinedFeed(env,async()=> (await prizePicksLines(env)).json());
+}
+
+export function freeBoardDue(slot) {
+  const t=pacificClock.format(slot);
+  return t>="08:45" && t<="18:45" && (t.endsWith(":15") || t.endsWith(":45"));
+}
+
 async function prizePicksLines(env) {
   if (!env.PRIZEPICKS_API_KEY || !env.PRIZEPICKS_BOARD) {
     return json({connected:false,source:"prizepicksapi.com",lines:[]});
@@ -556,7 +566,8 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     if (previous.metadata?.scheduledAt >= scheduledAt) return noteSchedule("already_refreshed");
     const pregame = env.PRIZEPICKS_PREGAME_REFRESH === "1";
     if (recoveryTime !== undefined && (!pregame || hasFreshUpcomingLines(previous.value,recoveryTime))) return;
-    const timing = pregame ? await shouldRefreshPregame(scheduledTime,availableAt,recoveryTime,previous.value) :
+    const morning = pregame && recoveryTime===undefined && pacificClock.format(scheduledTime)==="08:45";
+    const timing = morning ? {due:true,afternoon:true,protectedSlots:1} : pregame ? await shouldRefreshPregame(scheduledTime,availableAt,recoveryTime,previous.value) :
       {due:fixedSnapshotTime(scheduledTime)};
     if (!timing.due) return noteSchedule(timing.unavailable ? "schedule_unavailable" : timing.partial ? "schedule_partial" : "not_due");
     if (pregame) {
@@ -565,9 +576,9 @@ async function runPrizePicksRefresh(env,scheduledTime,{
     }
     await noteSchedule("attempted");
     // A capped all-sports page can be entirely NFL during an NBA slate.
-    // Keep the same request budget but scope NBA-timed refreshes to NBA.
-    const scope = pregame ? "nba" : "all";
-    const requestUrl = pregame ? prizePicksRequestUrl+"&league=NBA" : prizePicksRequestUrl;
+    // Use the existing morning credit across leagues. Later NBA checks stay scoped.
+    const scope = pregame && !morning ? "nba" : "all";
+    const requestUrl = scope==="nba" ? prizePicksRequestUrl+"&league=NBA" : prizePicksRequestUrl;
     // Reuse a validator only for a board saved from this exact query.
     const saved = {board:previous.value,etag:(!pregame || hasFreshUpcomingLines(previous.value,Date.now())) &&
       previous.metadata?.requestUrl === requestUrl ? previous.metadata?.etag : null};
@@ -629,6 +640,11 @@ export class PrizePicksRefresh {
       if (!Number.isFinite(slot) || slot<=Number(await this.storage.get("researchSlot")??0))
         return new Response(null,{status:204});
       await this.storage.put("researchSlot",slot);
+      if (!this.env.PROP_RESEARCH_FEED_URL) {
+        if(this.env.PROPLINE_API_KEY && freeBoardDue(slot))
+          await collectFreeBoard(this.env,slot,(board,options)=>loadPropContext(this.env,board,options),this.storage);
+        return new Response(null,{status:204});
+      }
       const retryAt=await this.storage.get("researchRetryAt");
       if (retryAt>Date.now()) return new Response(null,{status:204});
       const resume=await refreshPropResearchFeed(this.env);
@@ -708,10 +724,10 @@ export default {
     };
     const research = (async()=>{
       if (pacificClock.format(propSlot)==="09:00") {
-        const {picks,...report}=publishPicks(await readPropResearchFeed(env));
+        const {picks,...report}=publishPicks(await deliveryFeed(env));
         console.log("Pacific delivery check",JSON.stringify({...report,count:picks.length}));
       }
-      if (!env.PROP_RESEARCH_FEED_URL) return;
+      if (!env.PROP_RESEARCH_FEED_URL && !(env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH && freeBoardDue(propSlot))) return;
       if (env.PRIZEPICKS_REFRESH) {
         await refreshCoordinator(env).fetch("https://refresh.internal/research",{
           method:"POST",body:String(propSlot)});
@@ -766,11 +782,21 @@ export default {
       return json(scorecard ?? {checkedAt:null,windowDays:14,archived:0,ungraded:0,groups:[]});
     }
     if (path === "/api/prizepicks/picks") {
-      try { return json(publishPicks(await readPropResearchFeed(env))); }
+      try { return json(publishPicks(await deliveryFeed(env))); }
       catch { return json(publishPicks({status:"unavailable"}),503); }
     }
     if (path === "/api/prizepicks/research-feed") {
-      try { return json(await readPropResearchFeed(env)); }
+      try {
+        const feed=await deliveryFeed(env);
+        if (!feed.partial) return json(feed);
+        // Public research shows examples per sport, never a bulk provider export.
+        const counts=new Map();
+        const offers=feed.offers.filter(o=>{
+          counts.set(o.league,(counts.get(o.league)??0)+1);
+          return counts.get(o.league)<=4;
+        }).map(({score,expiresAt,...row})=>row);
+        return json({...feed,offers});
+      }
       catch { return json({status:"unavailable",offers:[]},503); }
     }
     if (path === "/api/prizepicks/scan") {

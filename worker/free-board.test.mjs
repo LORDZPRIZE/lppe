@@ -1,0 +1,62 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {parseSport,flatten,combinedFeed} from "./free-board.js";
+import {publishPicks} from "./prop-research-feed.js";
+import {freeBoardDue} from "./lppe-api.js";
+import {syncPlayerAvailability} from "./player-availability.js";
+import {DatabaseSync} from "node:sqlite";
+
+const now=Date.parse("2026-12-12T16:45Z"),iso=t=>new Date(now+t).toISOString();
+test("At most 23 UTC-day free polls and 768 injury calls stay under 1000 even on DST changes",()=>{
+  for(const date of ["2026-03-08","2026-11-01","2026-12-12"]) {
+    const count=Array.from({length:96},(_,i)=>Date.parse(date)+i*900000).filter(freeBoardDue).length;
+    assert.equal(count,date==="2026-03-08"?23:date==="2026-11-01"?19:21);
+    assert.ok(count*8+768<1000);
+  }
+});
+test("NHL verified board sides are research only and synthetic DFS odds are never quotes",async()=>{
+  const over={description:"Example",point:2.5,name:"Over",price:100,dfs_odds_type:"standard"};
+  const market={key:"player_shots_on_goal",last_update:iso(-20000),outcomes:[over,{...over,name:"Under",restricted:true}]};
+  const game={id:"1",sport_key:"hockey_nhl",commence_time:iso(3600000),bookmakers:[{key:"prizepicks",markets:[market,{...market,suspended:true},{...market,last_update:iso(-1900000)}]}]};
+  const {lines,quotes}=parseSport([game,{...game,commence_time:iso(-1)}],"nhl",now);
+  assert.equal(lines.length,1);
+  assert.equal(quotes.length,0);
+  const offers=flatten(lines,[],now);
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async()=>({checkedAt:iso(0),offers})}};
+  const data=publishPicks(await combinedFeed(env,null,now),now);
+  assert.deepEqual(data.unranked,["NHL"]);
+  assert.equal(data.picks.length,0);
+  assert.equal((await combinedFeed(env,null,now+1800000)).status,"stale");
+});
+test("exact side, identity, eligibility and expiry required",()=>{
+  const row={league:"NBA",id:"x",observedAt:iso(0),line:1.5,eventStart:iso(3600000),sides:[{side:"less",tier:"standard"}]};
+  const assessment={...row,marketScore:{less:.61},decisions:[{side:"less",tier:"standard",status:"eligible",expiresAt:now+60000}]};
+  assert.equal(flatten([row],[assessment],now)[0].score,.61);
+  assert.equal(flatten([row],[{...assessment,line:2.5}],now)[0].score,undefined);
+  assert.equal(flatten([row],[assessment],now+61000)[0].score,undefined);
+});
+test("SQLite unchanged hourly report only writes sync metadata, updates and removal persist",async t=>{
+  const db=new DatabaseSync(":memory:");
+  t.after(()=>db.close());
+  const cols="sport,league_key,league,athlete_id TEXT,athlete,team_id,team,position,status,status_category,details,source_url,observed_at";
+  db.exec(`CREATE TABLE availability_sync_runs(snapshot_hour,league_key,league,label,source_url,status,record_count,error,completed_at,PRIMARY KEY(snapshot_hour,league_key));
+    CREATE TABLE player_availability_current(${cols},last_seen_slot,is_current,PRIMARY KEY(league_key,athlete_id));
+    CREATE TABLE player_availability_snapshots(${cols},snapshot_hour,PRIMARY KEY(snapshot_hour,league_key,athlete_id));`);
+  const adapter={prepare:sql=>({bind:(...args)=>({first:()=>db.prepare(sql).get(...args),run:()=>db.prepare(sql).run(...args)})}),
+    batch:stmts=>stmts.map(stmt=>stmt.run())};
+  let players=[{player_name:"Sample",player_id:"x",team_abbr:"KC",status:"Out",status_code:"out"}];
+  t.mock.method(globalThis,"fetch",async()=>Response.json({count:players.length,players}));
+  async function poll(h){
+    const out=await syncPlayerAvailability({AVAILABILITY_DB:adapter,PROPLINE_API_KEY:"fixture"},now+h*3600000);
+    assert.equal(out.status,"ok",JSON.stringify(out.leagues[0]));
+    return db.prepare("select total_changes() as n").get().n;
+  }
+  const first=await poll(0);
+  assert.equal((await poll(1))-first,8);
+  players[0].status="Questionable";
+  await poll(2);
+  assert.equal(db.prepare("select count(*) n from player_availability_snapshots").get().n,16);
+  players=[];
+  await poll(3);
+  assert.equal(db.prepare("select sum(is_current) n from player_availability_current").get().n,0);
+});

@@ -10,8 +10,9 @@ export function renderVerified(doc,data,now) {
     next=Math.min(next,until);
     for (const row of data.picks.slice(0,10)) {
       const start=Date.parse(row.eventStart),seen=Date.parse(row.observedAt);
+      if (row.expiresAt!==undefined && !(row.expiresAt>now)) continue;
       if (!(start>now && seen<=now && seen+1800000>now)) continue;
-      next=Math.min(next,start,seen+1800000);
+      next=Math.min(next,start,seen+1800000,row.expiresAt??Infinity);
       const li=doc.createElement("li"),detail=doc.createElement("small");
       li.textContent=[row.league,row.player,row.market,row.side+" "+row.line,row.period,row.tier].filter(Boolean).join(" · ");
       detail.textContent="Starts "+clock.format(start)+" · Observed "+clock.format(seen);
@@ -29,6 +30,8 @@ export function renderVerified(doc,data,now) {
     "No verified selections",data.unranked.join(", ")||"None",
     "No fresh upcoming offers today",data.missing.join(", ")||"None"
   ].join(" · ") : "All sports including NHL and esports · "+reason;
+  if(data.partial) doc.getElementById("verifiedCoverage").textContent+=" · Partial board. "+
+    Object.entries(data.reports??{}).map(([k,v])=>k.toUpperCase()+" — "+v).join(" · ");
   return next-now;
 }
 

@@ -292,7 +292,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <p id="dailyPropStatus" class="sub" role="status">Checking the daily research list…</p>
    <ol id="dailyPublishedList" class="daily-picks"></ol>
   </section>
-  <p class="sub"><a href="#nbaPropRankings">Full prop board</a> · <a href="#paperCapture">Save a paper card</a> · <a href="#autoPropScorecard">Results</a> · <a href="https://prizepicksapi.com/?ref=attribution">PrizePicks board data</a></p>
+  <p class="sub"><a href="#nbaPropRankings">Full prop board</a> · <a href="#paperCapture">Save a paper card</a> · <a href="#autoPropScorecard">Results</a> · <a href="https://prizepicksapi.com/?ref=attribution">Data by PrizePicks API</a> · <a href="https://prop-line.com/">PropLine</a></p>
  </section>
 </div>
 <div data-view="nbaPropRankings" hidden>
@@ -2658,7 +2658,7 @@ const pacificCheckTime = new Intl.DateTimeFormat("en-US",{
 
 function showNextPrizePicksSnapshot(timing,now) {
  if (prizePicksRefreshPolicy === "pregame" && prizePicksRetryAt <= now) {
-  timing.textContent = "This page checks again within five minutes while visible. From noon Pacific, Check for picks can request an early snapshot and rechecks after 15 and 75 seconds. The NBA feed checks at 8:45 a.m. and 2 p.m. Pacific when NBA games are still ahead and again before selected tipoffs, within three attempts per UTC day.";
+  timing.textContent = "This page checks again within five minutes while visible. From noon Pacific, Check for picks can request an early snapshot and rechecks after 15 and 75 seconds. The all-sports board checks at 8:45 a.m. Pacific. NBA checks at 2 p.m. Pacific when NBA games are still ahead and again before selected tipoffs, within three attempts per UTC day.";
   timing.hidden = false;
   return;
  }
