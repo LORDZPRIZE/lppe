@@ -74,19 +74,23 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
   for(const [league,sport] of Object.entries(PROPLINE_SPORTS)) {
     const map=markets[sport.split("_")[0]];
     if(Date.now()<Number(await storage.get("propLineResume")??0)) {reports[league]="cooldown";continue;}
+    let stage="request";
     try {
       const url=new URL("https://api.prop-line.com/v1/sports/"+sport+"/odds");
       url.search=new URLSearchParams({markets:Object.keys(map).join(","),max_age:"1500",includeBookIds:"true",
         bookmakers:league==="nba"?["prizepicks",...books].join(","):"prizepicks"}).toString();
-      const response=await fetch(url,{headers:{"X-API-Key":env.PROPLINE_API_KEY},redirect:"error",signal:AbortSignal.timeout(7000)});
+      const response=await fetch(url.href,{headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(12000)});
       if(response.status===429 || response.status===503) {
         const retry=response.headers.get("Retry-After");
         await storage.put("propLineResume",Math.max(Date.now()+3600000,
           (/^\d+$/.test(retry)?Date.now()+Number(retry)*1000:Date.parse(retry))||Date.now()+3600000));
       }
       if(!response.ok) {reports[league]="HTTP "+response.status;continue;}
+      stage="response";
       const body=await response.json();
-      const rows=Array.isArray(body)?body:body.events??body.data;
+      const rows=[body,body?.events,body?.data,body?.data?.events,body?.odds,body?.data?.odds,body?.results].find(Array.isArray);
+      if(!rows) {reports[league]="unexpected odds format";continue;}
+      stage="parse";
       const {lines,quotes}=parseSport(rows,league,Date.now());
       let assessed=[];
       if(league==="nba" && lines.length && quotes.length) {
@@ -104,7 +108,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage) {
       }
       offers.push(...flatten(lines,assessed,Date.now()));
       reports[league]??=lines.length?"current":rows.length?"no fresh matching lines":"no events";
-    } catch {reports[league]="unavailable";}
+    } catch (err) {reports[league]=stage+" "+(err?.name==="TimeoutError"?"timeout":"failed");}
   }
   const snapshot={checkedAt,offers,reports,slot};
   await env.PRIZEPICKS_BOARD.put(key,JSON.stringify(snapshot),{expirationTtl:7200});
@@ -124,6 +128,8 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const supplemental=live?snapshot.offers.filter(o=>fresh(o.observedAt,now) && Date.parse(o.eventStart)>now):[];
   const offers=[...native,...supplemental];
   const checkedAt=[native.length?board.lastSuccessfulCheckAt:null,live?snapshot.checkedAt:null].filter(Boolean).sort().at(-1);
-  return {status:offers.length?"current":live?"empty":snapshot||rows.length?"stale":"waiting",
+  const failed=live && Object.values(snapshot.reports??{}).length===8 &&
+    Object.values(snapshot.reports).every(v=>["unavailable","request failed","request timeout","response failed","parse failed"].includes(v));
+  return {retrySlot:failed?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
     checkedAt,offers,reports:snapshot?.reports,partial:true};
 }

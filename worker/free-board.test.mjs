@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parseSport,flatten,combinedFeed} from "./free-board.js";
 import {publishPicks} from "./prop-research-feed.js";
-import {freeBoardDue} from "./lppe-api.js";
+import {freeBoardDue,PrizePicksRefresh} from "./lppe-api.js";
 import {syncPlayerAvailability} from "./player-availability.js";
 import {DatabaseSync} from "node:sqlite";
 
@@ -59,4 +59,19 @@ test("SQLite unchanged hourly report only writes sync metadata, updates and remo
   players=[];
   await poll(3);
   assert.equal(db.prepare("select sum(is_current) n from player_availability_current").get().n,0);
+});
+
+test("total transport failure recovery is bounded and accepts nested events",async t=>{
+  t.mock.method(Date,"now",()=>now+120000);
+  const storage=new Map([["researchSlot",now]]);
+  storage.put=storage.set;
+  let saved;
+  const fetch=t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(options.redirect!=="manual" || typeof url!=="string") throw new Error("unexpected request");
+    return Response.json({data:{events:[]}});
+  });
+  const coordinator=new PrizePicksRefresh({storage},{PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{put:(key,v)=>saved=JSON.parse(v)}});
+  for(let n=0;n<3;n++) await coordinator.fetch(new Request("https://refresh.internal/retry-free-board",{method:"POST",body:String(now)}));
+  assert.equal(fetch.mock.callCount(),8);
+  assert.equal(saved.reports.nba,"no events");
 });
