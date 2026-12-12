@@ -805,8 +805,8 @@ export default {
     if (path === "/api/prizepicks/picks") {
       try {
         const feed=await deliveryFeed(env);
-        // Only a total transport failure can trigger one retry of this slot.
-        // Even on the DST transition: 576 + (23+2)*15 = 951 free calls.
+        // A failed or pre-upgrade snapshot can be retried once per slot.
+        // Even on the DST transition: 576 + (23+2)*16 = 976 free calls.
         if (feed.retrySlot && ctx && env.PRIZEPICKS_REFRESH && Date.now()-feed.retrySlot>=60000)
           ctx.waitUntil(refreshCoordinator(env).fetch("https://refresh.internal/retry-free-board",{
             method:"POST",body:String(feed.retrySlot)}));

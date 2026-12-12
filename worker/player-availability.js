@@ -19,7 +19,7 @@ export const AVAILABILITY_LEAGUES = Object.freeze({
 });
 
 // PropLine's free injury feed covers these eight leagues and refreshes about every ten minutes.
-// At one check every 15 minutes, the scheduled Worker uses up to 768 requests per day.
+// The scheduled Worker makes 72 checks per UTC day, up to 576 injury requests.
 export const PROPLINE_SPORTS = Object.freeze({
   nfl: "football_nfl", cfb: "football_ncaaf", nba: "basketball_nba",
   wnba: "basketball_wnba", ncaam: "basketball_ncaab", ncaaw: "basketball_ncaaw",
@@ -143,6 +143,9 @@ export function normalizePropLineInjuries(payload, leagueKey, observedAt = new D
     const row = {
       sport: league.sport, league: league.league, leagueKey, leagueLabel: league.label,
       athleteId, athlete: name, teamId: cleanText(player.team_id, 80), team,
+      ...(player.event_id && player.source_updated_at ? {
+        eventId:String(player.event_id),sourceUpdatedAt:player.source_updated_at
+      }:{}),
       position: cleanText(player.position, 60), status,
       statusCategory: category === "unknown" ? classifyAvailabilityStatus(status) : category, details,
       sourceUrl: "https://api.prop-line.com/v1/sports/" + sportKey + "/injuries",
@@ -422,7 +425,18 @@ export async function handleAvailabilityRequest(request, env) {
     const live = await latestLiveAvailability(env,leagueKey);
     if (live) {
       const league = AVAILABILITY_LEAGUES[leagueKey];
-      const records = live.records;
+      const records = [...live.records];
+      if(live.status==="ok" && ["nba","nfl","nhl"].includes(leagueKey)) {
+        try {
+          const supplement=await env.PRIZEPICKS_BOARD.get("roster-holds/v1","json");
+          const now=Date.now();
+          for(const row of supplement?.[leagueKey]??[]) {
+            const age=now-Date.parse(row.observedAt);
+            if(row.leagueKey===leagueKey && row.statusCategory==="inactive" && age>=0 && age<1800000 && Date.parse(row.eventStart)>now)
+              records.push(row);
+          }
+        } catch { /* Injury records remain usable if the extra roster is unavailable. */ }
+      }
       return jsonResponse({
         ...availabilityResponseMetadata(true),snapshotSource:"scheduled_provider",
         records:records.slice(0,1000).map(attributeSource),truncated:records.length>1000,
