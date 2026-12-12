@@ -191,7 +191,7 @@ export function assessOffers(lines,context,now) {
       starter===true ? Date.parse(lineup.checkedAt)+ageLimit : 0);
     const sharedBlockers = [held ? "availability_hold" : !availableUntil ? "availability_unverified" : null,
       !model ? "insufficient_games" : roleUncertain ? "role_uncertain" : null, marketIssue].filter(Boolean);
-    return {...row,decisions:offer.sides.map(side=>{
+    return {...row,availableUntil:held?0:availableUntil,decisions:offer.sides.map(side=>{
       const blockers = [...sharedBlockers];
       if (side.tier!=="standard") blockers.push("alternate_tier");
       if (baseline && baseline[side.side]<.60) blockers.push("market_below_threshold");

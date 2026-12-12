@@ -29,7 +29,7 @@ export async function reconcileRotations(kv,plan,results,schedule,now) {
     if(games.length!==1) {delete current[pair];continue;}
     const players=part.players.map(({id,team,player,games})=>({
       id,team,player,games:(games??[]).filter(g=>Date.parse(g.date)<now).slice(0,6)
-        .map(({date,minutes,starter,values,opponent})=>({date,minutes,starter,values,opponent}))
+        .map(({date,minutes,starter,values,opponent,home,inactive})=>({date,minutes,starter,values,opponent,home,inactive}))
     })).filter(p=>p.games.length>=4);
     if(!players.length && current[pair]?.players.length && part.partial) continue;
     current[pair]={at:now,start,event:String(games[0].id),players};

@@ -1,4 +1,5 @@
 // Exact market keys include the provider event and period. No synthetic DFS prices.
+import {splits,assists} from "./prop-insights.js";
 export const normal=x=>String(x??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const identity=o=>JSON.stringify([o.league,String(o.eventId),o.eventStart,normal(o.player),o.period,o.market,o.line]);
 const age=1800000;
@@ -78,7 +79,7 @@ export function confirmed(line,roster,injuries,now) {
   if(line.playerId && String(line.playerId)!==String(player.player_id)) return {reason:"player_id_conflict"};
   if(["inactive","scratch","scratched","out","injured"].includes(player.role)) return {reason:"availability_hold"};
   if(!team.team_abbr||player.status!=="confirmed"||team.status!=="confirmed" ||
-    !["active","starter","starting_goalie","goalie_starter"].includes(player.role) || !(t<=now&&now-t<age))
+    !["active","starter","starting_goalie","goalie_starter","bench"].includes(player.role) || !(t<=now&&now-t<age))
     return {reason:"availability_unverified"};
   const checked=when(injuries?.observedAt);
   if(injuries?.status!=="ok" || !Array.isArray(injuries.records)||!(checked<=now&&now-checked<age))
@@ -101,7 +102,7 @@ export function historyCheck(line,log,sport,now,club) {
     return {reason:"history_unavailable"};
   const games=new Map();
   for(const g of log.games) {
-    const at=when(g.commence_time),value=g.stats?.[stat];
+    const at=when(g.commence_time),value=g.stats?.[stat]??(line.league==="NHL"&&stat==="assists"?assists(g.stats?.points_nhl,g.stats?.goals):undefined);
     if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||!Number.isFinite(value)||
       !["regular","postseason","play_in"].includes(g.season_type) || !(at<Math.min(now,when(line.eventStart))) ||
       (club && normal(g.team_abbr)!==normal(club))) continue;
@@ -110,7 +111,8 @@ export function historyCheck(line,log,sport,now,club) {
     games.set(id,{value,at});
   }
   const values=[...games.values()].sort((a,b)=>a.at-b.at).slice(-20).map(g=>g.value);
-  if(values.length<8) return {reason:"insufficient_games",games:values.length};
+  const rates=splits(values,line.sides[0].side.toUpperCase(),line.line);
+  if(values.length<8) return {reason:"insufficient_games",games:values.length,rates};
   // Rolling-origin forecast error in stat units. Today's line is never used
   // as a historical sportsbook line. Compare a 5-game mean to expanding mean.
   let recent=0,base=0;
@@ -122,7 +124,7 @@ export function historyCheck(line,log,sport,now,club) {
   const more=line.sides[0].side==="more";
   const hits=values.filter(x=>more?x>line.line:x<line.line).length;
   const support=(hits+2)/(values.length+4);
-  return {games:values.length,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
+  return {games:values.length,rates,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
     reason:support<=.5 || !(more?forecast>line.line:forecast<line.line)?"history_opposes":null,support};
 }
 

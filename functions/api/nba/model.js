@@ -1,3 +1,4 @@
+import {defenses,gameReports} from "../../../worker/prop-insights.js";
 import {pregameObservations} from "../../../nba-projection-research.js";
 import {team as nbaTeamCode} from "../../../worker/prop-evidence.js";
 const json = body => Response.json(body,{headers:{"Cache-Control":"no-store"}});
@@ -96,7 +97,7 @@ async function recentNBA(request, now, part, matchup = null) {
   const today = pacificSlate.format(now);
   const through = pacificSlate.format(now + 36*3600000);
   const scope = matchup ? "matchup/"+matchup : part ?? "all";
-  const cachePath = "model-v13/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + scope;
+  const cachePath = "model-v14/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + scope;
   return cachedNBA(request,cachePath,900,async () => {
     const boards = await Promise.allSettled(dates.map(date => getJson(espnNBA + "/scoreboard?dates=" + date)));
     if (boards[1].status !== "fulfilled" || !Array.isArray(boards[1].value.events)) {
@@ -128,20 +129,24 @@ async function recentNBA(request, now, part, matchup = null) {
     for (let offset = 0; offset < games.length; offset += 6) {
       await Promise.all(games.slice(offset,offset+6).map(async game => {
         try {
-          const rows = playerBoxScores(await getJson(espnNBA + "/summary?event=" + encodeURIComponent(game.id)));
+          const summary=await getJson(espnNBA + "/summary?event=" + encodeURIComponent(game.id));
+          const rows = playerBoxScores(summary);
+          const absent=new Map(summary.boxscore.players.map(group=>[nbaTeamCode(group.team.abbreviation),
+            (group.statistics??[]).flatMap(stat=>(stat.athletes??[]).filter(a=>a.didNotPlay===true&&a.athlete?.displayName).map(a=>a.athlete.displayName))]));
           for (const {id,player,team,minutes,starter,values} of rows) {
             if (!teams.has(nbaTeamCode(team))) continue;
             const key = id + ":" + nbaTeamCode(team);
             if (!players.has(key)) players.set(key,{id:String(id),player,team,games:[]});
             const opponent = game.competitions?.[0]?.competitors?.find(entry => nbaTeamCode(entry.team?.abbreviation) !== nbaTeamCode(team));
-            players.get(key).games.push({date:game.date,minutes,starter,values,opponent:opponent?.team?.abbreviation});
+            players.get(key).games.push({date:game.date,minutes,starter,values,opponent:opponent?.team?.abbreviation,
+              inactive:absent.get(nbaTeamCode(team)),home:opponent?.homeAway==="away"?true:opponent?.homeAway==="home"?false:undefined});
           }
         } catch {
           partial = true;
         }
       }));
     }
-    return {players:[...players.values()].map(player => ({
+    return {defenses:defenses(days.flatMap(board=>board.value.events),now,nbaTeamCode),players:[...players.values()].map(player => ({
       ...player,games:pregameObservations(player.games,now,{limit:6,windowDays:matchup?21:14})
     })).filter(player => player.games.length >= 4 && (!matchup || pregameObservations(player.games,now).length>=2)),schedule,part,partial};
   });
@@ -179,21 +184,22 @@ function normalizeNBAAvailability(data) {
 async function pregameStarters(request) {
   const now=Date.now();
   const day=nbaDate(now);
-  return cachedNBA(request,"starters-v2/"+day,300,async () => {
+  return cachedNBA(request,"starters-v3/"+day,300,async () => {
     const board=await getJson(espnNBA+"/scoreboard?dates="+day);
     const games=(board.events||[]).filter(game => game.status?.type?.state==="pre" &&
       Date.parse(game.date)>now && Date.parse(game.date)-now<=3*3600000);
-    const teams=[];
+    const teams=[],reports=[];
     await Promise.allSettled(games.map(async game => {
       const summary=await getJson(espnNBA+"/summary?event="+encodeURIComponent(game.id));
       if (summary.header?.competitions?.[0]?.status?.type?.state!=="pre") return;
+      reports.push(...gameReports(summary,game,now));
       for (const group of summary.boxscore?.players || []) {
         const names=new Set((group.statistics||[]).flatMap(block=>(block.athletes||[])
           .filter(row=>row.starter===true && row.athlete?.displayName).map(row=>row.athlete.displayName)));
         if (names.size===5 && group.team?.abbreviation) teams.push({team:group.team.abbreviation,start:game.date,checkedAt:new Date(now).toISOString(),starters:[...names]});
       }
     }));
-    return {teams};
+    return {teams,reports};
   });
 }
 

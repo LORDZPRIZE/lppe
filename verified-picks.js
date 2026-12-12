@@ -18,6 +18,15 @@ function explain(doc,li,row,now) {
     if(h.windows) stats.textContent+=" Rolling test ("+h.windows+" games), mean absolute error in stat units · last five "+h.recentMAE.toFixed(2)+" · full history "+h.baselineMAE.toFixed(2);
     details.append(stats);
   }
+  const note=text=>{const item=doc.createElement("small");item.textContent=text;details.append(item);};
+  if(row.previous) note("Previous line "+row.previous.line+" at "+clock.format(Date.parse(row.previous.at))+" → "+row.line);
+  for(const r of row.history?.rates??[]) note("Last "+r.n+" at this line · "+r.hits+" hits ("+(100*r.hits/r.n).toFixed(0)+"%) · "+r.pushes+" pushes");
+  if(row.opponent) note("Opponent "+row.opponent+(row.defense?" · points allowed "+row.defense.allowed.toFixed(1)+" per game over "+row.defense.n+" games · rank "+row.defense.rank+" of "+row.defense.total+" (fewest first, 14 days)":""));
+  const c=row.context;
+  if(c) {
+    note((c.home?"Home":"Away")+" · "+(c.short?"under 36 hours since last start time":"36+ hours between games")+(c.travel===null?"":c.travel?" · venue change":" · same venue"));
+    note("Research estimate "+c.estimate.toFixed(1)+" · baseline "+c.base.toFixed(1)+" · "+c.similar+" similar schedules · "+c.without+" games missing a currently out teammate. Each adjustment requires two examples.");
+  } else if(Number.isFinite(row.history?.forecast)) note("History forecast "+row.history.forecast.toFixed(1));
   li.append(details);
 }
 export function renderVerified(doc,data,now) {
@@ -68,6 +77,8 @@ export function renderVerified(doc,data,now) {
   if(results) results.textContent=Object.entries(data.results??{}).map(([kind,r])=>
     (kind==="verified"?"Verified":"Leans")+" · "+r.win+" won, "+r.loss+" lost, "+r.push+" pushed, "+r.pending+" pending, "+r.unresolved+" unresolved"
   ).join(" | ")||"No tracked pregame selections yet.";
+  if(results) for(const a of (data.audit??[]).slice(0,8))
+    results.textContent+=" | "+a.label+" · "+a.wins+"/"+a.n+" wins · average book estimate "+(100*a.expected).toFixed(1)+"% · Brier "+a.brier.toFixed(3)+(a.review?" · review underperformance":"");
   doc.getElementById("sportReasons").textContent=current ?
     Object.entries(data.exclusions??{}).map(([r,n])=>readable(r)+" ("+n+")").join(" · ")||"No exclusions reported." : "Waiting for fresh evidence.";
   doc.getElementById("slowSports").hidden=current;

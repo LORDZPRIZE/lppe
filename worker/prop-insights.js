@@ -1,0 +1,134 @@
+export function splits(values,side,line) {
+  const rates=[];
+  for(const n of [5,10,15,20]) if(values.length>=n) {
+    const sample=values.slice(-n);
+    rates.push({n,hits:sample.filter(x=>side==="MORE"?x>line:x<line).length,
+      pushes:sample.filter(x=>x===line).length});
+  }
+  return rates;
+}
+
+const key=o=>JSON.stringify([o.sport,o.eventId,o.eventStart,o.playerId||o.player,o.market,o.period,o.side]);
+export function movement(offers,prior) {
+  const index=rows=>{
+    const map=new Map();
+    for(const row of rows) if(row.tier==="standard" && row.eventId && row.sport && Number.isFinite(row.line)) {
+      const k=key(row);
+      map.set(k,map.has(k)?null:row);
+    }
+    return map;
+  };
+  const old=index(prior);
+  for(const [k,row] of index(offers)) {
+    const prev=old.get(k);
+    if(!row||!prev||row.player!==prev.player||row.line===prev.line) continue;
+    const elapsed=Date.parse(row.observedAt)-Date.parse(prev.observedAt);
+    if(elapsed>0 && elapsed<=7200000) row.previous={line:prev.line,at:prev.observedAt};
+  }
+}
+
+// Rank recent points conceded, using completed scoreboard games only.
+export function defenses(events,now,code) {
+  const teams=new Map(),seen=new Set();
+  for(const g of events) {
+    if(!g.id||seen.has(g.id)||!g.status?.type?.completed||![2,3].includes(g.season?.type)||
+       !(Date.parse(g.date)<now && now-Date.parse(g.date)<=14*86400000)) continue;
+    const pair=g.competitions?.[0]?.competitors;
+    if(pair?.length!==2||pair.some(p=>!p.team?.abbreviation||!(Number(p.score)>0))) continue;
+    seen.add(g.id);
+    pair.forEach((p,i)=>{
+      const k=code(p.team.abbreviation),a=teams.get(k)??[];
+      a.push(Number(pair[1-i].score));
+      teams.set(k,a);
+    });
+  }
+  const rows=[...teams].filter(([,a])=>a.length>=3).map(([club,a])=>({club,n:a.length,
+    allowed:a.reduce((x,y)=>x+y,0)/a.length})).sort((a,b)=>a.allowed-b.allowed);
+  return rows.map(r=>({...r,rank:1+rows.findIndex(x=>x.allowed===r.allowed),total:rows.length}));
+}
+
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+// Research-only split using actual historical minutes in comparable roles.
+// Require both a current absence and observed games with the teammate missing.
+export function contextEstimate(games,values,start,home,absences) {
+  if(games.length<4 || games.length!==values.length || !values.every(Number.isFinite)) return;
+  const backToBack=(t,last)=>t>last && t-last<36*3600000;
+  const short=backToBack(start,Date.parse(games[0].date));
+  const venue=g=>g.home?g.club:g.opponent;
+  const current=home?games[0].club:games[0].nextOpponent;
+  const travel=current&&venue(games[0])?current!==venue(games[0]):null;
+  const comparable=[],without=[];
+  games.forEach((g,i)=>{
+    const prev=games[i+1];
+    if(prev&&typeof home==="boolean"&&g.home===home&&typeof prev.home==="boolean"&&
+       travel!==null&&venue(g)&&venue(prev)&&travel===(venue(g)!==venue(prev))&&
+       short===backToBack(Date.parse(g.date),Date.parse(prev.date))) comparable.push(values[i]);
+    if(absences.some(id=>g.inactive?.includes(id))) without.push(values[i]);
+  });
+  const base=avg(values);
+  const shrink=a=>a.length>=2?(avg(a)-base)*a.length/(a.length+6):0;
+  return {home,short,travel,similar:comparable.length,without:without.length,outs:absences.length,
+    estimate:Math.max(0,base+shrink(comparable)+shrink(without)),base};
+}
+
+export function audit(rows) {
+  const groups=new Map();
+  for(const r of rows) {
+    if(!["win","loss"].includes(r.result)||!(r.consensus>=0&&r.consensus<=1)||!Number.isFinite(r.consensus)) continue;
+    const band=Math.floor(r.consensus*10)*10;
+    for(const label of [r.kind+" "+band+"–"+(band+10)+"% book estimate",r.kind+" "+r.league+" "+r.market+" "+r.side]) {
+      const a=groups.get(label)??{label,n:0,wins:0,expected:0,error:0};
+      const win=Number(r.result==="win");
+      a.n++;a.wins+=win;a.expected+=r.consensus;a.error+=(r.consensus-win)**2;
+      groups.set(label,a);
+    }
+  }
+  return [...groups.values()].filter(a=>a.n>=30).map(a=>{
+    const {n,wins,expected,error}=a,p=wins/n,z=1.96;
+    const upper=(p+z*z/(2*n)+z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n);
+    return {label:a.label,n,wins,expected:expected/n,brier:error/n,review:upper<expected/n};
+  }).sort((a,b)=>Number(b.review)-Number(a.review)||b.n-a.n);
+}
+
+export function assists(points,goals) {
+  if(Number.isSafeInteger(points)&&Number.isSafeInteger(goals)&&points>=goals&&goals>=0) return points-goals;
+}
+
+// Reuse only prior completed samples for the same player and club. Keep
+// verification on its original short window. No roster evidence is retained.
+export async function rollingNBA(players,kv,now,code) {
+  const key="nba/rolling-splits/v1";
+  const saved=await kv.get(key,"json")??[];
+  const recent=t=>t<now&&now-t<90*86400000;
+  const index=new Map(saved.map(([id,rows])=>[id,new Map(rows.filter(([t])=>recent(t)))]).filter(([,m])=>m.size));
+  for(const p of players) {
+    if(!p.id||!p.team) continue;
+    const id=JSON.stringify([p.id,code(p.team)]),rows=index.get(id)??new Map();
+    for(const g of p.games??[]) {
+      const t=Date.parse(g.date);
+      if(!recent(t)||!(g.minutes>0)||g.values?.length!==4||!g.values.every(Number.isFinite)) continue;
+      if(rows.has(t)&&JSON.stringify(rows.get(t))!==JSON.stringify(g.values)) rows.set(t,null);
+      else rows.set(t,g.values);
+    }
+    const latest=[...rows].sort(([a],[b])=>b-a).slice(0,20);
+    index.set(id,new Map(latest));
+    p.rolling=latest.map(([,v])=>v).filter(Boolean).reverse();
+  }
+  if(players.length) await kv.put(key,JSON.stringify([...index].map(([k,m])=>[k,[...m]])),{expirationTtl:90*86400});
+}
+
+export function gameReports(summary,game,now) {
+  if(String(summary.header?.id)!==String(game.id)||summary.header?.competitions?.[0]?.status?.type?.state!=="pre"||
+     !(Date.parse(game.date)>now)||!Array.isArray(summary.injuries)) return [];
+  const rows=[];
+  for(const group of summary.injuries) {
+    if(!group.team?.abbreviation||!Array.isArray(group.injuries)) continue;
+    for(const r of group.injuries) {
+      const t=Date.parse(r.date);
+      if(!r.athlete?.displayName||!r.athlete.id||!r.status||!(t<=now&&now-t<1800000)) continue;
+      rows.push({player:r.athlete.displayName,id:String(r.athlete.id),team:group.team.abbreviation,
+        eventStart:game.date,status:r.status,updatedAt:r.date});
+    }
+  }
+  return rows;
+}
