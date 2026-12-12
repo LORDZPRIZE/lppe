@@ -159,8 +159,12 @@ export function assessOffers(lines,context,now) {
     row.playerId=String(player.id);
     const [columns,floor]=markets.get(stat);
     const value=values=>columns.reduce((sum,column)=>sum+values[column],0);
-    const gamesBefore=pregameObservations(player.games,now,{limit:6})
+    const observations=windowDays=>pregameObservations(player.games,now,{limit:6,windowDays})
       .filter(item=>Number.isFinite(value(item.values ?? [])));
+    const recent=observations(14);
+    // Require two recent games for role evidence and at least four total.
+    // Supplement a short slate only. Never replace a complete recent sample.
+    const gamesBefore=recent.length>=2 && recent.length<4 ? observations(21) : recent;
     const values=gamesBefore.map(item=>value(item.values));
     const model=values.length>=4 ? boxProbability(offer.line,values,floor) : null;
     const lineup=pregameStarter(starters,club,row.start,now);

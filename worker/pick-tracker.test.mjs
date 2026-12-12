@@ -63,7 +63,7 @@ test("three lookups rotate through new players and reuse prior final stats",asyn
   const store=kv();
   const inputs=Array.from({length:5},(_,i)=>({line:{...offer,player:"Player"+i,playerId:"p"+i,id:"x",sides:[{tier:"standard",side:"more"}]},
     sport:"hockey_nhl",offer:{...offer},price:{score:.63,prices:[{},{}],spread:0,until:now+10000},availability:{club:"ABC",until:now+20000}}));
-  const get=async path=>({sport_key:"hockey_nhl",player_name:"Player"+path.split("/")[2].slice(1),
+  const get=async path=>({sport_key:"hockey_nhl",player_name:decodeURIComponent(path.split("/")[2]),
     games:Array.from({length:10},(_,i)=>({event_id:i+1,status:"final",season_type:"regular",team_abbr:"ABC",
       commence_time:iso(-86400000*(i+1)),stats:{shots_on_goal:i<7?3:1}}))});
   assert.equal((await enrich(inputs,store,get,now)).calls,3);
@@ -85,4 +85,42 @@ test("fresh inactive lineup supplements are held automatically on DFS, expired h
   const data=await (await handleAvailabilityRequest(new Request("https://worker.test/api/availability?league=nba"),env)).json();
   assert.equal(data.records.length,1);
   assert.ok(availabilityHoldIds([{name:"Test Player",id:"X",team:"BOS"}],data.records,"NBA").has("X"));
+});
+
+test("look up a name with accents and check returned identity before scoring",async t=>{
+  t.mock.method(Date,"now",()=>now);
+  const entry={line:{...offer,player:"José Test",id:"a",sides:[{tier:"standard",side:"more"}]},sport:"hockey_nhl",offer:{...offer},
+    price:{spread:0,prices:[{},{}],score:.66,until:now+30000},availability:{until:now+30000}};
+  const output=await enrich([entry],kv(),async path=>{
+    assert.equal(path,"hockey_nhl/players/Jos%C3%A9%20Test/games?limit=20");
+    return {sport_key:"hockey_nhl",player_name:"Wrong Player",games:[]};
+  },now);
+  assert.equal(output.misses.history_identity_mismatch,1);
+  assert.equal(entry.offer.score,undefined);
+});
+test("targeted NBA history can bridge a break without using future games or relaxing minimums",async t=>{
+  const {onRequestGet}=await import("../functions/api/nba/model.js");
+  const {assessOffers}=await import("./prop-evidence.js");
+  t.mock.method(Date,"now",()=>now);
+  const old=globalThis.caches;
+  globalThis.caches={default:{match:async()=>null,put:async()=>{}}};
+  t.after(()=>{globalThis.caches=old});
+  const days=[-1,-3,-15,-17,0];
+  const dates=days.map(d=>iso(d*86400000+3600000));
+  const games=dates.map((date,i)=>({date,id:String(i+1),season:{type:2},status:{type:{state:i===4?"pre":"post",completed:i!==4}},
+    competitions:[{competitors:[{team:{abbreviation:"NY"}},{team:{abbreviation:"MIA"}}]}]}));
+  const fetch=t.mock.method(globalThis,"fetch",async url=>{
+    if(url.includes("/scoreboard")) return Response.json({events:games.filter(g=>url.endsWith(g.date.slice(0,10).replaceAll("-","")))});
+    return Response.json({boxscore:{players:[{team:{abbreviation:"NYK"},statistics:[{keys:["minutes","points","rebounds","assists","threePointFieldGoalsMade-threePointFieldGoalsAttempted"],
+      athletes:[{athlete:{id:"p",displayName:"Sample"},stats:["30","16","3","2","1-3"],starter:true}]}]}]}});
+  });
+  const data=await (await onRequestGet({request:new Request("https://lppe.pages.dev/api/nba/model?matchup=MIA-NYK")})).json();
+  assert.equal(data.players[0].games.length,4);
+  assert.ok(fetch.mock.callCount()<=40);
+  const line={...offer,player:"Sample",team:"NYK",opponent:"MIA",league:"NBA",market:"Points",eventStart:dates.at(-1),sides:[{tier:"standard",side:"more"}]};
+  const [result]=assessOffers([line],data,now);
+  assert.equal(result.history.length,4);
+  assert.notEqual(result.decisions[0].status,"eligible");
+  data.players[0].games.splice(0,1);
+  assert.equal(assessOffers([line],data,now)[0].history.length,1);
 });

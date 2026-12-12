@@ -63,10 +63,10 @@ function slateGames(events,today,through,part) {
   return part === null ? games : games.filter((_,index) => index % 2 === part);
 }
 
-function sampleCompletedGames(events, teams, limit) {
+function sampleCompletedGames(events, teams, limit, normalize = code => code) {
   const candidates = [...events].sort((a,b) => Date.parse(b.date) - Date.parse(a.date))
     .map(game => ({game, clubs:(game.competitions?.[0]?.competitors ?? [])
-      .map(entry => entry.team?.abbreviation).filter(club => teams.has(club))}));
+      .map(entry => normalize(entry.team?.abbreviation)).filter(club => teams.has(club))}));
   const counts = new Map([...teams].map(club => [club,0]));
   const selected = [];
   while (candidates.length && selected.length < limit) {
@@ -90,11 +90,13 @@ function sampleCompletedGames(events, teams, limit) {
 const matchupKey = teams => teams.map(nbaTeamCode).sort().join("-");
 
 async function recentNBA(request, now, part, matchup = null) {
-  const dates = [...new Set(Array.from({length:15},(_,day) => nbaDate(now + (1-day) * 86400000)))];
+  // Targeted calls have an 18-summary budget, leaving room for an extra
+  // week of schedules during breaks. Full slate calls remain 15 + 33.
+  const dates = [...new Set(Array.from({length:matchup?22:15},(_,day) => nbaDate(now + (1-day) * 86400000)))];
   const today = pacificSlate.format(now);
   const through = pacificSlate.format(now + 36*3600000);
   const scope = matchup ? "matchup/"+matchup : part ?? "all";
-  const cachePath = "model-v12/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + scope;
+  const cachePath = "model-v13/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + scope;
   return cachedNBA(request,cachePath,900,async () => {
     const boards = await Promise.allSettled(dates.map(date => getJson(espnNBA + "/scoreboard?dates=" + date)));
     if (boards[1].status !== "fulfilled" || !Array.isArray(boards[1].value.events)) {
@@ -108,19 +110,19 @@ async function recentNBA(request, now, part, matchup = null) {
         id:game.id,start:game.date,
         teams:(game.competitions?.[0]?.competitors || []).map(entry => entry.team?.abbreviation).filter(Boolean)
       })).filter(game => game.teams.length === 2 && (!matchup || matchupKey(game.teams)===matchup));
-    const teams = new Set(schedule.flatMap(game => game.teams));
+    const teams = new Set(schedule.flatMap(game => game.teams.map(nbaTeamCode)));
     if (!teams.size) return {players:[],schedule,part,partial:days.length < dates.length};
     const finished = new Map();
     for (const board of days) {
       for (const game of board.value.events) {
         if (regular(game) && game.status?.type?.completed && Date.parse(game.date) < now &&
-            (game.competitions?.[0]?.competitors || []).some(entry => teams.has(entry.team?.abbreviation))) {
+            (game.competitions?.[0]?.competitors || []).some(entry => teams.has(nbaTeamCode(entry.team?.abbreviation)))) {
           finished.set(game.id,game);
         }
       }
     }
     // Reserve room under the Worker subrequest limit and bound provider concurrency.
-    const games = sampleCompletedGames(finished.values(),teams,matchup ? 18 : 33);
+    const games = sampleCompletedGames(finished.values(),teams,matchup ? 18 : 33,nbaTeamCode);
     const players = new Map();
     let partial = games.length < finished.size || days.length < dates.length;
     for (let offset = 0; offset < games.length; offset += 6) {
@@ -128,10 +130,10 @@ async function recentNBA(request, now, part, matchup = null) {
         try {
           const rows = playerBoxScores(await getJson(espnNBA + "/summary?event=" + encodeURIComponent(game.id)));
           for (const {id,player,team,minutes,starter,values} of rows) {
-            if (!teams.has(team)) continue;
-            const key = id + ":" + team;
+            if (!teams.has(nbaTeamCode(team))) continue;
+            const key = id + ":" + nbaTeamCode(team);
             if (!players.has(key)) players.set(key,{id:String(id),player,team,games:[]});
-            const opponent = game.competitions?.[0]?.competitors?.find(entry => entry.team?.abbreviation !== team);
+            const opponent = game.competitions?.[0]?.competitors?.find(entry => nbaTeamCode(entry.team?.abbreviation) !== nbaTeamCode(team));
             players.get(key).games.push({date:game.date,minutes,starter,values,opponent:opponent?.team?.abbreviation});
           }
         } catch {
@@ -140,8 +142,8 @@ async function recentNBA(request, now, part, matchup = null) {
       }));
     }
     return {players:[...players.values()].map(player => ({
-      ...player,games:pregameObservations(player.games,now,{limit:6})
-    })).filter(player => player.games.length >= 4),schedule,part,partial};
+      ...player,games:pregameObservations(player.games,now,{limit:6,windowDays:matchup?21:14})
+    })).filter(player => player.games.length >= 4 && (!matchup || pregameObservations(player.games,now).length>=2)),schedule,part,partial};
   });
 }
 
