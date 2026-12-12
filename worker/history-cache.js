@@ -7,7 +7,7 @@ function priority(c) {
   const best=c.price.score>=.60&&c.offer.books>=2;
   return (best?4:0)+(c.availability.until?2:0)+(c.offer.books>=2?1:0)+c.price.score;
 }
-export async function enrich(candidates,kv,lookup,now) {
+export async function enrich(candidates,kv,lookup,now,limit=3) {
   let cache=[];
   try { cache=await kv.get(key,"json")??[]; } catch {}
   const saved=new Map((Array.isArray(cache)?cache:[]).filter(([,v])=>v.time<=now && now-v.time<6*3600000));
@@ -15,13 +15,19 @@ export async function enrich(candidates,kv,lookup,now) {
     Date.parse(c.line.eventStart)>now && c.price.until>now && c.price.spread<=.1 &&
     !["availability_hold","player_id_conflict","ambiguous_player"].includes(c.availability.reason));
   const eligible=pool.sort((a,b)=>priority(b)-priority(a));
+  // Give each sport one turn before a second player in any sport.
+  const sports=[...new Set(eligible.map(c=>c.sport))];
+  const offset=Math.floor(now/1800000)%Math.max(1,sports.length);
+  const leading=[...sports.slice(offset),...sports.slice(0,offset)].map(s=>
+    eligible.find(c=>c.sport===s&&!saved.has(identity(c)))).filter(Boolean);
+  const front=new Set(leading);
   const seen=new Set();
   const misses=new Map();
   let calls=0,reused=0,assessed=0;
-  for(const c of eligible) {
+  for(const c of [...leading,...eligible.filter(c=>!front.has(c))]) {
     const {offer,line,sport,price,availability}=c;
     const id=identity(c);
-    if(!saved.has(id) && !seen.has(id) && calls<3) {
+    if(!saved.has(id) && !seen.has(id) && calls<limit) {
       // Game logs use the displayed name. Cross-check any returned ID rather
       // than assuming an odds-feed ID is a valid player path.
       const player=String(line.player).trim();

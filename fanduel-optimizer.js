@@ -1,4 +1,4 @@
-import {contestHandle, finalizedField, percentilePlaces, rankSummary} from "./fanduel-contest-metrics.js";
+import {wilsonInterval, contestHandle, finalizedField, percentilePlaces, rankSummary} from "./fanduel-contest-metrics.js";
 
 export const roster = [
   ["PG", ["PG"]], ["SG", ["SG"]], ["SF", ["SF"]], ["PF", ["PF"]], ["C", ["C"]],
@@ -847,4 +847,41 @@ export function batchSensitivity(pairs) {
   const count=pairs.reduce((s,[,,n])=>s+n,0);
   const deltas=pairs.map(([a,b,n])=>(total-a+b)/(count-n));
   return {low:Math.min(...deltas),high:Math.max(...deltas)};
+}
+
+// Shrink simulated player shares toward imported estimates. The 50-entry
+// weight is a diagnostic assumption, never a change to the objective.
+export function fieldSignals(lineup,forecast,size) {
+  const copies=lineup.tournament?.duplicates;
+  if(!Number.isInteger(size)||size<1||!Number.isInteger(copies)||copies<0||copies>size||!Array.isArray(forecast)) return;
+  const lookup=new Map(forecast.map(p=>[p.id,p]));
+  const shares=lineup.picks.map(({player})=>lookup.get(player.id));
+  if(!shares.length||shares.some(p=>!Number.isFinite(p?.estimate)||p.estimate<0||p.estimate>1)) return;
+  const blended=shares.map(p=>Number.isFinite(p.input)&&p.input>=0&&p.input<=1?
+    (p.estimate*size+50*p.input)/(size+50):p.estimate);
+  return {average:blended.reduce((a,b)=>a+b,0)/blended.length,rate:copies/size,range:wilsonInterval(copies,size)};
+}
+
+// Select subsets before accessing outcomes. Caller supplies the lock-matched,
+// finalized first pregame portfolio from pairHeldOut.
+export function replaySubsets(snapshot,rows) {
+  if(!(Date.parse(snapshot?.capturedAt)<Date.parse(snapshot?.lockAt))||!Array.isArray(snapshot.lineups)||
+    snapshot.lineups.length<2||snapshot.lineups.length!==snapshot.requested) return [];
+  const estimates=new Map((snapshot.ownershipForecast??[]).map(p=>[p.id,p.estimate]));
+  const pool=snapshot.lineups.map(players=>({
+    players,points:players.reduce((n,p)=>n+p.points,0),
+    popularity:players.reduce((n,p)=>n+(estimates.get(p.id)??p.ownership??NaN),0)
+  }));
+  if(pool.some(a=>a.players.length!==9||new Set(a.players.map(p=>p.id)).size!==9||
+    a.players.some(p=>!p.id||!Number.isFinite(p.points)))) return [];
+  const k=Math.ceil(pool.length/2);
+  const plans=[["Original order",pool.slice(0,k)],["Highest projection",[...pool].sort((a,b)=>b.points-a.points).slice(0,k)]];
+  if(pool.every(a=>Number.isFinite(a.popularity))) plans.push(["Lower ownership",[...pool].sort((a,b)=>a.popularity-b.popularity).slice(0,k)]);
+  const field=finalizedField(rows),actual=contestPlayerScores(rows);
+  if(!field||pool.some(a=>a.players.some(p=>!Number.isFinite(actual.get(p.id))))) return [];
+  return plans.map(([label,items])=>{
+    const scores=items.map(a=>Math.round(100*a.players.reduce((n,p)=>n+actual.get(p.id),0)));
+    const best=Math.max(...scores);
+    return {label,k,mean:scores.reduce((s,x)=>s+x,0)/k/100,bestRank:1+field.filter(p=>Math.round(Number(p.points)*100)>best).length};
+  });
 }

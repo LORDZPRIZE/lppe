@@ -65,7 +65,8 @@ export function confirmed(line,roster,injuries,now) {
   // confirm participation. Accept explicit current game-specific clearance.
   if(!entries.length && line.playerId && line.eventId && injuries?.status==="ok") {
     const cleared=(injuries.records??[]).filter(r=>r.eventId===String(line.eventId) &&
-      String(r.athleteId)===String(line.playerId) && normal(r.athlete)===normal(line.player) && r.team &&
+      (String(r.athleteId)===String(line.playerId) ||
+        (["CFB","CBB","WCBB"].includes(line.league)&&r.conference && /^\d+$/.test(r.athleteId)&&"espn:"+r.athleteId===line.playerId)) && normal(r.athlete)===normal(line.player) && r.team &&
       ["active","available"].includes(r.statusCategory) && /^(active|available)$/i.test(r.status));
     if(cleared.length===1) {
       const row=cleared[0],t=when(row.sourceUpdatedAt),checked=when(injuries.observedAt);
@@ -73,14 +74,14 @@ export function confirmed(line,roster,injuries,now) {
         return {until:Math.min(t,checked)+age,club:row.team,playerId:line.playerId};
     }
   }
-  if(entries.length!==1) return {reason:entries.length?"ambiguous_player":"availability_unverified"};
+  if(entries.length!==1) return {reason:entries.length?"ambiguous_player":"availability_unverified",detail:roster?.failure?"lineup_request_failed":!roster?.games?"no_lineup_feed":roster.games.some(g=>String(g.event_id)===String(line.eventId))?"player_not_listed":"game_not_listed"};
   const {team,player}=entries[0],t=when(team.updated_at);
   if(normal(player.player_name)!==normal(line.player)) return {reason:"player_id_conflict"};
   if(line.playerId && String(line.playerId)!==String(player.player_id)) return {reason:"player_id_conflict"};
   if(["inactive","scratch","scratched","out","injured"].includes(player.role)) return {reason:"availability_hold"};
   if(!team.team_abbr||player.status!=="confirmed"||team.status!=="confirmed" ||
     !["active","starter","starting_goalie","goalie_starter","bench"].includes(player.role) || !(t<=now&&now-t<age))
-    return {reason:"availability_unverified"};
+    return {reason:"availability_unverified",detail:team.status!=="confirmed"||player.status!=="confirmed"?"lineup_expected":!(t<=now&&now-t<age)?"lineup_timestamp_stale":"role_unconfirmed"};
   const checked=when(injuries?.observedAt);
   if(injuries?.status!=="ok" || !Array.isArray(injuries.records)||!(checked<=now&&now-checked<age))
     return {reason:"injury_report_unavailable"};

@@ -144,7 +144,8 @@ export function normalizePropLineInjuries(payload, leagueKey, observedAt = new D
       sport: league.sport, league: league.league, leagueKey, leagueLabel: league.label,
       athleteId, athlete: name, teamId: cleanText(player.team_id, 80), team,
       ...(player.event_id && player.source_updated_at ? {
-        eventId:String(player.event_id),sourceUpdatedAt:player.source_updated_at
+        eventId:String(player.event_id),sourceUpdatedAt:player.source_updated_at,
+        ...(player.source==="conference_report"&&!player.player_id&&player.espn_athlete_id?{conference:true}:{})
       }:{}),
       position: cleanText(player.position, 60), status,
       statusCategory: category === "unknown" ? classifyAvailabilityStatus(status) : category, details,

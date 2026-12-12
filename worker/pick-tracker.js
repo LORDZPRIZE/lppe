@@ -1,5 +1,6 @@
 // Keep pregame observations distinct from final box scores. Only track a
 // selection's first publication. Never reconstruct past lines from results.
+import {lastLines,compareModels} from "./board-review.js";
 import {audit,assists} from "./prop-insights.js";
 import {normal,statFor} from "./sport-checks.js";
 import {publishPicks} from "./prop-research-feed.js";
@@ -13,6 +14,7 @@ export function capture(state,snapshot,now) {
        !/^[a-z0-9_]+$/.test(o.sport)||!/^[a-z0-9_-]+$/i.test(o.eventId)) continue;
     const {sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market}=o;
     state.rows.push({sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market,
+      opening:o.opening,base:o.context?.base,adjusted:o.context?.estimate,minutesForecast:o.workload?.forecast,
       kind,consensus:snapshot.offers.find(x=>id(x)===id(o)&&x.line===line&&x.side===side&&x.observedAt===observedAt)?.reference,
       capturedAt:now,result:"pending"});
     known.add(id(o));
@@ -44,7 +46,7 @@ export function summarize(rows) {
   }
   return result;
 }
-export async function track(kv,snapshot,lookup,now) {
+export async function track(kv,snapshot,lookup,now,grade=true) {
   const state=await kv.get(key,"json")??{rows:[]};
   // Preserve old segments separately before rolling the current sample.
   const archived=state.rows.filter(r=>now-r.capturedAt>=30*24*hour);
@@ -53,10 +55,11 @@ export async function track(kv,snapshot,lookup,now) {
     state.rows=state.rows.filter(r=>now-r.capturedAt<30*24*hour);
   }
   capture(state,snapshot,now);
+  lastLines(state.rows,snapshot.offers,now);
   const due=state.rows.filter(r=>r.result==="pending" && Date.parse(r.eventStart)+5*hour<now &&
     (!r.lastCheck || now-r.lastCheck>=6*hour)).sort((a,b)=>(a.lastCheck??0)-(b.lastCheck??0));
   const first=due[0];
-  if(first) {
+  if(grade && first) {
     const box=await lookup(first.sport+"/events/"+first.eventId+"/stats");
     for(const row of due) if(row.sport===first.sport && row.eventId===first.eventId) {
       settle(row,box,now);
@@ -65,6 +68,7 @@ export async function track(kv,snapshot,lookup,now) {
     }
   }
   await kv.put(key,JSON.stringify(state));
+  snapshot.models=compareModels(state.rows,now);
   snapshot.audit=audit(state.rows);
   return summarize(state.rows);
 }

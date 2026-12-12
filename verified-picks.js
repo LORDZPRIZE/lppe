@@ -19,6 +19,13 @@ function explain(doc,li,row,now) {
     details.append(stats);
   }
   const note=text=>{const item=doc.createElement("small");item.textContent=text;details.append(item);};
+  const gap=row.lineComparison;
+  if(gap?.until>now) note("Median line "+gap.median+" at "+gap.count+" books · "+Math.abs(gap.gap)+" "+(gap.gap>0?"easier":"harder")+" on this side. Prices may differ.");
+  if(row.workload) note("Recent workload · "+row.workload.minutes.toFixed(1)+" projected minutes · "+row.workload.forecast.toFixed(1)+" at that workload");
+  for(const [label,a] of [["Team",row.environment],["Opponent",row.opposingEnvironment]]) if(a)
+    note(label+" · "+a.pace.toFixed(1)+" estimated possessions per game · margin of 15+ in "+a.large+" of "+a.n+" recent regulation games");
+  if(row.links?.length) note("Shared exposure · "+row.links.join(", "));
+  if(row.opening) note("First observed line "+row.opening.line+" · "+clock.format(Date.parse(row.opening.at)));
   if(row.previous) note("Previous line "+row.previous.line+" at "+clock.format(Date.parse(row.previous.at))+" → "+row.line);
   for(const r of row.history?.rates??[]) note("Last "+r.n+" at this line · "+r.hits+" hits ("+(100*r.hits/r.n).toFixed(0)+"%) · "+r.pushes+" pushes");
   if(row.opponent) note("Opponent "+row.opponent+(row.defense?" · points allowed "+row.defense.allowed.toFixed(1)+" per game over "+row.defense.n+" games · rank "+row.defense.rank+" of "+row.defense.total+" (fewest first, 14 days)":""));
@@ -41,6 +48,7 @@ export function renderVerified(doc,data,now) {
     for (const row of [...data.picks,...(data.research??[])].slice(0,10)) {
       const unverified=!data.picks.includes(row);
       if(unverified && !(row.quoteExpiry>now)) continue;
+      if(row.lineComparison?.until>now) next=Math.min(next,row.lineComparison.until);
       if(row.quoteExpiry>now) next=Math.min(next,row.quoteExpiry);
       const start=Date.parse(row.eventStart),seen=Date.parse(row.observedAt);
       if (row.expiresAt!==undefined && !(row.expiresAt>now)) continue;
@@ -53,7 +61,7 @@ export function renderVerified(doc,data,now) {
       const badge=doc.createElement("small");
       if(unverified) {
         const availability=row.confirmedUntil>now?"Lineup confirmed":"Availability unconfirmed";
-        badge.textContent="Lean · "+row.books+(row.books===1?" book":" books")+" at this line · "+availability;
+        badge.textContent=(row.watch?"Watchlist lean · ":"Lean · ")+row.books+(row.books===1?" book":" books")+" at this line · "+availability;
         if(row.confirmedUntil>now) next=Math.min(next,row.confirmedUntil);
       } else {
         verified++;
@@ -77,6 +85,11 @@ export function renderVerified(doc,data,now) {
   if(results) results.textContent=Object.entries(data.results??{}).map(([kind,r])=>
     (kind==="verified"?"Verified":"Leans")+" · "+r.win+" won, "+r.loss+" lost, "+r.push+" pushed, "+r.pending+" pending, "+r.unresolved+" unresolved"
   ).join(" | ")||"No tracked pregame selections yet.";
+  if(results && data.models) {
+    const m=data.models;
+    results.textContent+=" | First observed vs last observed within 30 minutes of start · "+m.late+" comparisons, "+m.better+" favorable, "+m.same+" unchanged";
+    for(const a of m.paired) results.textContent+=" | "+a.name+" · mean absolute errors over "+a.n+" matched finals · baseline "+a.base.toFixed(2)+", context "+a.adjusted.toFixed(2)+", minutes "+a.minutesForecast.toFixed(2);
+  }
   if(results) for(const a of (data.audit??[]).slice(0,8))
     results.textContent+=" | "+a.label+" · "+a.wins+"/"+a.n+" wins · average book estimate "+(100*a.expected).toFixed(1)+"% · Brier "+a.brier.toFixed(3)+(a.review?" · review underperformance":"");
   doc.getElementById("sportReasons").textContent=current ?
@@ -98,7 +111,27 @@ export function renderVerified(doc,data,now) {
 }
 
 if (typeof document!=="undefined") {
-  let timer,sequence=0;
+  let timer,sequence=0,search=0;
+  document.getElementById("checkProp")?.addEventListener("submit",async e=>{
+    e.preventDefault();
+    const id=++search,output=document.getElementById("checkOutput");
+    output.textContent="Checking current offers…";
+    try {
+      const query=document.getElementById("checkPlayer").value.trim();
+      const res=await fetch("https://lppe-api.lord-joseph.workers.dev/api/prizepicks/check?player="+encodeURIComponent(query),
+        {cache:"no-store",signal:AbortSignal.timeout(8000)});
+      if(!res.ok) throw Error();
+      const data=await res.json();
+      if(id!==search) return;
+      output.textContent=data.status!=="current"?"Fresh board unavailable":!data.rows.length?"No fresh same-day matches":"Snapshot · up to 30 matches. Check again for updates.";
+      for(const r of data.rows) {
+        const p=document.createElement("p");
+        p.textContent=[r.league,r.player,r.market,r.period,r.tier,r.side+" "+r.line,clock.format(Date.parse(r.observedAt)),
+          r.reasons.map(readable).join(", ")||"Passed verification"].join(" · ");
+        output.append(p);
+      }
+    } catch {if(id===search) output.textContent="Offer check unavailable. Try again.";}
+  });
   async function refresh(){
     const id=++sequence;
     const button=document.getElementById("retrySports");
