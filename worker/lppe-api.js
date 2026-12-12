@@ -180,7 +180,7 @@ async function loadPropContext(env,board,{cachedQuotesOnly=false,rotate=false}={
     .map(row=>[row.id,row])).values()];
   if(plan) parts.push(...await reconcileRotations(env.PRIZEPICKS_BOARD,plan,targeted,schedule,now));
   const players=mergePropHistory(parts);
-  return {schedule,players,defenses:first?.defenses??second?.defenses,availability,starters:starters?.teams,quotes:sportsbook?.lines};
+  return {schedule,players,defenses:first?.defenses??second?.defenses,availability,gameReports:starters?.reports,starters:starters?.teams,quotes:sportsbook?.lines};
 }
 
 const latePropEvidenceCron = "10,25,40,55 * * * *";

@@ -1,5 +1,5 @@
 // Exact market keys include the provider event and period. No synthetic DFS prices.
-import {splits} from "./prop-insights.js";
+import {splits,assists} from "./prop-insights.js";
 export const normal=x=>String(x??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const identity=o=>JSON.stringify([o.league,String(o.eventId),o.eventStart,normal(o.player),o.period,o.market,o.line]);
 const age=1800000;
@@ -102,7 +102,7 @@ export function historyCheck(line,log,sport,now,club) {
     return {reason:"history_unavailable"};
   const games=new Map();
   for(const g of log.games) {
-    const at=when(g.commence_time),value=g.stats?.[stat];
+    const at=when(g.commence_time),value=g.stats?.[stat]??(line.league==="NHL"&&stat==="assists"?assists(g.stats?.points_nhl,g.stats?.goals):undefined);
     if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||!Number.isFinite(value)||
       !["regular","postseason","play_in"].includes(g.season_type) || !(at<Math.min(now,when(line.eventStart))) ||
       (club && normal(g.team_abbr)!==normal(club))) continue;

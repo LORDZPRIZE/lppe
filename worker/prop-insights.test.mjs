@@ -49,3 +49,38 @@ test("paired simulation detects a one-batch reversal",()=>{
   assert.deepEqual(batchSensitivity([[8,2,10],[1,2,10],[1,2,10]]),{low:-.1,high:.25});
   assert.equal(batchSensitivity([[1,2,3]]),null);
 });
+
+import {gameReports,rollingNBA} from "./prop-insights.js";
+import {settle} from "./pick-tracker.js";
+test("exact NHL points and goals can settle assists without guessing missing or conflicting goals",()=>{
+  const row={...o,league:"NHL",sport:"hockey_nhl",market:"Assists",line:.5,result:"pending",capturedAt:now};
+  const pt={player_id:"a",player_name:"A",stat_type:"points_nhl",stat_value:2};
+  const goal={...pt,stat_type:"goals",stat_value:1};
+  const grade=stats=>settle(row,{id:7,sport_key:row.sport,status:"final",commence_time:o.eventStart,stats},now+7200000);
+  for(const stats of [[pt],[pt,goal,goal],[pt,{...goal,player_id:"b"}],[pt,{...goal,stat_value:3}]]) {
+    grade(stats);assert.equal(row.result,"pending");
+  }
+  grade([pt,goal]);assert.equal(row.result,"win");
+});
+test("NBA rolling history deduplicates, excludes future and team changes and keeps 20",async()=>{
+  let saved;
+  const kv={get:async()=>saved,put:async(k,s)=>saved=JSON.parse(s)};
+  const p={id:"1",team:"A",games:Array.from({length:23},(_,i)=>({date:iso((1-i)*86400000),minutes:33,values:[i,1,2,3]}))};
+  await rollingNBA([p],kv,now,String);
+  assert.equal(p.rolling.length,20);
+  assert.equal(p.rolling.at(-1)[0],2);
+  p.games=p.games.slice(2,5);
+  await rollingNBA([p],kv,now,String);
+  assert.equal(p.rolling.length,20);
+  p.team="B";
+  await rollingNBA([p],kv,now,String);
+  assert.equal(p.rolling.length,3);
+});
+test("game report preserves source date and rejects a different event or stale report",()=>{
+  const r={date:iso(-1000),status:"Available",athlete:{id:"1",displayName:"A"}};
+  const s={header:{id:7,competitions:[{status:{type:{state:"pre"}}}]},injuries:[{team:{abbreviation:"ABC"},injuries:[r]}]};
+  const read=id=>gameReports(s,{id,date:o.eventStart},now);
+  assert.equal(read(7)[0].updatedAt,r.date);
+  assert.deepEqual(read(8),[]);
+  r.date=iso(-1800000);assert.deepEqual(read(7),[]);
+});

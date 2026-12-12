@@ -1,6 +1,6 @@
 // Keep pregame observations distinct from final box scores. Only track a
 // selection's first publication. Never reconstruct past lines from results.
-import {audit} from "./prop-insights.js";
+import {audit,assists} from "./prop-insights.js";
 import {normal,statFor} from "./sport-checks.js";
 import {publishPicks} from "./prop-research-feed.js";
 const key="prop-tracker/v1",hour=3600000;
@@ -24,8 +24,14 @@ export function settle(row,box,now) {
      Date.parse(box.commence_time)!==Date.parse(row.eventStart) || !Array.isArray(box.stats)) return;
   const matches=box.stats.filter(s=>s.stat_type===statFor(row) && normal(s.player_name)===normal(row.player) &&
     (!row.playerId || !s.player_id || String(s.player_id)===String(row.playerId)));
-  if(matches.length!==1 || !Number.isFinite(matches[0].stat_value)) return;
-  const actual=matches[0].stat_value;
+  let actual=matches.length===1?matches[0].stat_value:undefined;
+  if(!matches.length && row.league==="NHL" && row.market==="Assists" && row.playerId) {
+    const stat=type=>box.stats.filter(s=>s.stat_type===type && String(s.player_id)===String(row.playerId) &&
+      normal(s.player_name)===normal(row.player));
+    const pts=stat("points_nhl"),goals=stat("goals");
+    if(pts.length===1 && goals.length===1) actual=assists(pts[0].stat_value,goals[0].stat_value);
+  }
+  if(!Number.isFinite(actual)) return;
   row.actual=actual;
   row.result=actual===row.line?"push":(actual>row.line)===(row.side==="MORE")?"win":"loss";
   row.gradedAt=now;

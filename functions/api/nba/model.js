@@ -1,4 +1,4 @@
-import {defenses} from "../../../worker/prop-insights.js";
+import {defenses,gameReports} from "../../../worker/prop-insights.js";
 import {pregameObservations} from "../../../nba-projection-research.js";
 import {team as nbaTeamCode} from "../../../worker/prop-evidence.js";
 const json = body => Response.json(body,{headers:{"Cache-Control":"no-store"}});
@@ -184,21 +184,22 @@ function normalizeNBAAvailability(data) {
 async function pregameStarters(request) {
   const now=Date.now();
   const day=nbaDate(now);
-  return cachedNBA(request,"starters-v2/"+day,300,async () => {
+  return cachedNBA(request,"starters-v3/"+day,300,async () => {
     const board=await getJson(espnNBA+"/scoreboard?dates="+day);
     const games=(board.events||[]).filter(game => game.status?.type?.state==="pre" &&
       Date.parse(game.date)>now && Date.parse(game.date)-now<=3*3600000);
-    const teams=[];
+    const teams=[],reports=[];
     await Promise.allSettled(games.map(async game => {
       const summary=await getJson(espnNBA+"/summary?event="+encodeURIComponent(game.id));
       if (summary.header?.competitions?.[0]?.status?.type?.state!=="pre") return;
+      reports.push(...gameReports(summary,game,now));
       for (const group of summary.boxscore?.players || []) {
         const names=new Set((group.statistics||[]).flatMap(block=>(block.athletes||[])
           .filter(row=>row.starter===true && row.athlete?.displayName).map(row=>row.athlete.displayName)));
         if (names.size===5 && group.team?.abbreviation) teams.push({team:group.team.abbreviation,start:game.date,checkedAt:new Date(now).toISOString(),starters:[...names]});
       }
     }));
-    return {teams};
+    return {teams,reports};
   });
 }
 

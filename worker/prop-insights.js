@@ -89,3 +89,46 @@ export function audit(rows) {
     return {label:a.label,n,wins,expected:expected/n,brier:error/n,review:upper<expected/n};
   }).sort((a,b)=>Number(b.review)-Number(a.review)||b.n-a.n);
 }
+
+export function assists(points,goals) {
+  if(Number.isSafeInteger(points)&&Number.isSafeInteger(goals)&&points>=goals&&goals>=0) return points-goals;
+}
+
+// Reuse only prior completed samples for the same player and club. Keep
+// verification on its original short window. No roster evidence is retained.
+export async function rollingNBA(players,kv,now,code) {
+  const key="nba/rolling-splits/v1";
+  const saved=await kv.get(key,"json")??[];
+  const recent=t=>t<now&&now-t<90*86400000;
+  const index=new Map(saved.map(([id,rows])=>[id,new Map(rows.filter(([t])=>recent(t)))]).filter(([,m])=>m.size));
+  for(const p of players) {
+    if(!p.id||!p.team) continue;
+    const id=JSON.stringify([p.id,code(p.team)]),rows=index.get(id)??new Map();
+    for(const g of p.games??[]) {
+      const t=Date.parse(g.date);
+      if(!recent(t)||!(g.minutes>0)||g.values?.length!==4||!g.values.every(Number.isFinite)) continue;
+      if(rows.has(t)&&JSON.stringify(rows.get(t))!==JSON.stringify(g.values)) rows.set(t,null);
+      else rows.set(t,g.values);
+    }
+    const latest=[...rows].sort(([a],[b])=>b-a).slice(0,20);
+    index.set(id,new Map(latest));
+    p.rolling=latest.map(([,v])=>v).filter(Boolean).reverse();
+  }
+  if(players.length) await kv.put(key,JSON.stringify([...index].map(([k,m])=>[k,[...m]])),{expirationTtl:90*86400});
+}
+
+export function gameReports(summary,game,now) {
+  if(String(summary.header?.id)!==String(game.id)||summary.header?.competitions?.[0]?.status?.type?.state!=="pre"||
+     !(Date.parse(game.date)>now)||!Array.isArray(summary.injuries)) return [];
+  const rows=[];
+  for(const group of summary.injuries) {
+    if(!group.team?.abbreviation||!Array.isArray(group.injuries)) continue;
+    for(const r of group.injuries) {
+      const t=Date.parse(r.date);
+      if(!r.athlete?.displayName||!r.athlete.id||!r.status||!(t<=now&&now-t<1800000)) continue;
+      rows.push({player:r.athlete.displayName,id:String(r.athlete.id),team:group.team.abbreviation,
+        eventStart:game.date,status:r.status,updatedAt:r.date});
+    }
+  }
+  return rows;
+}
