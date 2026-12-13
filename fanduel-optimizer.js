@@ -232,7 +232,8 @@ export const unavailable = status => /^(O|OUT|IR|INACTIVE|SUSPENDED|SUSP|DOUBTFU
 export function availabilityHold(status) {
   const value = String(status ?? "").trim();
   const normalized = value.replace(/[_-]+/g," ").replace(/\s+/g," ").trim();
-  return unavailable(value) || unavailable(normalized) ||
+  return /^(?:practice squad|practice roster|PS|PSQ|not on active roster|released|waived)(?:$|[ (:/])/i.test(normalized) ||
+    unavailable(value) || unavailable(normalized) ||
     /^(?:scratched|healthy scratch|late scratch|did not travel|will not play|not dressing|not in lineup|not in starting lineup|ruled out|dnp|injured reserve|inactive list|out for season|IR|PUP|NFI|IL|GTD|DTD|Q|O)(?:$|\s|[(:/])/i.test(normalized) ||
     /^(Q|GTD|DTD|PUP|NFI|IL(?:-?(?:10|15|60))?|(?:10|15|60)[ -]day IL|injured|day[ -]to[ -]day|game[ -]time decision|reserve|physically unable to perform|not[ _-]active|not playing|unavailable)$/i.test(value) ||
     /^(Q|GTD|DTD|PUP|NFI|IL(?:-?(?:10|15|60))?|(?:10|15|60)[ -]day IL|injured|day[ -]to[ -]day|game[ -]time decision|reserve|physically unable to perform|not[ _-]active|not playing|unavailable)$/i.test(normalized) ||
@@ -435,7 +436,8 @@ export function importPlayers(salaryCSV, projectionCSV = "", sport = "NBA", {ins
     const points = Number.isFinite(provided) ? provided : average;
     const source = Number.isFinite(provided) ? "Salary CSV projection" :
       Number.isFinite(average) ? "FanDuel FPPG" : "";
-    const status = row.injuryindicator || row.injurystatus || row.status || "";
+    const statuses = [row.injuryindicator,row.injurystatus,row.status,row.rosterstatus,row.playerstatus];
+    const status = statuses.find(availabilityHold) || statuses.find(Boolean) || "";
     const rawGame = row.game || row.gameid || row.matchup;
     const game = sport==="CFB" ? cfbGameKey(rawGame,team,row.opp || row.opponent) :
       (rawGame || (preview && row.opp ? [team,teamCode(row.opp,sport)].sort().join("/") : "")).toUpperCase().replace(/\s+/g,"");
