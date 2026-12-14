@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {availabilityHold,availabilityHoldIds,useCurrentNBAProjection} from "../fanduel-optimizer.js";
+import {blockedPlayerIds,playerHeld,importPlayers,availabilityHold,availabilityHoldIds,useCurrentNBAProjection} from "../fanduel-optimizer.js";
 
 for (const status of ["D - ankle","SUSP (league)","Not Active (coach)","not_playing: injury","Unavailable (illness)","Practice Squad"]) {
   assert.equal(availabilityHold(status),true,status);
@@ -15,13 +15,29 @@ const start=ui.indexOf('bulkButton.addEventListener("click"');
 const end=ui.indexOf("\n});",start);
 assert.ok(start>=0 && end>start);
 const handler=ui.slice(start,end+4);
+const riskCode=ui.slice(ui.indexOf("function checkedRisk("),ui.indexOf("function updateBulkExport("));
+const riskFor=value=>Function("sport","availabilityLabel",riskCode+";return checkedRisk")({value},()=>"Active");
+for (const flag of [{active:false},{isActive:false},{rosterStatus:"Practice Squad"},{injuryIndicator:"O"},{injuryStatus:"IR"},{statusCategory:"Out"}]) {
+  const held={id:"A",name:"One",team:"HOU",status:"Active",...flag};
+  assert.equal(playerHeld(held),true);
+  assert.deepEqual([...blockedPlayerIds([{id:"A",status:"Active"},held])],["A"]);
+  assert.deepEqual([...availabilityHoldIds([held],[{...flag,leagueKey:"nfl",athlete:"One",team:"HOU"}],"NFL")],["A"]);
+}
+assert.equal(playerHeld({status:"Active",active:true}),false);
+const pool=importPlayers("Id,Name,Position,Salary,Team,FPPG,Active\n1,One,RB,5000,HOU,9,false\n2,Two,RB,5100,HOU,10,true","", "NFL");
+assert.deepEqual(pool.players.map(p=>p.selection),["exclude","available"]);
+const row={picks:[{player:{name:"One",id:"1",source:"Projection CSV"}}]};
+assert.match(riskFor("NBA")([row,row]),/2\/2.*unverified/);
+row.picks[0].player.projectionUpdatedAt=new Date(0).toISOString();
+assert.throws(()=>riskFor("NBA")([row]),/expired/);
+assert.equal(riskFor("NFL")([row]),"");
 async function run(age,sport="NBA",historicalPoints=22) {
   let click,downloads=0;
   const player={id:"1",name:"Test",source:"Daily Fantasy Fuel",historicalPoints,
     projectionUpdatedAt:age===null?null:new Date(Date.now()-age).toISOString()};
   const lineups=[{picks:[{player}]}];
   const noop=()=>{};
-  const env={bulkButton:{addEventListener:(_,fn)=>click=fn},lineups,checkedLineups:new Set(lineups),
+  const env={checkedRisk:riskFor(sport),bulkButton:{addEventListener:(_,fn)=>click=fn},lineups,checkedLineups:new Set(lineups),
     bulkTemplate:{sport},bulkContest:{value:"1"},updateBulkExport:noop,slateLockAt:Infinity,
     fillFanDuelEntries:()=>({count:1}),availabilityLeagueForSport:{NBA:"nba",NFL:"nfl"},
     verifyCurrentAvailability:async()=>{},poolForBuild:()=>[useCurrentNBAProjection(player)],

@@ -19,9 +19,18 @@ export function useCurrentNBAProjection(player, now = Date.now()) {
     projectionUpdatedAt:null,ceiling:undefined,ownership:undefined};
 }
 
+export function playerHeld(player) {
+  return player.active===false || player.isActive===false ||
+    [player.status,player.statusCategory,player.injuryStatus,player.rosterStatus,player.injuryIndicator,player.playerStatus].some(availabilityHold);
+}
+
+export function blockedPlayerIds(players) {
+  return new Set(players.filter(p=>p.id && playerHeld(p)).map(p=>p.id));
+}
+
 export function projectionCoverageStatus(players, now = Date.now()) {
   const eligible = Array.isArray(players) ? players.filter(player =>
-    player?.selection !== "exclude" && !availabilityHold(player?.status) && Number.isFinite(player?.points)) : [];
+    player?.selection !== "exclude" && player && !playerHeld(player) && Number.isFinite(player?.points)) : [];
   const projected = eligible.filter(player => {
     const age = now - Date.parse(player.projectionUpdatedAt);
     return player.source && player.source !== "FanDuel FPPG" && age >= -120000 && age <= NBA_PROJECTION_MAX_AGE_MS;
@@ -260,7 +269,7 @@ export function availabilityHoldIds(players, records, sport) {
   const leagueKey = availabilityLeagueForSport[sport];
   if (!leagueKey || !Array.isArray(players) || !Array.isArray(records)) return new Set();
   const reports = records.filter(record => record?.leagueKey === leagueKey &&
-    (availabilityHold(record.statusCategory) || availabilityHold(record.status)));
+    playerHeld(record));
   const held = new Set();
   for (const report of reports) {
     const club = teamCode(report.team,sport);
@@ -454,7 +463,7 @@ export function importPlayers(salaryCSV, projectionCSV = "", sport = "NBA", {ins
     const points = Number.isFinite(provided) ? provided : average;
     const source = Number.isFinite(provided) ? "Salary CSV projection" :
       Number.isFinite(average) ? "FanDuel FPPG" : "";
-    const statuses = [row.injuryindicator,row.injurystatus,row.status,row.rosterstatus,row.playerstatus];
+    const statuses = [row.injuryindicator,row.injurystatus,row.status,row.rosterstatus,row.playerstatus,row.statuscategory, ...[row.active,row.isactive].filter(v=>/^(false|no|0)$/i.test(v)).map(()=>"Inactive")];
     const status = statuses.find(availabilityHold) || statuses.find(Boolean) || "";
     const rawGame = row.game || row.gameid || row.matchup;
     const game = sport==="CFB" ? cfbGameKey(rawGame,team,row.opp || row.opponent) :
@@ -534,8 +543,7 @@ export function buildLineups(players, count, difference, searchLimit = 160000, s
     throw new Error("Choose 1–20 lineups and a minimum difference of 1–" + roster.length + " players.");
   }
   // A second position or stale duplicate must not reintroduce a held player.
-  const blockedIds=new Set(players.filter(p=>p.id && (availabilityHold(p.status) ||
-    availabilityHold(p.injuryStatus) || availabilityHold(p.statusCategory) || p.active===false)).map(p=>p.id));
+  const blockedIds=blockedPlayerIds(players);
   const available = players.filter(player => player.selection !== "exclude" && !blockedIds.has(player.id) && !availabilityHold(player.status));
   const eligible = available.filter(player => Number.isFinite(player.points));
   const locked = available.filter(player => player.selection === "lock");
