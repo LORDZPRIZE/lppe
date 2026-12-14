@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {dirname, resolve} from "node:path";
-import {applyPlayerProjections, buildLineups, importPlayers, parseCSV} from "../fanduel-optimizer.js";
+import {forecastTimestamp,applyPlayerProjections, buildLineups, importPlayers, parseCSV} from "../fanduel-optimizer.js";
 
 const read = path => readFileSync(path,"utf8");
 const round = value => Number(value.toFixed(3));
@@ -31,7 +31,7 @@ function benchmarkSlate(slate,root) {
     return raw;
   };
   const salary=readSlateFile("salary");
-  if (parseCSV(salary).some(row=>row.projectionupdatedat && !(timestamp(row.projectionupdatedat)<=salaryCapturedAt))) {
+  if (parseCSV(salary).some(row=>forecastTimestamp(row) && !(timestamp(forecastTimestamp(row))<=salaryCapturedAt))) {
     throw new Error("Salary snapshot contains a forecast updated after capture or without a verified time zone.");
   }
   const {players:baseline} = importPlayers(salary,"","NBA");

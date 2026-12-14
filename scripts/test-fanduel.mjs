@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { automaticSlateChoice, liveRefreshSeconds, availabilityHold, availabilityHoldIds, nbaReportHoldIds, applyPlayerProjections, buildLineups, importPlayers, inspectSalaryCSV, profiles } from "../fanduel-optimizer.js";
 import { addNBAProjections, applyNBAInjuryReport, attachSlateGames, normalizeProviderPlayers, onRequestGet } from "../functions/api/nba/fanduel.js";
-import { buildNFLTournament, rankNFLTournament, compareNFLPortfolios } from "../fanduel-nfl-tournament.js";
+import { selectTournamentPortfolio, buildNFLTournament, rankNFLTournament, compareNFLPortfolios } from "../fanduel-nfl-tournament.js";
 
 test("separates player and projection rows by cheatsheet contest", () => {
   const salary = [
@@ -879,4 +879,27 @@ test("interactive NBA worker builds a valid portfolio from a 316-player slate wi
     assert.ok(teams.size>=3 && Math.max(...teams.values())<=profiles.NBA.maxTeam);
     assert.ok(result.lineups.slice(0,index).every(other=>[...lineup.ids].filter(id=>other.ids.has(id)).length<=7));
   }
+});
+
+test("projection imports recognize FanDuel forecasts and respect the capture cutoff",()=>{
+  const stamp="2026-12-10T12:30:00Z";
+  const salary="ID,Name,Position,Team,Salary,FPPG,Projected FPTS,Projection Timestamp\n1,Test Player,PG,BOS,6000,10,24,"+stamp;
+  const {players}=importPlayers(salary);
+  assert.equal(players[0].points,24);
+  assert.equal(Date.parse(players[0].projectionUpdatedAt),Date.parse(stamp));
+  for (const header of ["FD Projection","Projected Fantasy Points"]) {
+    const csv="ID,"+header+",Forecast Updated At\n1,27,"+stamp;
+    const apply=asOf=>applyPlayerProjections(players,csv,"NBA",{asOf});
+    assert.equal(apply(Date.parse(stamp)).players[0].points,27);
+    assert.throws(()=>apply(Date.parse(stamp)-1),/Projection CSV needs/);
+  }
+});
+
+test("portfolio reduces overlap on equal gains while preserving superior simulated coverage",()=>{
+  const lineups=["ab","ac","de","fg"].map(ids=>({ids:new Set(ids)}));
+  const shares=[[1,1,0],[0,0,0],[0,0,0],[0,0,1]];
+  const ranked={lineups,scenarios:3,firstPlaceShares:new Map(lineups.map((l,i)=>[l.ids,shares[i]]))};
+  const limits=new Map([..."abcdefg"].map(id=>[id,3]));
+  const result=selectTournamentPortfolio(ranked,limits,3,1,false);
+  assert.deepEqual(result.lineups.map(l=>[...l.ids].join("")),["ab","fg","de"]);
 });

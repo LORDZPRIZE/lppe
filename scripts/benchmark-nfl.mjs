@@ -4,7 +4,7 @@ import {createHash} from "node:crypto";
 import {finalizedField, percentilePlaces, wilsonInterval} from "../fanduel-contest-metrics.js";
 import {readFileSync} from "node:fs";
 import {dirname, resolve} from "node:path";
-import {applyPlayerProjections, buildLineups, contestPlayerScores, importPlayers, parseCSV} from "../fanduel-optimizer.js";
+import {forecastTimestamp,applyPlayerProjections, buildLineups, contestPlayerScores, importPlayers, parseCSV} from "../fanduel-optimizer.js";
 
 import {buildFootballTournament, compareNFLPortfolios} from "../fanduel-nfl-tournament.js";
 import {createContestSimulator} from "./nfl-contest-sim.mjs";
@@ -98,8 +98,8 @@ function benchmarkSlate(slate,root,count,sport,target) {
     players=prelock.players;
   } else {
     const salary=readSlateFile("salary");
-    if (timed && parseCSV(salary).some(row=>row.projectionupdatedat &&
-        !(timestamp(row.projectionupdatedat)<=timestamp(slate.salaryCapturedAt)))) {
+    if (timed && parseCSV(salary).some(row=>forecastTimestamp(row) &&
+        !(timestamp(forecastTimestamp(row))<=timestamp(slate.salaryCapturedAt)))) {
       throw new Error("Salary snapshot contains a forecast updated after capture or without a verified time zone.");
     }
     const {players:salaryPlayers} = importPlayers(salary,"",sport,{slateKey:slate.slateKey});

@@ -314,9 +314,13 @@ const readOwnership = row => {
 };
 const readCeiling = row => csvNumber(row.ceiling || row.ceilingfpts || row.projectedceiling);
 
+const forecastPoints = row => row.projection || row.projectedpoints || row.ppgprojection ||
+  row.projectedfpts || row.projectedfantasypoints || row.fdprojection;
+export const forecastTimestamp = row => row.projectionupdatedat || row.projectiontimestamp || row.forecastupdatedat;
+
 // A projection date needs an explicit timezone. A file or game date is not a projection update.
 function projectionTime(row, now = Date.now()) {
-  const value=(row.projectionupdatedat || "").trim();
+  const value=(forecastTimestamp(row) || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
   const time=Date.parse(value);
   const day=value.slice(0,10);
@@ -344,12 +348,12 @@ export function applyPlayerProjections(players,projectionCSV,sport = "NBA",{sele
   for (const row of parseCSV(projectionCSV)) {
     if (selectedSlate && row.slate && row.gamedate && cheatsheetKey(row) !== selectedSlate) continue;
     if (gameDates.size && row.gamedate && !gameDates.has(row.gamedate)) continue;
-    const points = csvNumber(row.projection || row.projectedpoints || row.ppgprojection || row.fantasypoints || row.fpts || row.fppg);
+    const points = csvNumber(forecastPoints(row) || row.fantasypoints || row.fpts || row.fppg);
     if (!Number.isFinite(points) || (sport === "NBA" && points < 0)) continue;
     const id = row.id || row.playerid;
     const displayName = playerName(row);
     const team = teamCode(row.team || row.teamabbr,sport);
-    const hasTimestamp = Boolean(row.projectionupdatedat);
+    const hasTimestamp = Boolean(forecastTimestamp(row));
     const timestamp = projectionTime(row,asOf);
     // Historical runs cannot silently admit forecasts timestamped after their capture.
     if (Number.isFinite(asOf) && hasTimestamp && !timestamp) continue;
@@ -431,7 +435,7 @@ export function importPlayers(salaryCSV, projectionCSV = "", sport = "NBA", {ins
       skipped++;
       continue;
     }
-    const provided = csvNumber(row.projection || row.projectedpoints || row.ppgprojection || row.fpts);
+    const provided = csvNumber(forecastPoints(row) || row.fpts);
     const average = csvNumber(row.fppg);
     const points = Number.isFinite(provided) ? provided : average;
     const source = Number.isFinite(provided) ? "Salary CSV projection" :
