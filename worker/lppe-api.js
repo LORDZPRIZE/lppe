@@ -725,8 +725,13 @@ export default {
       await recheckLatePropEvidence(env,controller.scheduledTime);
       return;
     }
+    // The free scan must not race this slot's injury poll. Release the
+    // scan once KV publication finishes, independently of D1 archival.
+    let availabilityReady=Promise.resolve();
     if (ctx && env.AVAILABILITY_DB && injuryDue(controller.scheduledTime)) {
-      ctx.waitUntil(syncPlayerAvailability(env,controller.scheduledTime).then(result => {
+      let release;
+      availabilityReady=new Promise(resolve=>{release=resolve;});
+      ctx.waitUntil(syncPlayerAvailability(env,controller.scheduledTime,release).finally(release).then(result => {
         if (result.status === "error") { const failures=(result.leagues ?? []).filter(item=>item.status==="error").map(item=>item.leagueKey+": "+item.error); console.log("Player availability sync failed: "+(failures.join("; ")||result.error||"source unavailable")); }
       }).catch(() => console.log("NFL availability sync failed")));
     }
@@ -776,6 +781,8 @@ export default {
         const {picks,research,...report}=publishPicks(await deliveryFeed(env));
         console.log("Pacific delivery check",JSON.stringify({...report,count:picks.length}));
       }
+      if(!env.PROP_RESEARCH_FEED_URL && env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH)
+        await availabilityReady;
       if (!env.PROP_RESEARCH_FEED_URL && env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH && boardSlot(propSlot-900000)) {
         await refreshCoordinator(env).fetch("https://refresh.internal/close-review",{method:"POST",body:String(propSlot)});
         return;

@@ -332,7 +332,7 @@ export async function latestLiveAvailability(env,leagueKey,now=Date.now()) {
   return null;
 }
 
-export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
+export async function syncPlayerAvailability(env, scheduledTime = Date.now(), onLiveReady) {
   const db = env.AVAILABILITY_DB;
   if (!db) return {configured:false,sourceConfigured:Boolean(env.PROPLINE_API_KEY),reason:"missing_d1_binding",observedAt:hourSlot(Number(scheduledTime))};
   if (!env.PROPLINE_API_KEY) return {configured:true,sourceConfigured:false,reason:"missing_propline_api_key",observedAt:hourSlot(Number(scheduledTime))};
@@ -342,6 +342,7 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now()) {
   const snapshotHour = hourSlot(now);
   const liveReports = env.PRIZEPICKS_BOARD
     ? await pollLiveAvailability(env,now,completedAt) : null;
+  if(typeof onLiveReady==="function") onLiveReady();
   const checks = await Promise.all(Object.entries(PROPLINE_SPORTS).map(async ([leagueKey,sportKey]) => {
     const league = AVAILABILITY_LEAGUES[leagueKey];
     const sourceUrl = "https://api.prop-line.com/v1/sports/" + sportKey + "/injuries";
