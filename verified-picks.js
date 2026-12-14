@@ -1,6 +1,21 @@
 const clock=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",
   month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
 const readable=s=>s.replaceAll("_"," ");
+// Consensus already represents the listed side, including LESS.
+export function sideEstimate(row,now) {
+  const {n,probability:p}=row.consensus??{};
+  const fresh=row.quoteExpiry>now && Date.parse(row.eventStart)>now &&
+    Date.parse(row.observedAt)<=now && Date.parse(row.observedAt)+1800000>now;
+  if(!fresh || !Number.isInteger(n) || n<1 || !Number.isFinite(p) || p<=0 || p>=1 ||
+      !Number.isFinite(row.line) || !["MORE","LESS"].includes(row.side))
+    return "Market estimate unavailable";
+  return row.side+" "+(100*p).toFixed(1)+"%"+(Number.isInteger(row.line)?" if no tie":"")+
+    " · Market estimate · "+n+(n===1?" book":" books");
+}
+export function pastRate({history:h}) {
+  if(!Number.isInteger(h?.games)||h.games<1||!Number.isInteger(h.hits)||h.hits<0||h.hits>h.games) return "";
+  return "Past hit rate at this line · "+(100*h.hits/h.games).toFixed(1)+"% ("+h.hits+"/"+h.games+")";
+}
 function explain(doc,li,row,now) {
   if(!row.quotes?.length || !(row.quoteExpiry>now)) return;
   const details=doc.createElement("details"),summary=doc.createElement("summary");
@@ -81,6 +96,14 @@ export function renderVerified(doc,data,now) {
         badge.textContent="Verified · Passed LPPE checks";
       }
       li.append(badge);
+      const estimate=doc.createElement("strong");
+      estimate.textContent=sideEstimate(row,now);
+      li.append(estimate);
+      if(pastRate(row)) {
+        const past=doc.createElement("small");
+        past.textContent=pastRate(row);
+        li.append(past);
+      }
       explain(doc,li,row,now);
       list.append(li);
     }
@@ -170,12 +193,23 @@ if (typeof document!=="undefined") {
       const data=await readBoard(query);
       if(id!==search) return;
       output.textContent=data.status!=="current"?"Fresh board unavailable":!data.rows.length?"No fresh same-day matches":"Snapshot · up to 30 matches. Check again for updates.";
+      if(data.status!=="current") return;
+      const now=Date.now();
+      let until=now+1800000;
       for(const r of data.rows) {
+        until=Math.min(until,Date.parse(r.eventStart),Date.parse(r.observedAt)+1800000,r.quoteExpiry??Infinity);
         const p=document.createElement("p");
         p.textContent=[r.league,r.player,r.market,r.period,r.tier,r.side+" "+r.line,clock.format(Date.parse(r.observedAt)),
           r.reasons.map(readable).join(", ")||"Passed verification"].join(" · ");
+        const estimate=document.createElement("strong");
+        estimate.textContent=sideEstimate(r,now);
+        p.append(document.createElement("br"),estimate);
+        if(pastRate(r)) p.append(document.createElement("br"),pastRate(r));
         output.append(p);
       }
+      if(data.rows.length) setTimeout(()=>{
+        if(id===search) output.textContent="Snapshot expired. Check offers again.";
+      },Math.max(0,until-Date.now()));
     } catch {if(id===search) output.textContent="Offer check unavailable. Try again.";}
   });
   async function refresh(){

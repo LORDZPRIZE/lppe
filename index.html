@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<link rel="modulepreload" href="/verified-picks.js?v=242">
+<link rel="modulepreload" href="/verified-picks.js?v=243">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#171528">
 <title>Lord's PrizePicks Prop Engine</title>
@@ -262,7 +262,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <h2 id="verifiedHeading">Best Available Today</h2>
   <p role="status" id="verifiedStatus">Checking all sports…</p>
   <p id="boardSnapshot" class="sub"></p>
-  <p class="sub">Up to 10 PrizePicks props across sports. Verified picks come first. Other leans favor the stronger side at the exact line, with more weight for agreement across books. Tap a row’s details to see prices and missing checks.</p>
+  <p class="sub">Up to 10 PrizePicks props across sports. Verified picks come first. Other leans favor the stronger side at the exact line, with more weight for agreement across books. Percentages estimate the listed side at that exact line using sportsbook prices with the margin removed. Past hit rates describe previous games. Tap for prices and missing checks.</p>
   <button type="button" id="retrySports">Refresh picks</button>
   <p id="slowSports" class="sub" hidden>Still waiting for the live feed. <a href="/?reload=1#today">Reopen dashboard</a> · <a href="/fanduel">Open FanDuel</a></p>
   <script type="text/javascript">
@@ -283,7 +283,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <p class="sub">One pregame observation per event in each group. Lower Brier score and log loss are better. The trial learns only from earlier finals and needs at least 50 held-out events with improvement on both measures. It never approves a pick.</p>
    <div id="propValidation" class="sub"></div>
   </details>
-  <details class="disclosure"><summary>Why offers missed verification</summary><p id="sportReasons" class="sub"></p>
+  <details class="disclosure"><summary>Find a player · percentages and checks</summary><p id="sportReasons" class="sub"></p>
    <form id="checkProp"><label>Find a player on today’s board <input type="search" id="checkPlayer" minlength="2" maxlength="100" required></label>
     <button type="submit">Check offers</button></form>
    <div id="checkOutput" class="sub" aria-live="polite"></div></details>
@@ -4198,6 +4198,6 @@ import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
 });
 
 </script>
-<script type="module" src="/verified-picks.js?v=242"></script>
+<script type="module" src="/verified-picks.js?v=243"></script>
 </body>
 </html>
