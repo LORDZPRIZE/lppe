@@ -35,7 +35,7 @@ const allowedStatuses = [
   ["day-to-day", "day_to_day"], ["day to day", "day_to_day"],
   ["questionable", "questionable"], ["doubtful", "doubtful"],
   ["probable", "probable"], ["out", "out"], ["suspended", "suspended"],
-  ["inactive", "inactive"], ["active", "active"], ["available", "available"],
+  ["scratched","inactive"], ["scratch","inactive"], ["inactive", "inactive"], ["active", "active"], ["available", "available"],
   ["healthy", "available"], ["pup", "injured_reserve"], ["il", "injured_list"]
 ];
 
@@ -144,6 +144,8 @@ export function normalizePropLineInjuries(payload, leagueKey, observedAt = new D
     const row = {
       sport: league.sport, league: league.league, leagueKey, leagueLabel: league.label,
       athleteId, athlete: name, teamId: cleanText(player.team_id, 80), team,
+      ...(leagueKey==="nba" && player.official_status && player.official_game_at && player.official_report_at ?
+        {official:{status:cleanText(player.official_status,50),game:player.official_game_at,at:player.official_report_at}}:{}),
       ...(player.event_id && player.source_updated_at ? {
         eventId:String(player.event_id),sourceUpdatedAt:player.source_updated_at,
         ...(player.source==="conference_report"&&!player.player_id&&player.espn_athlete_id?{conference:true}:{})

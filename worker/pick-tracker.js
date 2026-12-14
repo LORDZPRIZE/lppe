@@ -16,6 +16,12 @@ export function capture(state,snapshot,now) {
        !/^[a-z0-9_]+$/.test(o.sport)||!/^[a-z0-9_-]+$/i.test(o.eventId)) continue;
     const {sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market}=o;
     state.rows.push({sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market,
+      modelVersion:"market-2026-12-14",books:o.books,tier:o.tier,
+      availability:o.confirmedUntil>now?o.clearance??"confirmed":"unconfirmed",
+      confirmedUntil:o.confirmedUntil,quoteExpiry:o.quoteExpiry,issues:o.blockers??[],
+      projection:o.context?.estimate??o.history?.forecast,disagreement:o.consensus?.spread,
+      prices:o.quotes?.map(q=>[q.book,o.side==="MORE"?q.more:1-q.more,q.over,q.under,q.at]),
+      firstPrice:o.firstPrice,simChance:o.simulation?.scenarios?o.simulation.wins/o.simulation.scenarios:undefined,
       simulation:o.simulation?.mean,unadjusted:o.simulation?.baseline,opening:o.opening,base:o.context?.base,adjusted:o.context?.estimate,minutesForecast:o.workload?.forecast,
       kind,consensus:snapshot.offers.find(x=>id(x)===id(o)&&x.line===line&&x.side===side&&x.observedAt===observedAt)?.reference,
       capturedAt:now,result:"pending"});

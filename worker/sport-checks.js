@@ -1,5 +1,5 @@
 // Exact market keys include the provider event and period. No synthetic DFS prices.
-import {splits,assists} from "./prop-insights.js";
+import {splits,assists,distribution} from "./prop-insights.js";
 export const normal=x=>String(x??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const identity=o=>JSON.stringify([o.league,String(o.eventId),o.eventStart,normal(o.player),o.period,o.market,o.line]);
 const age=1800000;
@@ -47,8 +47,15 @@ export function consensus(line,index,now) {
 }
 
 export function confirmed(line,roster,injuries,now) {
-  if(injuries?.status==="ok" && injuries.records?.some(r=>normal(r.athlete)===normal(line.player)&&
-    !["available","active"].includes(r.statusCategory))) return {reason:"availability_hold"};
+  const reports=injuries?.status==="ok" && Array.isArray(injuries.records)?
+    injuries.records.filter(r=>normal(r.athlete)===normal(line.player)):[];
+  const adverse=reports.find(r=>!["available","active"].includes(r.statusCategory) ||
+    /^(out|inactive|suspended|scratched|questionable|doubtful|probable|injured|gtd)\b/i.test(r.status));
+  if(adverse) return {reason:"availability_hold",detail:adverse.statusCategory||"injury_conflict"};
+  const official=reports.filter(r=>line.league==="NBA" && r.official &&
+    when(r.official.game)===when(line.eventStart));
+  const risk=official.find(r=>!/^available$/i.test(r.official.status));
+  if(risk) return {reason:"availability_hold",detail:"nba_official_"+String(risk.official.status).toLowerCase()};
   const entries=[];
   for(const game of roster?.games??[]) {
     if(!line.eventId||String(game.event_id)!==String(line.eventId)) continue;
@@ -65,6 +72,14 @@ export function confirmed(line,roster,injuries,now) {
   // confirm participation. Accept explicit current game-specific clearance.
   const entry=entries.length===1 ? entries[0] : null;
   const rosterTime=when(entry?.team.updated_at);
+  if(entries.some(({player})=>[player.role,player.status].some(s=>
+    ["inactive","scratch","scratched","out","injured","suspended","doubtful","questionable"].includes(s))))
+    return {reason:"availability_hold",detail:"roster_hold"};
+  if(line.league==="NHL" && line.market==="Saves" &&
+     !(entry && ["starting_goalie","goalie_starter","starter"].includes(entry.player.role) &&
+       entry.team.status==="confirmed" && entry.player.status==="confirmed" &&
+       rosterTime<=now && now-rosterTime<age))
+    return {reason:"availability_unverified",detail:"starting_goalie_unconfirmed"};
   const staleMatch=entry && rosterTime<=now-age && entry.team.team_abbr &&
     entry.team.status==="confirmed" && entry.player.status==="confirmed" &&
     ["active","starter","starting_goalie","goalie_starter","bench"].includes(entry.player.role) &&
@@ -78,6 +93,16 @@ export function confirmed(line,roster,injuries,now) {
     ["active","starter","starting_goalie","goalie_starter","bench"].includes(entry.player.role) &&
     String(entry.player.player_id)===String(line.playerId) && normal(entry.player.player_name)===normal(line.player);
   if((!entries.length || staleMatch || projected) && line.playerId && line.eventId && injuries?.status==="ok") {
+    // Official designation is scoped to the tip time. Do not interpret
+    // an empty injury list, a probable or a projected lineup as available.
+    if(official.length===1 && reports.length===1) {
+      const r=official[0],t=when(r.official.at),checked=when(injuries.observedAt);
+      if(r.team && [line.team,line.opponent].some(x=>normal(x)===normal(r.team)) &&
+         (!entry || normal(entry.team.team_abbr)===normal(r.team)) &&
+         String(r.athleteId)===String(line.playerId) && (!r.eventId||r.eventId===String(line.eventId)) &&
+         t<=now && checked<=now && now-Math.min(t,checked)<age && (!projected||t>=rosterTime))
+        return {until:Math.min(t,checked)+age,club:r.team,playerId:line.playerId,source:"NBA official available"};
+    }
     const cleared=(injuries.records??[]).filter(r=>r.eventId===String(line.eventId) &&
       (String(r.athleteId)===String(line.playerId) ||
         (["CFB","CBB","WCBB"].includes(line.league)&&r.conference && /^\d+$/.test(r.athleteId)&&"espn:"+r.athleteId===line.playerId)) && normal(r.athlete)===normal(line.player) && r.team &&
@@ -86,7 +111,7 @@ export function confirmed(line,roster,injuries,now) {
       const row=cleared[0],t=when(row.sourceUpdatedAt),checked=when(injuries.observedAt);
       const sameClub=!entry || normal(row.team)===normal(entry.team.team_abbr);
       if(sameClub && (!projected || t>=rosterTime) && t<=now && checked<=now && now-Math.min(t,checked)<age)
-        return {until:Math.min(t,checked)+age,club:row.team,playerId:line.playerId};
+        return {until:Math.min(t,checked)+age,club:row.team,playerId:line.playerId,source:"Game report available"};
     }
   }
   if(entries.length!==1) return {reason:entries.length?"ambiguous_player":"availability_unverified",detail:roster?.failure?"lineup_request_failed":!roster?.games?"no_lineup_feed":roster.games.some(g=>String(g.event_id)===String(line.eventId))?"player_not_listed":"game_not_listed"};
@@ -102,7 +127,7 @@ export function confirmed(line,roster,injuries,now) {
     return {reason:"injury_report_unavailable"};
   if(injuries.records.some(r=>normal(r.athlete)===normal(line.player)&&
     !["available","active"].includes(r.statusCategory))) return {reason:"availability_hold"};
-  return {until:Math.min(t,checked)+age,club:team.team_abbr,playerId:player.player_id};
+  return {until:Math.min(t,checked)+age,club:team.team_abbr,playerId:player.player_id,source:"Confirmed "+player.role};
 }
 
 const stats={"Passing yards":"passing_yards","Rushing yards":"rushing_yards","Receiving yards":"receiving_yards",
@@ -141,7 +166,7 @@ export function historyCheck(line,log,sport,now,club) {
   const more=line.sides[0].side==="more";
   const hits=values.filter(x=>more?x>line.line:x<line.line).length;
   const support=(hits+2)/(values.length+4);
-  return {games:values.length,rates,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
+  return {stats:distribution(values,line.line,line.sides[0].side.toUpperCase()),games:values.length,rates,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
     reason:support<=.5 || !(more?forecast>line.line:forecast<line.line)?"history_opposes":null,support};
 }
 
