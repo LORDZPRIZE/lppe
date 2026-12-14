@@ -1,4 +1,4 @@
-import {panels,evidenceLines} from "./prop-panels.js";
+import {panels,evidenceLines} from "./prop-panels.js?v=252";
 const clock=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",
   month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
 const readable=s=>s.replaceAll("_"," ");
@@ -242,7 +242,7 @@ if (typeof document!=="undefined") {
         until=Math.min(until,Date.parse(r.eventStart),Date.parse(r.observedAt)+1800000,r.quoteExpiry??Infinity,r.expiresAt>now?r.expiresAt:Infinity,r.confirmedUntil>now?r.confirmedUntil:Infinity);
         const p=document.createElement("p");
         p.textContent=[r.league,r.player,r.market,r.period,r.tier,r.side+" "+r.line,clock.format(Date.parse(r.observedAt)),
-          r.reasons.map(readable).join(", ")||"Passed verification"].join(" · ");
+          r.reasons.map(readable).join(", ")||"No blockers reported · check Verified picks for approval"].join(" · ");
         const estimate=document.createElement("strong");
         estimate.textContent=sideEstimate(r,now);
         p.append(document.createElement("br"),estimate);

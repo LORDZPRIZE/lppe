@@ -1,14 +1,15 @@
 // Pure pregame research. No provider calls, and no writes to approval scores.
 const avg=a=>a.reduce((sum,n)=>sum+n,0)/a.length;
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
-export function marketStrength(price) {
+export function marketStrength(price,side) {
   const n=price.prices.length;
   if(!n||!Number.isFinite(price.score)) return;
   const sides=price.prices.map(p=>p.more);
   const over=avg(sides.slice().sort((a,b)=>a-b).slice(Math.floor((n-1)/2),Math.floor(n/2)+1));
   const high=Math.max(...sides),low=Math.min(...sides);
   return {n,probability:price.score,spread:high-low,
-    agree:sides.filter(p=>over>.5?p>.5:over<.5?p<.5:false).length};
+    directional:side==="MORE"||side==="LESS",
+    agree:sides.filter(p=>side==="MORE"?p>.5:side==="LESS"?p<.5:over>.5?p>.5:over<.5?p<.5:false).length};
 }
 
 // Enumerate all observed combinations of playing time and production rate.
@@ -26,8 +27,8 @@ export function roleScenarios(games,indices,offer) {
   // Research sensitivity only. Limit the combined adjustment when
   // opponent and teammate splits contain overlapping observations.
   const context=offer.context;
-  const delta=clamp((context?.against>=2?context.matchupDelta:0)+
-    (context?.without>=2?context.absenceDelta:0),-.1*(context?.base??0),.1*(context?.base??0));
+  const delta=clamp(context?.without>=2 && context.absenceDelta ? context.absenceDelta :
+    (context?.against>=2?context.matchupDelta:0),-.1*(context?.base??0),.1*(context?.base??0));
   const shift=Number.isFinite(delta)?delta:0;
   const values=[],minutes=[],baseline=[];
   for(const role of pool) {

@@ -61,6 +61,8 @@ export function diagnose(feed,query,now) {
       if(o.quoteExpiry>now && o.consensus) {
         const {n,probability}=o.consensus;
         row.consensus={n,probability};
+        if((o.consensus.directional||probability>.5)&&Number.isInteger(o.consensus.agree))
+          row.consensus.agree=o.consensus.agree;
         row.quoteExpiry=o.quoteExpiry;
       }
       for(const k of ["clearance","confirmedUntil","expiresAt","team","opponent","priceMove","firstPrice","simulation","empirical","volume","splits","workload","context","rosterIssue"])

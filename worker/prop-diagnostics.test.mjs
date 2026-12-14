@@ -66,3 +66,22 @@ test("a correction observed during a pending teammate check retains the earlier 
     commence_time:o.eventStart,sport_key:o.sport,stats:[{stat_type:"points",stat_value:9,player_name:o.player,player_id:"p"}]}),now+25000000);
   assert.equal(r.result,"loss");assert.equal(r.corrections[0].result,"win");
 });
+import {marketStrength} from "./prop-validation.js";
+import {contextEstimate} from "./prop-insights.js";
+test("search preserves side agreement and suppresses unknown prior counts",()=>{
+  for(const side of ["MORE","LESS"]) {
+    const consensus=marketStrength({prices:[{more:.6},{more:.4},{more:.7}],score:side==="MORE"?.6:.4},side);
+    const [row]=diagnose({status:"current",offers:[{...o,side,consensus,priceMove:{delta:.02,oldAgree:1,oldBooks:2,at:iso(-1000)}}]},"A Player",now);
+    assert.match(evidenceLines(row,now).join(" "),new RegExp("agreement 1/2 → "+(side==="MORE"?2:1)+"/3"));
+    delete row.priceMove.oldAgree;
+    assert.doesNotMatch(evidenceLines(row,now).join(" "),/undefined|agreement/);
+  }
+});
+test("only measured teammate minutes support a comparison and overlapping absences never stack",()=>{
+  const games=[30,30,20,20].map((minutes,i)=>({minutes,inactive:i<2?["x","y"]:[],opponent:"A",nextOpponent:"A",date:iso(-1000-i)}));
+  const estimate=()=>contextEstimate(games,[20,20,10,10],now,true,["x","y"]);
+  assert.equal(estimate().absenceDelta,0);
+  for(const g of games.slice(2)) g.played=new Set(["x","y"]);
+  assert.equal(estimate().impact.minutes,10);
+  assert.equal(estimate().estimate,17.5);
+});
