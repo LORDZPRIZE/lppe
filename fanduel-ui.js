@@ -1699,6 +1699,11 @@ bulkButton.addEventListener("click",async()=>{
     }
     const exportedAt=Date.now();
     if (Number.isFinite(slateLockAt) && slateLockAt<=exportedAt) throw new Error("This slate has locked.");
+    if (template.sport==="NBA") {
+      const expired=selected.flatMap(lineup=>lineup.picks).find(({player})=>
+        useCurrentNBAProjection(player,exportedAt)!==player);
+      if (expired) throw new Error("Projection expired or unverified for "+expired.player.name+". Refresh the NBA slate and rebuild before exporting.");
+    }
     downloadCSV(result.csv,result.filename);
     downloaded=true;
     let historySaved=false;
