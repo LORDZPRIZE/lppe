@@ -1,0 +1,22 @@
+# LPPE data source registry
+
+## Existing reads and restrictions
+
+- [PropLine documentation](https://prop-line.com/docs) covers the existing sports feed. Reuse the configured key within the existing free schedule, cooldown and per-slot budgets. Price polling includes PrizePicks as the line source only. The requested comparison set is DraftKings, FanDuel, BetMGM, Fanatics, BetRivers, Pinnacle and Hard Rock. A configured book can return no qualifying pair. Exclude plan-gated Caesars and bet365. Cached NBA supplemental quotes must pass identity, time, event, book deduplication and two-sided checks.
+- Scheduled injury reads use the existing eight league mappings. KV holds live evidence. D1 stores current status and changes. Historical D1 rows alone cannot establish new participation. NBA, NFL and NHL also use existing game lineups. A projected lineup cannot clear a player. Require an explicit fresh game record and no conflicting holds. NHL saves need a confirmed starting goalie. Check exact report time, event, team and player where supplied. The live guard uses a 30-minute maximum. Additional source-specific tuning awaits validation.
+- Existing ESPN NBA summaries, rosters and final boxes supply game-specific reports, minutes, DNP lists and roles. Cache reuse and bounded rotation limit history. Conference reports can link an explicit event and ESPN ID. Missing fields remain unknown.
+- PropLine game logs and event stats support bounded research and final grading. Prioritize qualifying missing history and rotate leagues. Respect the free request allowance and provider cooldown. Never call a paid fallback on a cache miss.
+- Cloudflare KV holds the retained board and tracker. Archive segments preserve past results separately from the 30-day active window. Avoid rewrites of prior published inputs. Archived counts start when recorded. Licensing and retention limits still apply.
+
+## Coverage of the scheduled free board
+
+| Leagues | Requested markets |
+|---|---|
+| NBA, WNBA, men's and women's college basketball | Points, rebounds, assists, threes, PRA |
+| NFL, college football | Passing, rushing and receiving yards, receptions |
+| MLB | Pitcher strikeouts, hits, total bases |
+| NHL | Shots on goal, points, assists, goals, saves |
+| Esports | Map 1 kills, research only without participation evidence |
+
+Soccer, tennis, golf, MMA/UFC and unlisted sports lack an established complete free board, market, participant and result mapping here. Do not represent them as verified coverage. No new scraping, subscription or paid odds refresh. An empty slate cannot establish that a sport is unsupported year-round.
+
