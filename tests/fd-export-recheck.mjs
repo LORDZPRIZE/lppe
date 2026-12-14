@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {availabilityHold,availabilityHoldIds,useCurrentNBAProjection} from "../fanduel-optimizer.js";
+
+for (const status of ["D - ankle","SUSP (league)","Not Active (coach)","not_playing: injury","Unavailable (illness)","Practice Squad"]) {
+  assert.equal(availabilityHold(status),true,status);
+  const player={id:"1",team:"HOU",name:"Test Runner"};
+  assert.deepEqual([...availabilityHoldIds([player],[{leagueKey:"nfl",team:"HOU",athlete:player.name,status}],"NFL")],["1"]);
+}
+for (const status of ["Active","Available","Probable","Day off pending"]) assert.equal(availabilityHold(status),false,status);
+
+// Exercise the actual click handler with stubbed browser and download functions.
+const ui=readFileSync(new URL("../fanduel-ui.js",import.meta.url),"utf8");
+const start=ui.indexOf('bulkButton.addEventListener("click"');
+const end=ui.indexOf("\n});",start);
+assert.ok(start>=0 && end>start);
+const handler=ui.slice(start,end+4);
+async function run(age,sport="NBA",historicalPoints=22) {
+  let click,downloads=0;
+  const player={id:"1",name:"Test",source:"Daily Fantasy Fuel",historicalPoints,
+    projectionUpdatedAt:age===null?null:new Date(Date.now()-age).toISOString()};
+  const lineups=[{picks:[{player}]}];
+  const noop=()=>{};
+  const env={bulkButton:{addEventListener:(_,fn)=>click=fn},lineups,checkedLineups:new Set(lineups),
+    bulkTemplate:{sport},bulkContest:{value:"1"},updateBulkExport:noop,slateLockAt:Infinity,
+    fillFanDuelEntries:()=>({count:1}),availabilityLeagueForSport:{NBA:"nba",NFL:"nfl"},
+    verifyCurrentAvailability:async()=>{},poolForBuild:()=>[useCurrentNBAProjection(player)],
+    useCurrentNBAProjection,downloadCSV:()=>downloads++,updateExactExportHistory:noop,
+    removeIneligibleLineups:noop,bulkUpcoming:{},bulkStatus:{}};
+  Function(...Object.keys(env),'"use strict";let bulkBusy;'+handler)(...Object.values(env));
+  await click();
+  if (!downloads) assert.match(env.bulkStatus.textContent,/Projection expired|held out/);
+  return downloads;
+}
+assert.equal(await run(60000),1);
+for (const age of [7200001,null,-180000]) assert.equal(await run(age),0);
+assert.equal(await run(7300000,"NBA",null),0);
+assert.equal(await run(7300000,"NFL"),1);
