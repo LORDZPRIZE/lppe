@@ -63,7 +63,7 @@ const fresh = (value,now) => {
   return age >= 0 && age < ageLimit;
 };
 const riskyAvailabilityStatus = status =>
-  /^(?:out|doubtful|questionable|gtd|day[\s-]+to[\s-]+day|game[\s-]+time decision)\b/i.test(String(status ?? "").trim());
+  /^(?:out|inactive|suspended|doubtful|questionable|gtd|day[\s-]+to[\s-]+day|game[\s-]+time decision)\b/i.test(String(status ?? "").trim());
 const bookAliases = new Map([["thescorebet","penn"],["scorebet","penn"],["espnbet","penn"],["barstool","penn"],["fanduelus","fanduel"],["draftkingsus","draftkings"]]);
 export function canonicalPropBook(quote) {
   const key = name(quote?.bookmakerKey).replace(/sportsbook$/,"");
@@ -73,10 +73,12 @@ export function canonicalPropBook(quote) {
   return ["fanduel","draftkings","penn"].includes(label) ? label : normalized || label;
 }
 
+const confirmsAvailability = status => /^(?:available|active|confirmed available)$/i.test(String(status).trim());
+
 export function propAvailabilityExpiry(availability,player,club,gameStart,now) {
   if (!fresh(availability?.checkedAt,now) || !Array.isArray(availability.reports)) return 0;
   const verified = availability.reports.filter(report=>report && name(report.player)===name(player) &&
-    team(report.team)===team(club) && /^(?:available|active|confirmed available)$/i.test(String(report.status).trim()) &&
+    team(report.team)===team(club) && confirmsAvailability(report.status) &&
     fresh(report.updatedAt,now) && Date.parse(report.eventStart)===gameStart);
   if (!verified.length) return 0;
   return Math.min(Date.parse(availability.checkedAt),Math.max(...verified.map(report=>Date.parse(report.updatedAt))))+ageLimit;
@@ -180,14 +182,23 @@ export function assessOffers(lines,context,now) {
     row.availability=injury ?? null;
     const injuryAge=now-Date.parse(injury?.updatedAt);
     const injuryStatus=injury?.status ?? "";
-    const held=riskyAvailabilityStatus(injuryStatus) &&
+    // Game reports carry their own source timestamps. Keep them separate so a
+    // positive roster listing cannot supersede a conflicting injury report.
+    const gameReports=(context.gameReports??[]).filter(report=>report?.id && String(report.id)===row.playerId &&
+      team(report.team)===club && name(report.player)===name(offer.player) &&
+      Date.parse(report.eventStart)===row.start && fresh(report.updatedAt,now));
+    const injuryHold=riskyAvailabilityStatus(injuryStatus) &&
       (injuryAge<=36*3600000 || (outAvailabilityStatus(injuryStatus) && Date.parse(injury.returnDate)>row.start && injuryAge<30*day));
+    const held=injuryHold || gameReports.some(report=>riskyAvailabilityStatus(report.status));
+    const clearanceTimes=gameReports.filter(report=>confirmsAvailability(report.status))
+      .map(report=>Date.parse(report.updatedAt)+ageLimit);
     const current=gamesBefore.slice(0,2), prior=gamesBefore.slice(2);
     const roleUncertain=prior.length<2 || average(current.map(item=>item.minutes))<18 ||
       Math.abs(average(current.map(item=>item.minutes))-average(prior.map(item=>item.minutes)))>=7 ||
       (starter!==undefined && current.some(item=>item.starter!==starter)) ||
       (starter===undefined && new Set(gamesBefore.map(item=>item.starter)).size>1);
     const availableUntil=Math.max(propAvailabilityExpiry(availability,offer.player,club,row.start,now),
+      ...clearanceTimes,
       starter===true ? Date.parse(lineup.checkedAt)+ageLimit : 0);
     const sharedBlockers = [held ? "availability_hold" : !availableUntil ? "availability_unverified" : null,
       !model ? "insufficient_games" : roleUncertain ? "role_uncertain" : null, marketIssue].filter(Boolean);
