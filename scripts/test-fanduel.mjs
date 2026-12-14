@@ -661,6 +661,21 @@ test("NBA salary delivery reconciles distinct normalized players to the provider
   assert.match(normalizeProviderPlayers(rows,{...slate,players:10}).error,/11 distinct.*10 listed/);
 });
 
+test("live salary pools exclude inactive players even when another status says active", () => {
+  const rows = Array.from({length:12},(_,i) => ({
+    id:String(i),name:"Player "+i,team:"SEA",position:"QB",salary:5000,fppg:25
+  }));
+  Object.assign(rows[0],{injury_status:"Active",roster_status:"practice_squad"});
+  Object.assign(rows[1],{injury_status:"Available",injury_indicator:"O"});
+  Object.assign(rows[2],{status:"Active",player_status:"waived"});
+  const slate = {players:12,starts_at:"2026-12-13T21:00Z",games:2};
+  const {players} = normalizeProviderPlayers(rows,slate,"NFL");
+
+  assert.deepEqual(players.slice(0,4).map(player=>[player.status,player.selection]),[
+    ["practice_squad","exclude"],["O","exclude"],["waived","exclude"],["","available"]
+  ]);
+});
+
 test("requesting both a listing and a selected salary pool fails before provider access", async () => {
   const response = await onRequestGet({request:new Request("https://example.com/api/nba/fanduel?list=1&slate=main"),env:{}});
   assert.equal(response.status,400);
