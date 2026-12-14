@@ -48,7 +48,9 @@ export function roleScenarios(games,indices,offer) {
   const wins=values.filter(v=>offer.side==="MORE"?v>offer.line:v<offer.line).length;
   const pushes=values.filter(v=>v===offer.line).length;
   return {games:sample.length,scenarios:values.length,pace,range:quantiles(values),minutes:quantiles(minutes),
-    wins,pushes,shift,baseline:avg(baseline),mean:avg(values)};
+    wins,pushes,shift,more:values.filter(v=>v>offer.line).length/values.length,
+    less:values.filter(v=>v<offer.line).length/values.length,push:pushes/values.length,
+    floor:Math.min(...values),ceiling:Math.max(...values),baseline:avg(baseline),mean:avg(values)};
 }
 
 const group=r=>JSON.stringify([r.league,r.market,r.side,r.kind]);

@@ -51,7 +51,7 @@ export function diagnose(feed,query,now) {
   return feed.offers.filter(o=>normal(o.player).includes(search)&&Date.parse(o.eventStart)>now&&
     day.format(Date.parse(o.eventStart))===today&&Date.parse(o.observedAt)<=now&&Date.parse(o.observedAt)+30*minute>now)
     .sort((a,b)=>Number(b.tier==="standard")-Number(a.tier==="standard")||Number(normal(b.player)===search)-Number(normal(a.player)===search))
-    .slice(0,30).map(o=>{
+    .filter((o,i)=>i<30 || normal(o.player)===search).map(o=>{
       const {league,player,market,period,side,line,tier,observedAt,eventStart}=o;
       const reasons=new Set(o.blockers??[]);
       if(o.quoteExpiry<=now||o.expiresAt<=now||o.confirmedUntil<=now) reasons.add("evidence_expired");
@@ -63,7 +63,9 @@ export function diagnose(feed,query,now) {
         row.consensus={n,probability};
         row.quoteExpiry=o.quoteExpiry;
       }
-      if(o.history) row.history={games:o.history.games,hits:o.history.hits,rates:o.history.rates};
+      for(const k of ["clearance","confirmedUntil","expiresAt","team","opponent","priceMove","firstPrice","simulation","empirical","volume","splits","workload","context","rosterIssue"])
+        if(o[k]!==undefined) row[k]=o[k];
+      if(o.history) row.history={games:o.history.games,hits:o.history.hits,rates:o.history.rates,stats:o.history.stats,forecast:o.history.forecast};
       // Reuse only the opposite side's observed counts at this exact line.
       // Ties never count as hits. Never infer approval from a past rate.
       if(!row.history && o.eventId && ["MORE","LESS"].includes(side)) {

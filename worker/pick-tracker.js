@@ -1,3 +1,4 @@
+import {measurements} from "./prop-performance.js";
 import {wilsonInterval} from "../fanduel-contest-metrics.js";
 import {validateHistory,attachValidation} from "./prop-validation.js";
 // Keep pregame observations distinct from final box scores. Only track a
@@ -10,30 +11,56 @@ const key="prop-tracker/v1",hour=3600000;
 const id=o=>JSON.stringify([o.sport,String(o.eventId),o.period,normal(o.player),o.market]);
 export function capture(state,snapshot,now) {
   const board=publishPicks({status:"current",...snapshot},now);
-  const known=new Set(state.rows.map(id));
-  for(const [kind,list] of [["verified",board.picks],["lean",board.research]]) for(const o of list) {
-    if(!o.sport||!o.eventId||!o.player||!Number.isFinite(o.line)||known.has(id(o))||
+
+  const byKey=new Map(state.rows.map(row=>[id(row),row]));
+  const keyFor=o=>JSON.stringify([o.league,o.player,o.market,o.period,o.side,o.line,o.eventStart,o.observedAt]);
+  const sections=new Set(Object.values(board.leaders??{}).flat().map(keyFor));
+  for(const o of [...board.picks,...board.research]) sections.delete(keyFor(o));
+  const extra=snapshot.offers.filter(o=>sections.has(keyFor(o))
+    && o.quoteExpiry>now && o.tier==="standard" && o.reference>.5 && !o.blockers?.includes("availability_hold"));
+  for(const [kind,list] of [["verified",board.picks],["lean",board.research],["research",extra]]) for(const o of list) {
+    if(!o.sport||!o.eventId||!o.player||!Number.isFinite(o.line)||!(now<Date.parse(o.eventStart))||
        !/^[a-z0-9_]+$/.test(o.sport)||!/^[a-z0-9_-]+$/i.test(o.eventId)) continue;
     const {sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market}=o;
+    const parent=byKey.get(id(o));
+    if(parent && (parent.eventStart!==eventStart || parent.playerId && String(parent.playerId)!==String(playerId))) continue;
+    const version={kind,side,line,observedAt,capturedAt:now,probability:o.consensus?.probability??o.reference,
+      books:o.books,confirmedUntil:o.confirmedUntil,projection:o.context?.estimate??o.history?.forecast,
+      modelVersion:"market-2026-12-14"};
+    if(parent) {
+      
+      if([parent,...(parent.editions??[])].some(r=>r.kind===kind&&r.side===side&&r.line===line&&r.observedAt===observedAt)) continue;
+      (parent.editions??=[]).push(version);
+      continue;
+    }
     state.rows.push({sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market,
       modelVersion:"market-2026-12-14",books:o.books,tier:o.tier,
       availability:o.confirmedUntil>now?o.clearance??"confirmed":"unconfirmed",
       confirmedUntil:o.confirmedUntil,quoteExpiry:o.quoteExpiry,issues:o.blockers??[],
-      projection:o.context?.estimate??o.history?.forecast,disagreement:o.consensus?.spread,
+      modelGap:o.modelGap,projection:o.context?.estimate??o.history?.forecast,disagreement:o.consensus?.spread,
       prices:o.quotes?.map(q=>[q.book,o.side==="MORE"?q.more:1-q.more,q.over,q.under,q.at]),
       firstPrice:o.firstPrice,simChance:o.simulation?.scenarios?o.simulation.wins/o.simulation.scenarios:undefined,
       simulation:o.simulation?.mean,unadjusted:o.simulation?.baseline,opening:o.opening,base:o.context?.base,adjusted:o.context?.estimate,minutesForecast:o.workload?.forecast,
-      kind,consensus:snapshot.offers.find(x=>id(x)===id(o)&&x.line===line&&x.side===side&&x.observedAt===observedAt)?.reference,
+      kind,consensus:o.consensus?.probability??o.reference??snapshot.offers.find(x=>id(x)===id(o)&&x.line===line&&x.side===side&&x.observedAt===observedAt)?.reference,
       capturedAt:now,result:"pending"});
-    known.add(id(o));
+    byKey.set(id(o),state.rows.at(-1));
   }
 }
 export function settle(row,box,now) {
+  const same=box?.sport_key===row.sport && String(box.id)===String(row.eventId) &&
+    Date.parse(box.commence_time)===Date.parse(row.eventStart) && row.capturedAt<Date.parse(row.eventStart);
+  if(row.result==="pending"&&same&&["cancelled","canceled"].includes(box.status)) {
+    row.result="void";row.gradedAt=now;row.reason="cancelled";return;
+  }
   if(row.result!=="pending" || !(row.capturedAt<Date.parse(row.eventStart) && Date.parse(row.eventStart)<now) ||
      box?.status!=="final" || box.sport_key!==row.sport || String(box.id)!==String(row.eventId) ||
      Date.parse(box.commence_time)!==Date.parse(row.eventStart) || !Array.isArray(box.stats)) return;
   const matches=box.stats.filter(s=>s.stat_type===statFor(row) && normal(s.player_name)===normal(row.player) &&
     (!row.playerId || !s.player_id || String(s.player_id)===String(row.playerId)));
+  if(row.playerId && matches.length===1 && String(matches[0].player_id)===String(row.playerId) &&
+     matches[0].did_not_play===true) {
+    row.result="void";row.gradedAt=now;row.reason="did_not_play";return;
+  }
   let actual=matches.length===1?matches[0].stat_value:undefined;
   if(!matches.length && row.league==="NHL" && row.market==="Assists" && row.playerId) {
     const stat=type=>box.stats.filter(s=>s.stat_type===type && String(s.player_id)===String(row.playerId) &&
@@ -49,7 +76,7 @@ export function settle(row,box,now) {
     if(parts.every(a=>a.length===1 && Number.isSafeInteger(a[0].stat_value) && a[0].stat_value>=0))
       actual=parts.reduce((n,a)=>n+a[0].stat_value,0);
   }
-  if(!Number.isFinite(actual)) return;
+  if(!Number.isFinite(actual)||actual<0) return;
   row.actual=actual;
   row.result=actual===row.line?"push":(actual>row.line)===(row.side==="MORE")?"win":"loss";
   row.gradedAt=now;
@@ -58,7 +85,7 @@ export function summarize(rows) {
   const result={};
   for(const row of rows) {
     const group=result[row.kind]??={win:0,loss:0,push:0,pending:0,unresolved:0};
-    group[row.result]++;
+    group[row.result]=(group[row.result]??0)+1;
   }
   return result;
 }
@@ -91,6 +118,8 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
   // Preserve old segments separately before rolling the current sample.
   const archived=state.rows.filter(r=>now-r.capturedAt>=30*24*hour);
   if(archived.length) {
+    state.archivedTotals??={};
+    for(const r of archived) state.archivedTotals[r.result]=(state.archivedTotals[r.result]??0)+1;
     await kv.put(key+"/archive/"+archived[0].capturedAt,JSON.stringify(archived));
     state.rows=state.rows.filter(r=>now-r.capturedAt<30*24*hour);
   }
@@ -102,21 +131,46 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
   if(grade && first) {
     const box=await lookup(first.sport+"/events/"+first.eventId+"/stats");
     // A single final can settle multiple rows, including ones on cooldown.
-    for(const row of state.rows) if(row.result==="pending" && row.sport===first.sport &&
+    for(const row of state.rows) if(row.sport===first.sport &&
         String(row.eventId)===String(first.eventId) && row.eventStart===first.eventStart &&
         (due.includes(row)||box?.status==="final")) {
+      if(row.result!=="pending") {
+        // A later final fetched for another stat may contain a correction.
+        const check={...row,result:"pending"};
+        settle(check,box,now);
+        if(Number.isFinite(check.actual)&&check.gradedAt===now && check.actual!==row.actual) {
+          (row.corrections??=[]).push({actual:row.actual,result:row.result,gradedAt:row.gradedAt});
+          Object.assign(row,{actual:check.actual,result:check.result,gradedAt:now});
+        }
+        continue;
+      }
       settle(row,box,now);
       row.lastCheck=now;
       if(row.result==="pending" && now-Date.parse(row.eventStart)>72*hour) row.result="unresolved";
     }
   }
-  snapshot.validation=state.validation=validateHistory(state.rows,now);
+  const lifetime={...state.archivedTotals};
+  for(const row of state.rows) {
+    lifetime[row.result]=(lifetime[row.result]??0)+1;
+    for(const e of row.editions??[]) {
+      e.result=Number.isFinite(row.actual)?row.actual===e.line?"push":
+        (row.actual>e.line)===(e.side==="MORE")?"win":"loss":row.result;
+    }
+  }
+  const published=state.rows.flatMap(r=>{
+    if(r.kind!=="research") return [r];
+    const first=r.editions?.find(e=>e.kind!=="research");
+    return first?[{...r,...first,consensus:first.probability,prices:undefined,availability:first.confirmedUntil>first.capturedAt?"confirmed":"unconfirmed",disagreement:undefined,modelGap:undefined}]:[];
+  });
+  snapshot.validation=state.validation=validateHistory(published,now);
   attachValidation(snapshot.offers,snapshot.validation);
   state.summary=summarize(state.rows);
   state.audit=audit(state.rows);
   await kv.put(key,JSON.stringify(state));
   snapshot.models=compareModels(state.rows,now);
-  snapshot.models.cutoffs=replayThresholds(state.rows,now);
+  snapshot.models.lifetime=lifetime;
+  snapshot.models.study=measurements(published,now);
+  snapshot.models.cutoffs=replayThresholds(published,now);
   const matched=state.rows.filter(r=>["win","loss","push"].includes(r.result) &&
     [r.actual,r.unadjusted,r.simulation].every(Number.isFinite));
   if(matched.length) {

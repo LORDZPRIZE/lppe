@@ -1,6 +1,7 @@
 import {marketStrength,roleScenarios} from "./prop-validation.js";
 import {openingLines,target,comparisons,environment,workload} from "./board-review.js";
 import {distribution,roleSplits,splits,movement,contextEstimate,rollingNBA} from "./prop-insights.js";
+import {measurements} from "./prop-performance.js";
 import {track,replayThresholds} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
 import {normal,priceIndex,consensus,confirmed,evaluate} from "./sport-checks.js";
@@ -47,7 +48,7 @@ export function parseSport(rows,leagueKey,now) {
           if(book.key==="prizepicks") {
             const tier=o.dfs_odds_type??m.dfs_odds_type;
             if(!["standard","goblin","demon"].includes(tier) || (tier!=="standard" && side==="less")) continue;
-            lines.push({...row,team:team(game.home_team),opponent:team(game.away_team),id:o.book_outcome_id,observedAt:m.last_update,sides:[{side,tier}]});
+            lines.push({...row,homeName:game.home_team,awayName:game.away_team,team:team(game.home_team),opponent:team(game.away_team),id:o.book_outcome_id,observedAt:m.last_update,sides:[{side,tier}]});
           } else if(Number.isFinite(o.price) && Math.abs(o.price)>=100) {
             quotes.push({...row,eventId:game.id,homeTeam:game.home_team,awayTeam:game.away_team,
               bookmakerKey:book.key==="hardrock"?"hardrockbet":book.key,bookmaker:book.title,americanOdds:o.price,updatedAt:m.last_update,side:side.toUpperCase()});
@@ -239,6 +240,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
         if(league==="nba") {
           const extraHolds=[];
           if(contextHold(line,gameHolds)) extraHolds.push("availability_hold");
+          const model=assessed[i]?.forecasts?.stats?.[line.sides[0].side];
+          if(Number.isFinite(model)&&Number.isFinite(price.score)) offer.modelGap=Math.abs(model-price.score);
           if(assessed[i]?.availableUntil>Date.now()) {
             offer.confirmedUntil=assessed[i].availableUntil;
             offer.clearance??=assessed[i].starter?"Confirmed starter":"Game report available";
@@ -338,13 +341,13 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const offers=[...native,...supplemental];
   // Keep the independent paper record readable after the overnight board expires.
   let archive;
-  if(!snapshot?.results || !snapshot?.models?.cutoffs) {
+  if(!snapshot?.results || !snapshot?.models?.study) {
     try {archive=await kv.get("prop-tracker/v1","json");} catch {}
   }
   let models=snapshot?.models;
-  if(!models?.cutoffs && Array.isArray(archive?.rows)) {
-    const recent=archive.rows.filter(r=>r.capturedAt>=now-30*86400000);
-    models={paired:[],late:0,better:0,same:0,...models,cutoffs:replayThresholds(recent,now)};
+  if(!models?.study && Array.isArray(archive?.rows)) {
+    const recent=archive.rows.filter(r=>r.kind!=="research"&&r.capturedAt>=now-30*86400000);
+    models={paired:[],late:0,better:0,same:0,...models,cutoffs:replayThresholds(recent,now),study:measurements(recent,now)};
   }
   const checkedAt=[native.length?board.lastSuccessfulCheckAt:null,live?snapshot.checkedAt:null].filter(Boolean).sort().at(-1);
   const failed=live && Object.values(snapshot.reports??{}).length>=8 &&
@@ -352,6 +355,6 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   // Migrate a pre-upgrade snapshot through the same single-slot recovery
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
-  return {retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
+  return {received:native.length+(snapshot?.offers?.length??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
     checkedAt,offers,reports:snapshot?.reports,historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }

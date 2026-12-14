@@ -1,0 +1,106 @@
+const pct=p=>Number.isFinite(p)?(100*p).toFixed(1)+"%":"—";
+const num=x=>Number.isFinite(x)?x.toFixed(2):"—";
+const words=s=>String(s).replaceAll("_"," ");
+const clock=new Intl.DateTimeFormat("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/Los_Angeles",timeZoneName:"short"});
+const signed=v=>(v>0?"+":"")+num(v);
+function add(doc,parent,tag,value) {
+  const e=doc.createElement(tag);
+  e.textContent=value;
+  parent.append(e);
+  return e;
+}
+export function evidenceLines(row,now) {
+  const lines=[];
+  const p=row.consensus?.probability,start=Date.parse(row.eventStart);
+  if(Number.isFinite(start)) lines.push([row.team,row.opponent?"vs "+row.opponent:null,"Starts "+clock.format(start),
+    row.confirmedUntil>now?words(row.clearance??"Confirmed"):words(row.rosterIssue??"Availability unconfirmed")].filter(Boolean).join(" · "));
+  if(row.quoteExpiry>now && Number.isFinite(p) && p>0&&p<1 && start>now && ["MORE","LESS"].includes(row.side)) {
+    const more=row.side==="MORE"?p:1-p;
+    lines.push("Market · MORE "+pct(more)+" · LESS "+pct(1-more)+(Number.isInteger(row.line)?" · conditional on no tie":""));
+    const m=row.priceMove;
+    if(m) lines.push("Same line · "+signed(100*m.delta)+" percentage points since "+clock.format(Date.parse(m.at))+
+      " · agreement "+m.oldAgree+"/"+m.oldBooks+" → "+row.consensus.agree+"/"+row.books);
+    if(row.firstPrice) lines.push("First seen at this line · "+pct(row.firstPrice.p)+" · "+clock.format(Date.parse(row.firstPrice.at)));
+  }
+  const stats=row.history?.stats;
+  if(stats) {
+    lines.push(stats.n+" games · "+stats.wins+" wins, "+stats.losses+" losses, "+stats.pushes+" ties");
+    lines.push("Mean "+num(stats.mean)+" · median "+num(stats.median)+" · standard deviation "+num(stats.sd));
+    lines.push("Middle 80% "+stats.low+"–"+stats.high+" · mean excluding extremes "+num(stats.trimmed)+
+      (Number.isFinite(stats.trend)?" · last five vs prior five "+signed(stats.trend):""));
+  }
+  for(const g of row.splits??[]) lines.push(g.label+" · "+g.hits+"/"+g.n+" hits · average "+num(g.mean));
+  if(row.volume) lines.push(words(row.volume.usage)+" · last three "+num(row.volume.recent)+" · sample "+num(row.volume.base));
+  const proj=row.context?.estimate??row.history?.forecast;
+  if(Number.isFinite(proj)) lines.push("Research projection "+num(proj));
+  const s=row.simulation??row.empirical;
+  if(s && Number.isFinite(s.more)) {
+    lines.push((row.simulation?"Scenario model":"Weighted history")+" · MORE "+pct(s.more)+" · LESS "+pct(s.less)+" · push "+pct(s.push));
+    lines.push("Mean "+num(s.mean)+" · median "+num(s.range[1])+" · middle 80% "+s.range[0]+"–"+s.range[2]+
+      (Number.isFinite(s.floor)?" · simulated extremes "+s.floor+"–"+s.ceiling:""));
+  }
+  return lines;
+}
+export function panels(doc,data,now,current) {
+  const root=doc.getElementById("propExplorer"),filter=doc.getElementById("propView");
+  const diag=doc.getElementById("propFunnel");
+  let expiry=Infinity;
+  if(diag) {
+    diag.replaceChildren();
+    const f=current&&data.funnel;
+    if(!f) diag.textContent="Waiting for current coverage.";
+    else {
+      add(doc,diag,"strong",f.priority?"Largest loss after line selection · "+f.priority:"No losses after line selection");
+      add(doc,diag,"p","Independent checks among "+f.matched+" matched sides · "+f.withHistory+" with history · "+f.cleared+
+        " confirmed · "+f.above+" at 60% or higher");
+      if(f.gaps.length) add(doc,diag,"p","Missing clearance · "+f.gaps.map(([k,n])=>words(k)+" ("+n+")").join(" · "));
+      for(const s of f.stages) {
+        const row=add(doc,diag,"div","");
+        add(doc,row,"b",s.name+" · "+s.passed+" / "+s.input+" · "+pct(s.input?s.passed/s.input:null));
+        if(s.rejected) add(doc,row,"small",s.rejected+" removed · "+s.reasons.map(([k,n])=>words(k)+" ("+n+")").join(" · "));
+      }
+    }
+  }
+  if(root && filter && filter.tagName==="SELECT") {
+    const groups=current?{...data.leaders,verified:data.picks}:{};
+    const limit=r=>Math.min(Date.parse(r.eventStart),Date.parse(r.observedAt)+1800000,
+      Date.parse(data.checkedAt)+1800000,r.quoteExpiry??Infinity,r.expiresAt??Infinity,r.confirmedUntil>now?r.confirmedUntil:Infinity);
+    for(const rows of Object.values(groups)) for(const row of rows??[]) if(limit(row)>now) expiry=Math.min(expiry,limit(row));
+    const show=()=>{
+      root.replaceChildren();
+      const t=Math.max(Date.now(),now);
+      for(const r of groups[filter.value]??[]) {
+        if(!(limit(r)>t)) continue;
+        const li=add(doc,root,"li",[r.league,r.player,r.market,r.side+" "+r.line,r.period].join(" · "));
+        if(r.consensus) add(doc,li,"strong",pct(r.consensus.probability)+" · "+r.consensus.agree+"/"+r.books+" favor this side");
+        add(doc,li,"small",(filter.value==="verified"?"Verified":"Research")+" · Observed "+clock.format(Date.parse(r.observedAt)));
+        for(const line of evidenceLines(r,t)) add(doc,li,"small",line);
+        if(r.blockers?.length) add(doc,li,"small",r.blockers.map(words).join(" · "));
+      }
+      if(!root.children.length) root.textContent="No current matches for this view.";
+    };
+    filter.onchange=show;
+    show();
+  }
+  const group=doc.getElementById("studyGroup"),table=doc.getElementById("propStudy");
+  if(group?.tagName==="SELECT" && table) {
+    const prev=group.value,study=data.models?.study??[];
+    group.replaceChildren();
+    for(const g of study) add(doc,group,"option",g.label).value=g.label;
+    if(study.some(g=>g.label===prev)) group.value=prev;
+    const show=()=>{
+      table.replaceChildren();
+      const rows=study.find(g=>g.label===group.value)?.results??[];
+      if(!rows.length) table.textContent="Awaiting graded observations.";
+      for(const r of rows) {
+        const el=add(doc,table,"div","");
+        add(doc,el,"b",Math.round(100*r.cutoff)+"%+ · "+(r.n?r.wins+"/"+r.n+" won · "+pct(r.wins/r.n):"No finals"));
+        if(r.n) add(doc,el,"small","Expected "+pct(r.expected)+" · gap "+signed(100*r.gap)+" pts · 95% interval "+
+          r.interval.map(pct).join("–")+" · Brier "+r.brier.toFixed(3)+" · log loss "+r.logLoss.toFixed(3));
+      }
+    };
+    group.onchange=show;
+    show();
+  }
+  return expiry;
+}

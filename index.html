@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<link rel="modulepreload" href="/verified-picks.js?v=244">
+<link rel="modulepreload" href="/verified-picks.js?v=250">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#171528">
 <title>Lord's PrizePicks Prop Engine</title>
@@ -225,6 +225,11 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
  #findTodayProps:disabled{animation:checking 1.3s ease-in-out infinite alternate}
  @keyframes checking{from{opacity:.55}to{opacity:.82}}
 }
+#propFunnel div,#propStudy div{padding:9px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+#propStudy small,#propFunnel small{display:block;line-height:1.6;color:var(--muted);font-size:13px}
+#propFunnel b,#propStudy b{color:var(--text)}
+#propView,#studyGroup{width:100%;max-width:100%;min-height:44px;margin-top:6px}
+#propExplorer,#propFunnel,#propStudy{overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -275,6 +280,19 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    },10000);
   </script>
   <ol class="daily-picks" id="verifiedList"></ol>
+  <details class="disclosure"><summary>Browse picks by side, availability or movement</summary>
+   <label>View<select id="propView">
+    <option value="verified">Verified picks</option><option value="more">Highest MORE estimates</option>
+    <option value="less">Highest LESS estimates</option><option value="awaiting">Awaiting confirmation</option>
+    <option value="movement">Market moves of 2+ percentage points</option><option value="agreement">Strongest sportsbook agreement</option>
+   </select></label>
+   <p class="sub">Research views show up to five sides with two or more books. Market moves compare consecutive observations at the same line.</p>
+   <ol class="daily-picks" id="propExplorer"></ol>
+  </details>
+  <details class="disclosure"><summary>Verification funnel</summary>
+   <p class="sub">Each stage starts with the remaining sides from the previous stage. Received sides count the retained feed before today’s filters. Each direction counts separately.</p>
+   <div id="propFunnel" class="sub"></div>
+  </details>
   <details class="disclosure"><summary>Verification by sport</summary>
    <div id="sportChecks" class="sub"></div>
    <p class="sub">Counts are offer sides. Availability and history are separate checks among standard lines with at least two fresh, two-sided sportsbook prices.</p>
@@ -285,6 +303,9 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <h3>Compare market thresholds</h3>
    <p class="sub">First qualifying published side per game at each cutoff, across sports. Includes leans. Excludes pushes and missing finals. Samples overlap. Small samples have wide uncertainty. These results alone cannot establish profitability or change verification.</p>
    <div id="thresholdReplay" class="sub"></div>
+   <label>Detailed results by group<select id="studyGroup"></select></label>
+   <p class="sub">Each cutoff uses the first matching side in each game. Gap is observed minus expected in percentage points. Missing groups lack qualifying records. Payouts and stakes are unavailable for these observations.</p>
+   <div id="propStudy" class="sub"></div>
    <h3>Calibration by market and side</h3>
    <p class="sub">One pregame observation per event in each group. Lower Brier score and log loss are better. The trial learns only from earlier finals and needs at least 50 held-out events with improvement on both measures. It never approves a pick.</p>
    <div id="propValidation" class="sub"></div>
@@ -4204,6 +4225,6 @@ import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
 });
 
 </script>
-<script type="module" src="/verified-picks.js?v=244"></script>
+<script type="module" src="/verified-picks.js?v=250"></script>
 </body>
 </html>
