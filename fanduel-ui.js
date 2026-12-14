@@ -1262,6 +1262,24 @@ restoreLiveProjections.addEventListener("click",() => {
   liveProjectionStatus.textContent = "Live slate projections restored.";
 });
 
+async function refreshSavedProjections(saved,id,signal,now=Date.now()) {
+  const stamp=pool=>Date.parse(pool.projectionCoverage?.updatedAt);
+  const fresh=pool=>now-stamp(pool)>=-120000 && now-stamp(pool)<=7200000;
+  if (saved.poolType!=="salary feed" || saved.lockAt<=now || fresh(saved) || !/^\d+$/.test(id)) return saved;
+  try {
+    const response=await fetch("/api/nba/fanduel?"+new URLSearchParams({sport:"NBA",slate:id}),{
+      cache:"no-store",signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])
+    });
+    if (!response.ok) return saved;
+    const live=await response.json();
+    if (live.poolType!==saved.poolType || live.date!==saved.date || live.lockAt!==saved.lockAt ||
+        live.label!==saved.label || !fresh(live) || !(live.projectionCoverage.matched>0) ||
+        !Array.isArray(live.players) || live.players.length!==live.listedPlayerCount ||
+        live.players.length<9 || !live.players.every(p=>String(p.id).startsWith(id+"-")) ||
+        new Set(live.players.map(p=>p.id)).size!==live.players.length) return saved;
+    return live;
+  } catch { return saved; }
+}
 async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "",{requestedBuild=false}={}) {
   const previousId = liveSlate.value;
   if (!listOnly && !previousId) return;
@@ -1314,6 +1332,10 @@ async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "",{
     if (listOnly) query.set("list","1");
     else query.set("slate",previousId);
     let data = savedPool;
+    if (savedPool && sport.value==="NBA" && !requestedBuild) {
+      data=await refreshSavedProjections(savedPool,previousId,request.signal);
+      if (data!==savedPool) savedPool=null;
+    }
     if (!data) {
       const response = await fetch("/api/nba/fanduel?"+query,{signal:request.signal});
       data = await response.json();
