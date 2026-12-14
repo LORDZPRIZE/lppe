@@ -26,7 +26,7 @@ export function movement(offers,prior) {
        Number.isFinite(row.reference)&&Number.isFinite(prev.reference) &&
        prev.quoteExpiry>Date.parse(prev.observedAt) && row.quoteExpiry>Date.parse(row.observedAt)) {
       row.priceMove={at:prev.observedAt,from:prev.reference,delta:row.reference-prev.reference,
-        oldAgree:prev.consensus?.agree,oldBooks:prev.books};
+        oldAgree:prev.consensus?.directional||prev.reference>.5?prev.consensus?.agree:undefined,oldBooks:prev.books};
       row.firstPrice=prev.firstPrice??{at:prev.observedAt,p:prev.reference,n:prev.books};
     }
     if(row.line===prev.line) continue;
@@ -77,11 +77,28 @@ export function contextEstimate(games,values,start,home,absences) {
        short===backToBack(Date.parse(g.date),Date.parse(prev.date))) comparable.push(values[i]);
     if(absences.some(id=>g.inactive?.includes(id))) without.push(values[i]);
   });
+  // Compare one cohort at a time. Missing box rows cannot establish participation.
+  const impacts=[];
+  for(const id of new Set(absences)) {
+    const out=[],played=[];
+    games.forEach((g,i)=>{
+      if(!Number.isFinite(g.minutes)||g.minutes<=0) return;
+      const active=g.played?.has(id),dnp=g.inactive?.includes(id);
+      if(active && !dnp) played.push(i);
+      if(dnp && !active) out.push(i);
+    });
+    if(Math.min(out.length,played.length)<2) continue;
+    const difference=f=>avg(out.map(f))-avg(played.map(f));
+    const n=Math.min(out.length,played.length);
+    impacts.push({id,n,out:out.length,played:played.length,minutes:difference(i=>games[i].minutes),
+      delta:difference(i=>values[i])*n/(n+6)});
+  }
+  const impact=impacts.sort((a,b)=>b.n-a.n||a.id.localeCompare(b.id))[0];
   const base=avg(values);
   const shrink=a=>a.length>=2?(avg(a)-base)*a.length/(a.length+6):0;
   return {home,short,travel,similar:comparable.length,without:without.length,outs:absences.length,
-    against:against.length,matchupDelta:shrink(against),absenceDelta:shrink(without),
-    estimate:Math.max(0,base+shrink(comparable)+shrink(without)),base};
+    against:against.length,matchupDelta:shrink(against),impact,absenceDelta:impact?.delta??0,
+    estimate:Math.max(0,base+(impact?.delta??shrink(comparable))),base};
 }
 
 export function audit(rows) {

@@ -59,7 +59,7 @@ test("30-game history does not change the 20-game verification model",async()=>{
 test("simulation caps matchup and absence shifts and requires comparable games",()=>{
   const values=[30,30,10,10,10];
   const games=values.map((n,i)=>({date:iso(-(i+1)*86400000),minutes:30,values:[n],nextOpponent:"A",
-    opponent:i<2?"A":"B",inactive:i<2?["x"]:[]}));
+    opponent:i<2?"A":"B",played:new Set(i>=2?["x"]:[]),inactive:i<2?["x"]:[]}));
   const c=contextEstimate(games,values,now,true,["x"]);
   assert.ok(c.matchupDelta>0&&c.absenceDelta>0);
   const sim=roleScenarios(games,[0],{...l,context:c,side:"MORE"});

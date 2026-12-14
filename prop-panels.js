@@ -19,7 +19,8 @@ export function evidenceLines(row,now) {
     lines.push("Market · MORE "+pct(more)+" · LESS "+pct(1-more)+(Number.isInteger(row.line)?" · conditional on no tie":""));
     const m=row.priceMove;
     if(m) lines.push("Same line · "+signed(100*m.delta)+" percentage points since "+clock.format(Date.parse(m.at))+
-      " · agreement "+m.oldAgree+"/"+m.oldBooks+" → "+row.consensus.agree+"/"+row.books);
+      ([m.oldAgree,m.oldBooks,row.consensus.agree,row.consensus.n].every(Number.isInteger)?
+        " · agreement "+m.oldAgree+"/"+m.oldBooks+" → "+row.consensus.agree+"/"+row.consensus.n:""));
     if(row.firstPrice) lines.push("First seen at this line · "+pct(row.firstPrice.p)+" · "+clock.format(Date.parse(row.firstPrice.at)));
   }
   const stats=row.history?.stats;
@@ -31,6 +32,8 @@ export function evidenceLines(row,now) {
   }
   for(const g of row.splits??[]) lines.push(g.label+" · "+g.hits+"/"+g.n+" hits · average "+num(g.mean));
   if(row.volume) lines.push(words(row.volume.usage)+" · last three "+num(row.volume.recent)+" · sample "+num(row.volume.base));
+  const a=row.context?.impact;
+  if(a) lines.push("Without "+a.id+" · "+a.out+" games out vs "+a.played+" played · minutes "+signed(a.minutes)+" · shrunk stat change "+signed(a.delta));
   const proj=row.context?.estimate??row.history?.forecast;
   if(Number.isFinite(proj)) lines.push("Research projection "+num(proj));
   const s=row.simulation??row.empirical;

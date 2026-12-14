@@ -172,6 +172,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
       }
       const injuries=lines.length && league!=="esports" ? await latestLiveAvailability(env,league):null;
       const checks=lines.map(line=>confirmed(line,roster,injuries,Date.now()));
+      const participants=new Map();
       let profiles=[],assessed=[],defense=[],outs=[],gameHolds=[];
       if(league==="nba" && lines.length && quotes.length) {
         try {
@@ -197,6 +198,12 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
               if(team(matches[0].team)===row.opponent) [row.team,row.opponent]=[row.opponent,row.team];
               row.rolling=matches[0].rolling30??matches[0].rolling;
             }
+          }
+          for(const p of context.players??[]) for(const g of p.games??[]) {
+            if(!(g.minutes>0 && Date.parse(g.date)<Date.now())) continue;
+            const key=team(p.team)+"|"+g.date;
+            if(!participants.has(key)) participants.set(key,new Set());
+            participants.get(key).add(normal(p.player));
           }
           profiles=context.profiles??[];
           defense=context.defenses??[];
@@ -232,7 +239,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
         if(offer.tier==="standard") offer.lineComparison=compare(offer);
         if(price.prices.length) {
           offer.books=price.prices.length;
-          offer.consensus=marketStrength(price);
+          offer.consensus=marketStrength(price,offer.side);
           offer.reference=price.score;
           offer.quoteExpiry=price.until;
           if(price.score>.5 && offer.tier==="standard") offer.quotes=price.prices;
@@ -266,7 +273,10 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
               offer.defense=defense.find(d=>d.club===line.opponent);
               const absent=new Set(outs.filter(r=>normal(r.athlete)!==normal(line.player)&&team(r.team)===line.team&&(!r.eventId||String(r.eventId)===String(line.eventId))).map(r=>normal(r.athlete)));
               const sample=h.history.map(g=>({...g,club:line.team,nextOpponent:line.opponent,opponent:team(g.opponent),inactive:g.inactive?.map(normal)}));
-              for(const g of sample) g.missing=g.inactive?.some(id=>absent.has(id));
+              for(const g of sample) {
+                g.missing=g.inactive?.some(id=>absent.has(id));
+                g.played=participants.get(line.team+"|"+g.date);
+              }
               offer.splits=roleSplits(sample,values,offer);
               offer.context=contextEstimate(sample,values,h.start,line.homeClub===line.team,[...absent]);
               if(offer.tier==="standard" && price.score>.5) offer.simulation=roleScenarios(h.history,indices,offer);
