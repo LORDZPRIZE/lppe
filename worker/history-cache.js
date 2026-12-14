@@ -1,8 +1,38 @@
-import {normal,historyCheck,evaluate} from "./sport-checks.js";
+import {splits} from "./prop-insights.js";
+import {normal,historyCheck,evaluate,statFor} from "./sport-checks.js";
 
 const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 const key="free-history/v1";
 const identity=c=>JSON.stringify([c.sport,c.line.eventId,c.line.playerId||"",normal(c.line.player)]);
+// Keep a bounded rolling research sample in the existing cache write.
+// Never extend the six-hour eligibility of a log or use old games to qualify.
+export function rollingRates(samples,line,sport,log,club,now) {
+  if(!line.playerId || String(line.playerId)!==String(log.player_id) || !club ||
+     log.sport_key!==sport || normal(log.player_name)!==normal(line.player)) return;
+  const stat=statFor(line);
+  const k=JSON.stringify([sport,String(line.playerId),normal(line.player),normal(club),line.period,stat]);
+  const fresh=new Map();
+  for(const g of log.games) {
+    const t=Date.parse(g.commence_time),v=g.stats?.[stat];
+    if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||
+       !["regular","postseason","play_in"].includes(g.season_type)||normal(g.team_abbr)!==normal(club)||
+       !Number.isFinite(v)||!(t<now && t<Date.parse(line.eventStart))||now-t>180*86400000) continue;
+    const id=String(g.event_id);
+    if(fresh.has(id)&&fresh.get(id)[1]!==v) return;
+    fresh.set(id,[t,v]);
+  }
+  if(!fresh.size) return;
+  const prior=samples.get(k)??[];
+  const oldest=Math.min(...[...fresh.values()].map(([t])=>t));
+  // Only chain overlapping logs. Do not bridge unobserved schedule gaps.
+  if(prior.some(([id,[t,v]])=>fresh.get(id)?.[0]===t && fresh.get(id)[1]===v))
+    for(const [id,[t,v]] of prior) if(t<oldest && now-t<=180*86400000 && !fresh.has(id) &&
+      id!==String(line.eventId)) fresh.set(id,[t,v]);
+  const rows=[...fresh].sort((a,b)=>b[1][0]-a[1][0]).slice(0,30);
+  samples.delete(k);
+  samples.set(k,rows);
+  if(rows.length===30) return splits(rows.map(([,pair])=>pair[1]).reverse(),line.sides[0].side.toUpperCase(),line.line).at(-1);
+}
 function priority(c) {
   const best=c.price.score>=.60&&c.offer.books>=2;
   return (best&&c.availability.until?8:best?4:0)+(c.availability.until?2:0)+(c.offer.books>=2?1:0)+c.price.score;
@@ -10,7 +40,9 @@ function priority(c) {
 export async function enrich(candidates,kv,lookup,now,limit=3) {
   let cache=[];
   try { cache=await kv.get(key,"json")??[]; } catch {}
-  const saved=new Map((Array.isArray(cache)?cache:[]).filter(([,v])=>v.time<=now && now-v.time<6*3600000));
+  const entries=Array.isArray(cache)?cache:[];
+  const samples=new Map(entries.find(([id])=>id==="rolling")?.[1]?.samples??[]);
+  const saved=new Map(entries.filter(([id,v])=>id!=="rolling" && v.time<=now && now-v.time<6*3600000));
   const pool=candidates.filter(c=>day.format(Date.parse(c.line.eventStart))===day.format(now) &&
     Date.parse(c.line.eventStart)>now && c.price.until>now && c.price.spread<=.1 &&
     !["availability_hold","player_id_conflict","ambiguous_player"].includes(c.availability.reason));
@@ -56,12 +88,18 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     if(!item) continue;
     if(!seen.has(id)) reused++;
     const history=historyCheck(line,item.log,sport,now,availability.club);
+    if(history.rates && history.games===20 && !history.rates.some(w=>w.n===30)) {
+      const extended=rollingRates(samples,line,sport,item.log,availability.club,now);
+      if(extended) history.rates.push(extended);
+    }
     offer.history=history;
     if(history.windows) assessed++;
     Object.assign(offer,evaluate(line,price,availability,history,Date.now()));
   }
   if(calls) {
-    try {await kv.put(key,JSON.stringify([...saved].slice(-72)),{expirationTtl:21600});}
+    const payload=[...saved].slice(-72);
+    if(samples.size) payload.push(["rolling",{samples:[...samples].slice(-256)}]);
+    try {await kv.put(key,JSON.stringify(payload),{expirationTtl:samples.size?90*86400:21600});}
     catch {console.log("History cache unavailable");}
   }
   return {calls,reused,assessed,...(misses.size?{misses:Object.fromEntries(misses)}:{})};
