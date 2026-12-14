@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
-import {assessOffers,captureOffers,mergePropHistory,updateScorecard} from "./prop-evidence.js";
+import {assessOffers,captureOffers,thresholdReview,mergePropHistory,updateScorecard} from "./prop-evidence.js";
 import worker from "./lppe-api.js";
 
 const now=Date.parse("2026-11-27T23:45:00Z");
@@ -237,4 +237,26 @@ test("combines split box scores without counting identical or disputed games",()
   assert.equal(mergePropHistory([left,{players:[{...player,player:"Different Person"}]}]).length,0);
   assert.equal(left.players[0].games.length,4);
   assert.equal(right.players[0].games.length,4);
+});
+
+test("lower cutoffs count only extra pregame sides and freeze before grading",()=>{
+  const review=thresholdReview();
+  const capture={version:"nba-history-v1",capturedAt:now-1000,assessedAt:now};
+  const reason="market_below_threshold";
+  const side=(playerId,more,result)=>({sport:"NBA",eventId:"game",playerId,stat:"points",line:10.5,
+    start:now+60000,forecasts:{market:{books:2,more},stats:{more:.6}},outcome:{result},
+    decisions:[{tier:"standard",side:"more",status:more>=.6?"eligible":"pass",reason:more>=.6?null:reason}]});
+  review.record(capture,side("1",.6,"more"));
+  review.record({...capture,assessedAt:now+1000},side("2",.62,"less"));
+  review.record(capture,side("2",.575,"less"));
+  review.record(capture,side("3",.55,"more"));
+  review.record(capture,side("4",.56,null));
+  review.record(capture,side("5",.549,"more"));
+  const blocked=side("6",.58,"more");
+  blocked.decisions[0].blockers=[reason,"availability_unverified"];
+  review.record(capture,blocked);
+  review.record({...capture,assessedAt:now+60000},side("7",.59,"more"));
+  assert.deepEqual(review.summary().map(r=>[r.cutoff,r.sides,r.wins,r.losses,r.ungraded,r.hitRate]),
+    [[.6,1,1,0,0,1],[.575,1,0,1,0,0],[.55,3,1,1,1,.5]]);
+  assert.equal(thresholdReview().summary()[0].hitRate,null);
 });

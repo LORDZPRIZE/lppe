@@ -501,6 +501,11 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <details id="autoPropScorecard">
    <summary>Results by sport, market, and side</summary>
    <p id="autoPropScorecardStatus" class="sub" role="status"></p>
+   <details id="propThresholdReview" hidden>
+    <summary>Would a lower NBA cutoff help?</summary>
+    <p class="sub">The first qualifying snapshot counts once per player, game, market, line and side. Each lower cutoff shows only additional sides below 60% that passed the other checks. The two lower groups overlap.</p>
+    <ul id="propThresholdRows"></ul>
+   </details>
    <details id="propPassReasons" hidden>
     <summary>Why LPPE passed</summary>
     <ul id="propPassReasonRows"></ul>
@@ -4027,6 +4032,8 @@ autoPropScorecard.addEventListener("toggle",async () => {
  const status = document.getElementById("autoPropScorecardStatus");
  const table = document.getElementById("autoPropScorecardTable");
  const body = document.getElementById("autoPropScorecardRows");
+ const review=document.getElementById("propThresholdReview");
+ review.hidden=true;
  status.textContent = "Loading automatic results…";
  try {
   const response = await fetch(API_URL+"/api/prizepicks/evidence",{signal:AbortSignal.timeout(8000)});
@@ -4039,6 +4046,17 @@ autoPropScorecard.addEventListener("toggle",async () => {
   status.textContent = data.archived ?
    data.archived+" observations in "+data.windowDays+" days · "+data.ungraded+" ungraded. Box-score results are tracked separately from PrizePicks settlement." :
    "Waiting for the first captured PrizePicks offers. Automatic grading currently covers NBA.";
+  const thresholdRows=document.getElementById("propThresholdRows");
+  thresholdRows.replaceChildren();
+  for (const row of data.thresholds??[]) {
+   const item=document.createElement("li");
+   const rate=Number.isFinite(row.hitRate) ? formatter.format(row.hitRate)+" hit rate" : "No graded results";
+   item.textContent=formatter.format(row.cutoff)+(row.baseline?" live cutoff":" trial cutoff")+" · "+
+    row.sides+(row.baseline?" sides":" additional sides")+" · "+row.wins+" wins, "+row.losses+
+    " losses across "+row.games+" graded games · "+rate+" · "+row.ungraded+" ungraded";
+   thresholdRows.append(item);
+  }
+  review.hidden=!thresholdRows.childElementCount;
   const passDetails=document.getElementById("propPassReasons");
   const passRows=document.getElementById("propPassReasonRows");
   const reasons=rankedPassReasons(data.passReasons);
