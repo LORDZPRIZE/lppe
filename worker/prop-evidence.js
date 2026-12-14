@@ -236,7 +236,10 @@ function outcome(row,games,now,{requireFinal=false}={}) {
   if (matching.length!==1 || (requireFinal && matching[0].final!==true)) return null;
   const players=matching[0].players.filter(player=>String(player.id)===row.playerId && team(player.team)===team(row.team));
   if (players.length!==1) return null;
-  const value=markets.get(row.stat)?.[0].reduce((sum,column)=>sum+players[0].values[column],0);
+  const columns=markets.get(row.stat)?.[0];
+  const values=players[0].values;
+  if (!columns || !columns.every(column=>Number.isFinite(values?.[column]))) return null;
+  const value=columns.reduce((sum,column)=>sum+values[column],0);
   return Number.isFinite(value) ? {value,result:value>row.line?"more":value<row.line?"less":"push"} : null;
 }
 

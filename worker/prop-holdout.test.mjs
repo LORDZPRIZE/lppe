@@ -116,3 +116,17 @@ test("calibration labels distinguish reported results from missing samples",asyn
  assert.match(label({...band,lower:.7,upper:1},format),/^70% or higher/);
  assert.equal(label({...band,samples:0,observed:null},format),null);
 });
+
+test("eligible hit rate excludes passed sides and stays unknown for an empty cohort",()=>{
+  const review=propHoldout(reference);
+  const [capture,row]=sample(0,1,1);
+  row.decisions[0].status="eligible";
+  review.record(capture,row);
+  review.record(...sample(0,1,2));
+  review.record(capture,{...row,playerId:"3",outcome:{result:"less"}});
+  const [week,empty]=review.summary().groups[0].cohorts;
+  assert.equal(week.eligibleHits,1);
+  assert.equal(week.eligibleHitRate,.5);
+  assert.equal(week.observedHitRate,2/3);
+  assert.equal(empty.eligibleHitRate,null);
+});

@@ -4007,6 +4007,7 @@ function propHoldoutCohortText(cohort,formatter) {
  const score = model=>Number.isFinite(cohort.brier[model]) ? cohort.brier[model].toFixed(3) : "—";
  const pct = value=>Number.isFinite(value) ? formatter.format(value) : "—";
  return dates+" · "+sample+" ("+cohort.eligible+" eligible, "+cohort.passed+" passed)"+
+  (Number.isFinite(cohort.eligibleHitRate) ? " · Eligible hits "+cohort.eligibleHits+"/"+cohort.eligible+" ("+pct(cohort.eligibleHitRate)+")" : "")+
   " · Brier market "+score("market")+", stats "+score("stats")+", role "+score("role")+
   " · Role forecast "+pct(cohort.meanForecast?.role)+" vs. "+pct(cohort.observedHitRate)+" observed";
 }

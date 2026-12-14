@@ -44,9 +44,10 @@ export function propHoldout(now) {
       const {key,sport,market,side,cohort,eventId,probabilities,eligible,hit} = sample;
       const lane = lanes.get(key) ?? {sport,market,side,groups:[new Map(),new Map()]};
       const games = lane.groups[cohort];
-      const game = games.get(eventId) ?? {samples:0,eligible:0,hits:0,errors:[0,0,0],estimates:[0,0,0],calibration:emptyCalibration()};
+      const game = games.get(eventId) ?? {samples:0,eligible:0,eligibleHits:0,hits:0,errors:[0,0,0],estimates:[0,0,0],calibration:emptyCalibration()};
       game.samples++;
       game.eligible+=Number(eligible);
+      if (eligible) game.eligibleHits+=hit;
       game.hits+=hit;
       probabilities.forEach((probability,index)=>{
         game.errors[index]+=(probability-hit)**2;
@@ -87,13 +88,15 @@ export function propHoldout(now) {
             observed:total.samples ? total.hits/total.samples : null};
         });
         const eligible = values.reduce((sum,game)=>sum+game.eligible,0);
+        const eligibleHits = values.reduce((sum,game)=>sum+game.eligibleHits,0);
+        const eligibleHitRate = eligible ? eligibleHits/eligible : null;
         const statsLift = values.length ? brier.stats-brier.role : null;
         const marketLift = values.length ? brier.market-brier.role : null;
         const wins = values.filter(({errors:[stats,market,role]})=>stats>role && market>role).length;
         const enough = values.length>=minGames && samples>=minSamples;
         const passes = enough && statsLift>=minimumLift && marketLift>=minimumLift && wins/values.length>=gameWinShare;
         return {start:new Date(starts[index]).toISOString(),end:new Date(starts[index]+week).toISOString(),
-          games:values.length,samples,eligible,passed:samples-eligible,brier,meanForecast,observedHitRate,calibration,statsLift,marketLift,wins,enough,passes};
+          games:values.length,samples,eligible,eligibleHits,eligibleHitRate,passed:samples-eligible,brier,meanForecast,observedHitRate,calibration,statsLift,marketLift,wins,enough,passes};
       });
       const status = cohorts.some(x=>!x.enough) ? "collecting" : cohorts.every(x=>x.passes) ? "ready_for_review" : "keep_baseline";
       return {...lane,status,cohorts};

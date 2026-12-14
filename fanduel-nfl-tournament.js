@@ -377,6 +377,7 @@ export function selectTournamentPortfolio(ranked,limits,count,difference,limited
   while (lineups.length < count) {
     let best;
     let bestGain = -1;
+    let bestOverlap = Infinity;
     for (const lineup of selectionPool) {
       if ([...lineup.ids].some(id => (usage.get(id) || 0) >= (limits.get(id) ?? 0))) continue;
       if (lineups.some(prior => [...lineup.ids].filter(id => !prior.ids.has(id)).length < difference)) continue;
@@ -385,7 +386,12 @@ export function selectTournamentPortfolio(ranked,limits,count,difference,limited
       for (let index = 0; index < scenarioCount; index++) {
         gain += Math.max(0,shares[index]-covered[index]);
       }
-      if (gain > bestGain+1e-9) {
+      // Equal simulated coverage is common in small samples. Prefer fewer
+      // repeated player appearances, keeping the original rank on exact ties.
+      if (gain < bestGain-1e-9) continue;
+      const overlap = [...lineup.ids].reduce((sum,id)=>sum+(usage.get(id) || 0),0);
+      if (gain > bestGain+1e-9 || overlap < bestOverlap) {
+        bestOverlap = overlap;
         best = lineup;
         bestGain = gain;
       }

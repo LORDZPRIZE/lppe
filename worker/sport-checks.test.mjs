@@ -74,3 +74,32 @@ test("DFS cannot reintroduce a scratched multi-position player by duplicate id",
   const rows=Array.from({length:9},(_,i)=>({id:String(i),name:"P"+i,team:"T"+i,positions:["PG","SG","SF","PF","C"],points:40,salary:5000}));
   assert.equal(buildLineups([...rows,{...rows[0],status:"scratched"}],1,1,500).lineups.length,0);
 });
+
+test("stale confirmed roster needs fresh independent clearance matching the event, athlete and club",()=>{
+  const offer={...line,playerId:"p1"};
+  const team=roster.games[0].teams[0];
+  const record={athlete:line.player,team:"ABC",athleteId:"p1",eventId:"game",status:"Active",
+    statusCategory:"active",sourceUpdatedAt:iso(-5000)};
+  function check(change={},role="active") {
+    const player={...team.players[0],player_id:"p1",role};
+    const stale={...team,updated_at:iso(-1900000),players:[player]};
+    return confirmed(offer,{games:[{event_id:"game",teams:[stale]}]},
+      {...injuries,records:[{...record,...change}]},now);
+  }
+  assert.equal(check().until,now+1795000);
+  for(const change of [{team:"XYZ"},{eventId:"other"},{athleteId:"p2"},{sourceUpdatedAt:iso(-1800000)}])
+    assert.equal(check(change).until,undefined);
+  assert.equal(check({},"out").reason,"availability_hold");
+});
+
+test("research gives current multi-book clearance priority and shows stale roster details",()=>{
+  const base={...line,side:"MORE",tier:"standard",books:2,quoteExpiry:now+50000,reference:.54};
+  const data=publishPicks({status:"current",checkedAt:iso(0),offers:[
+    {...base,player:"Stale",reference:.67,rosterIssue:"lineup_timestamp_stale"},
+    {...base,player:"Current",confirmedUntil:now+10000}]},now);
+  assert.deepEqual(data.research.map(o=>o.player),["Current","Stale"]);
+  assert.equal(data.picks.length,0);
+  const nodes={},make=()=>({children:[],append(el){this.children.push(el)},replaceChildren(){this.children=[]}});
+  renderVerified({getElementById:id=>nodes[id]??=make(),createElement:make},data,now);
+  assert.match(nodes.verifiedList.children[1].children[1].textContent,/lineup timestamp stale/);
+});

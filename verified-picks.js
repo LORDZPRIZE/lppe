@@ -60,7 +60,8 @@ export function renderVerified(doc,data,now) {
       li.append(detail);
       const badge=doc.createElement("small");
       if(unverified) {
-        const availability=row.confirmedUntil>now?"Lineup confirmed":"Availability unconfirmed";
+        const issue=row.rosterIssue ? " · "+readable(row.rosterIssue) : "";
+        const availability=row.confirmedUntil>now?"Availability confirmed":"Availability unconfirmed"+issue;
         badge.textContent=(row.watch?"Watchlist lean · ":"Lean · ")+row.books+(row.books===1?" book":" books")+" at this line · "+availability;
         if(row.confirmedUntil>now) next=Math.min(next,row.confirmedUntil);
       } else {

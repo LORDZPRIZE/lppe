@@ -132,7 +132,10 @@ export function publishPicks(feed,now=Date.now()) {
   const research=[];
   if(unique.size<10) {
     const selected=new Set(unique.keys());
-    candidates.sort((a,b)=>b.rank-a.rank||b.books-a.books||b.observedAt.localeCompare(a.observedAt));
+    // Prefer current participation evidence backed by multiple books among research rows.
+    const confirmedPrice=o=>Number(o.confirmedUntil>now && o.books>=2);
+    candidates.sort((a,b)=>confirmedPrice(b)-confirmedPrice(a) || b.rank-a.rank ||
+      b.books-a.books || b.observedAt.localeCompare(a.observedAt));
     for(const o of candidates) {
       const key=JSON.stringify([o.league,o.eventStart,o.player,o.market,o.period]);
       if(selected.has(key)) continue;

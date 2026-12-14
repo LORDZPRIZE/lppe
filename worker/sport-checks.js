@@ -63,14 +63,21 @@ export function confirmed(line,roster,injuries,now) {
   if(exact.length===1) entries.splice(0,entries.length,exact[0]);
   // A general injury-list entry, return date or projected starter cannot
   // confirm participation. Accept explicit current game-specific clearance.
-  if(!entries.length && line.playerId && line.eventId && injuries?.status==="ok") {
+  const entry=entries.length===1 ? entries[0] : null;
+  const rosterTime=when(entry?.team.updated_at);
+  const staleMatch=entry && rosterTime<=now-age && entry.team.team_abbr &&
+    entry.team.status==="confirmed" && entry.player.status==="confirmed" &&
+    ["active","starter","starting_goalie","goalie_starter","bench"].includes(entry.player.role) &&
+    String(entry.player.player_id)===String(line.playerId) && normal(entry.player.player_name)===normal(line.player);
+  if((!entries.length || staleMatch) && line.playerId && line.eventId && injuries?.status==="ok") {
     const cleared=(injuries.records??[]).filter(r=>r.eventId===String(line.eventId) &&
       (String(r.athleteId)===String(line.playerId) ||
         (["CFB","CBB","WCBB"].includes(line.league)&&r.conference && /^\d+$/.test(r.athleteId)&&"espn:"+r.athleteId===line.playerId)) && normal(r.athlete)===normal(line.player) && r.team &&
       ["active","available"].includes(r.statusCategory) && /^(active|available)$/i.test(r.status));
     if(cleared.length===1) {
       const row=cleared[0],t=when(row.sourceUpdatedAt),checked=when(injuries.observedAt);
-      if(t<=now && checked<=now && now-Math.min(t,checked)<age)
+      const sameClub=!entry || normal(row.team)===normal(entry.team.team_abbr);
+      if(sameClub && t<=now && checked<=now && now-Math.min(t,checked)<age)
         return {until:Math.min(t,checked)+age,club:row.team,playerId:line.playerId};
     }
   }

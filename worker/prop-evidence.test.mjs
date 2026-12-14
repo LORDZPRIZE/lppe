@@ -154,6 +154,9 @@ test("archive settles only verified final stat rows and handles ties, deduplicat
   const game={id:"59",start,players:[{id:"101",team:"BOS",values:[21,2,3,1]}]};
   const partial=await updateScorecard(kv,async()=>({partial:true,results:[game]}),asOf);
   assert.equal(partial.ungraded,4);
+  const missingStats={...game,final:true,players:[{...game.players[0],values:[null,2,3,1]}]};
+  const missing=await updateScorecard(kv,async()=>({partial:true,results:[missingStats]}),asOf);
+  assert.equal(missing.ungraded,4);
   const conflicting=await updateScorecard(kv,async()=>({partial:true,results:[{...game,final:true},game]}),asOf);
   assert.equal(conflicting.ungraded,4);
   const result=await updateScorecard(kv,async()=>({partial:true,results:[{...game,final:true}]}),asOf);
