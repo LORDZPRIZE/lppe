@@ -6,6 +6,7 @@ const prefix = "prop-evidence/";
 const ageLimit = 30 * 60000;
 const day = 86400000;
 const version = "nba-history-v1";
+const marketMinimum = .60;
 const markets = new Map([
   ["points",[[0],4]],["rebounds",[[1],1.5]],["assists",[[2],1.5]],["three-pointers",[[3],1]],
   ["points + rebounds + assists",[[0,1,2],5]],["points + rebounds",[[0,1],4]],
@@ -198,7 +199,7 @@ export function assessOffers(lines,context,now) {
     return {...row,availableUntil:held?0:availableUntil,decisions:offer.sides.map(side=>{
       const blockers = [...sharedBlockers];
       if (side.tier!=="standard") blockers.push("alternate_tier");
-      if (baseline && baseline[side.side]<.60) blockers.push("market_below_threshold");
+      if (baseline && baseline[side.side]<marketMinimum) blockers.push("market_below_threshold");
       if (model && model[side.side]<=.50) blockers.push("stats_opposes");
       if (baseline && model && Math.abs(baseline[side.side]-model[side.side])>.15) blockers.push("models_disagree");
       const reason = blockers[0] ?? null;
@@ -236,11 +237,54 @@ function outcome(row,games,now,{requireFinal=false}={}) {
   return Number.isFinite(value) ? {value,result:value>row.line?"more":value<row.line?"less":"push"} : null;
 }
 
+// Freeze the first otherwise qualifying observation of each exact side.
+// Measure only the extra sides a lower cutoff adds to the live baseline.
+export function thresholdReview() {
+  const first = new Map();
+  function record(capture,row) {
+    if (capture.version!==version || row.sport!=="NBA" || !row.eventId || !row.playerId ||
+        !(capture.capturedAt<=capture.assessedAt && capture.assessedAt<row.start) ||
+        row.line%1!==.5 || !(row.forecasts?.market?.books>=2)) return;
+    for (const decision of row.decisions) {
+      const {side,tier,status,reason,blockers} = decision;
+      if (tier!=="standard" || !["more","less"].includes(side)) continue;
+      const score=row.forecasts.market[side];
+      const stats=row.forecasts.stats?.[side];
+      if (!Number.isFinite(score) || score<.55 || score>1 || !Number.isFinite(stats) ||
+          stats<=.5 || Math.abs(score-stats)>.15) continue;
+      if (score>=marketMinimum) {
+        if (status!=="eligible") continue;
+      } else if (status!=="pass" || reason!=="market_below_threshold" ||
+                 blockers?.some(b=>b!==reason)) continue;
+      const key=JSON.stringify([row.eventId,row.playerId,row.stat,row.line,side]);
+      const previous=first.get(key);
+      if (previous && previous.time<=capture.assessedAt) continue;
+      const result=row.outcome?.result;
+      first.set(key,{time:capture.assessedAt,event:row.eventId,score,
+        hit:["more","less"].includes(result) ? result===side : null});
+    }
+  }
+  function summary() {
+    const sides=[...first.values()];
+    return [marketMinimum,.575,.55].map(cutoff=>{
+      const baseline=cutoff===marketMinimum;
+      const sample=sides.filter(s=>s.score>=cutoff && (baseline || s.score<marketMinimum));
+      const graded=sample.filter(s=>s.hit!==null);
+      const wins=graded.filter(s=>s.hit).length;
+      return {cutoff,baseline,sides:sample.length,games:new Set(graded.map(s=>s.event)).size,
+        wins,losses:graded.length-wins,ungraded:sample.length-graded.length,
+        hitRate:graded.length ? wins/graded.length : null};
+    });
+  }
+  return {record,summary};
+}
+
 export async function updateScorecard(kv,loadResults,now=Date.now()) {
   const groups=new Map(), seen=new Set(), days=new Map(), passReasons={};
   let cursor, archived=0, ungraded=0;
   const window=now-14*day;
   const holdout=propHoldout(now);
+  const review=thresholdReview();
   const earliest=Math.min(window,holdout.earliestCapture);
   do {
     const listing=await kv.list({prefix:prefix+"capture/",cursor,limit:100});
@@ -264,6 +308,7 @@ export async function updateScorecard(kv,loadResults,now=Date.now()) {
         }
         holdout.record(capture,row);
         if (capturedAt<window) continue;
+        review.record(capture,row);
         archived++;
         if (!row.outcome) ungraded++;
         for (const decision of row.decisions) {
@@ -313,7 +358,7 @@ export async function updateScorecard(kv,loadResults,now=Date.now()) {
     }
     cursor=listing.list_complete ? undefined : listing.cursor;
   } while (cursor);
-  const result={checkedAt:new Date(now).toISOString(),windowDays:14,archived,ungraded,passReasons,groups:[...groups.values()],holdout:holdout.summary()};
+  const result={checkedAt:new Date(now).toISOString(),windowDays:14,archived,ungraded,passReasons,thresholds:review.summary(),groups:[...groups.values()],holdout:holdout.summary()};
   const previous=await kv.get(prefix+"scorecard","json");
   if (archived || result.holdout.groups.length || previous?.archived || previous?.holdout?.groups.length) {
     await kv.put(prefix+"scorecard",JSON.stringify(result));
