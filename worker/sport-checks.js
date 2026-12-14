@@ -143,7 +143,9 @@ export function evaluate(line,price,availability,history,now) {
   if(line.line%1!==.5) blockers.push("push_possible");
   if(price.reason) blockers.push(price.reason);
   if(price.prices.length<2) blockers.push("need_two_exact_books");
-  if(price.spread>.10) blockers.push("books_disagree");
+  const votes=price.prices.filter(p=>Number.isFinite(p.more));
+  const agree=votes.filter(p=>line.sides[0].side==="more"?p.more>.5:p.more<.5);
+  if(price.spread>.10 || votes.length>=2 && agree.length*2<=votes.length) blockers.push("books_disagree");
   if(!(price.score>=.60)) blockers.push("below_market_threshold");
   if(availability.reason) blockers.push(availability.reason);
   if(!history || history.reason) blockers.push(history?.reason??"history_unverified");

@@ -19,6 +19,16 @@ function explain(doc,li,row,now) {
     details.append(stats);
   }
   const note=text=>{const item=doc.createElement("small");item.textContent=text;details.append(item);};
+  const pct=x=>(100*x).toFixed(1)+"%";
+  const b=row.consensus;
+  if(b) note("Exact line · "+b.agree+" of "+b.n+" favor this side · median after removing margin "+pct(b.probability)+" · spread "+(b.spread*100).toFixed(1)+" percentage points. Market estimate only.");
+  const sim=row.simulation;
+  if(sim) note("NBA scenarios · "+sim.scenarios+" combinations from "+sim.games+" games · middle 80%: "+sim.minutes[0].toFixed(1)+"–"+sim.minutes[2].toFixed(1)+" min, "+sim.range[0]+"–"+sim.range[2]+" "+row.market+" · "+sim.wins+" clears, "+sim.pushes+" ties · pace adjustment "+((sim.pace-1)*100).toFixed(1)+"%. Research only.");
+  if(row.calibrated) note("Trial adjustment · "+pct(row.calibrated.estimate)+" after "+row.calibrated.n+" held-out events. Excluded from verification.");
+  if(row.opening && row.opening.line!==row.line){
+    const shift=(row.line-row.opening.line)*(row.side==="MORE"?1:-1);
+    note("Since first observation · "+Math.abs(shift)+" "+(shift>0?"harder":"easier")+" for "+row.side);
+  }
   const gap=row.lineComparison;
   if(gap?.until>now) note("Median line "+gap.median+" at "+gap.count+" books · "+Math.abs(gap.gap)+" "+(gap.gap>0?"easier":"harder")+" on this side. Prices may differ.");
   if(row.workload) note("Recent workload · "+row.workload.minutes.toFixed(1)+" projected minutes · "+row.workload.forecast.toFixed(1)+" at that workload");
@@ -48,6 +58,8 @@ export function renderVerified(doc,data,now) {
     for (const row of [...data.picks,...(data.research??[])].slice(0,10)) {
       const unverified=!data.picks.includes(row);
       if(unverified && !(row.quoteExpiry>now)) continue;
+      if(!unverified && [row.quoteExpiry,row.confirmedUntil].some(t=>t!==undefined&&!(t>now))) continue;
+      if(row.confirmedUntil>now) next=Math.min(next,row.confirmedUntil);
       if(row.lineComparison?.until>now) next=Math.min(next,row.lineComparison.until);
       if(row.quoteExpiry>now) next=Math.min(next,row.quoteExpiry);
       const start=Date.parse(row.eventStart),seen=Date.parse(row.observedAt);
@@ -93,27 +105,49 @@ export function renderVerified(doc,data,now) {
   }
   if(results) for(const a of (data.audit??[]).slice(0,8))
     results.textContent+=" | "+a.label+" · "+a.wins+"/"+a.n+" wins · average book estimate "+(100*a.expected).toFixed(1)+"% · Brier "+a.brier.toFixed(3)+(a.review?" · review underperformance":"");
+  const validation=doc.getElementById("propValidation");
+  if(validation) {
+    validation.replaceChildren();
+    for(const g of data.validation??[]){
+      const line=doc.createElement("p");
+      line.textContent=[g.kind,g.league,g.market,g.side,g.wins+"/"+g.size+" distinct events won",
+        "market "+(g.expected*100).toFixed(1)+"%","Brier "+g.brier.toFixed(3),
+        g.n?g.n+" held out · Brier "+g.bookBrier.toFixed(3)+" → "+g.trialBrier.toFixed(3)+" · log loss "+g.bookLogLoss.toFixed(3)+" → "+g.trialLogLoss.toFixed(3):"Collecting prior outcomes",
+        g.eligible?"Research adjustment active":"No adjustment"].join(" · ");
+      validation.append(line);
+    }
+    if(!data.validation?.length) validation.textContent="Waiting for graded pregame observations.";
+  }
   doc.getElementById("sportReasons").textContent=current ?
     Object.entries(data.exclusions??{}).map(([r,n])=>readable(r)+" ("+n+")").join(" · ")||"No exclusions reported." : "Waiting for fresh evidence.";
   doc.getElementById("slowSports").hidden=current;
-  const reason=current ? (list.children.length?verified+" verified · "+(list.children.length-verified)+" leans":"No fresh matching prices yet") : ({
+  const reason=current ? (list.children.length?verified+" verified · "+(list.children.length-verified)+" leans":!data.offerCount&&data.later?"Only later games available":"No fresh matching prices yet") : ({
     not_connected:"All-sports feed not connected",waiting:"Waiting for first snapshot",
     empty:"No fresh eligible offers",stale:"Stale snapshot excluded",current:"Stale snapshot excluded"
   }[data.status] || "All-sports feed unavailable");
   doc.getElementById("verifiedStatus").textContent=list.children.length+" of 10 · "+reason;
+  const message=doc.getElementById("boardSnapshot");
+  if(message) {
+    const stamp=Date.parse(data.checkedAt);
+    const later=current&&data.later&&Date.parse(data.nextEvent)>now?
+      data.later+" later-date sides · first game "+clock.format(Date.parse(data.nextEvent)):"";
+    message.textContent=[Number.isFinite(stamp)?"Last board check "+clock.format(stamp):"",
+      current?(data.offerCount||0)+" fresh sides today":reason,later,
+      current&&!data.offerCount&&later?"Later games stay off today’s list.":"",data.partial?"Partial coverage":""].filter(Boolean).join(" · ");
+  }
   doc.getElementById("verifiedCoverage").textContent=current ? [
     "Fresh boards",data.sports.join(", ")||"None",
     "No verified selections",data.unranked.join(", ")||"None",
     "No fresh upcoming offers today",data.missing.join(", ")||"None"
   ].join(" · ") : "All sports including NHL and esports · "+reason;
-  if(data.partial) doc.getElementById("verifiedCoverage").textContent+=" · Partial board. "+
+  if(data.partial && current) doc.getElementById("verifiedCoverage").textContent+=" · Partial board. "+
     Object.entries(data.reports??{}).map(([k,v])=>k.toUpperCase()+" — "+v).join(" · ");
   return next-now;
 }
 
 export async function readBoard(player=null) {
   const query=player===null?"":"?player="+encodeURIComponent(player);
-  const urls=["/api/board-review"+query,"https://lppe-api.lord-joseph.workers.dev/api/prizepicks/"+(player===null?"picks":"check"+query)];
+  const urls=["/api/board-review"+query,"https://lppe-api.lord-joseph.workers.dev/api/prizepicks/"+(player===null?"picks?cached=1":"check"+query)];
   for(const url of urls) {
     try {
       const response=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(5000)});

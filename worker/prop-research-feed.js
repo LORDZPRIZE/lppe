@@ -102,12 +102,19 @@ export async function readPropResearchFeed(env,now=Date.now()) {
 const day = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 export function publishPicks(feed,now=Date.now()) {
   const today=day.format(now),eventDays=new Map();
+  let later=0,nextEvent=null;
   const offers=feed.status==="current" ? feed.offers.filter(o=>{
     if(!fresh(o,now)) return false;
     if(!eventDays.has(o.eventStart)) eventDays.set(o.eventStart,day.format(time(o.eventStart)));
-    return eventDays.get(o.eventStart)===today;
+    if(eventDays.get(o.eventStart)===today) return true;
+    later++;
+    if(!nextEvent||time(o.eventStart)<time(nextEvent)) nextEvent=o.eventStart;
+    return false;
   }) : [];
-  const ranked=offers.filter(o=>Number.isFinite(o.score) && (o.expiresAt===undefined || o.expiresAt>now))
+  const blocked=new Set(["availability_hold","player_id_conflict","ambiguous_player","books_disagree","evidence_expired"]);
+  const eligible=o=>Number.isFinite(o.score)&& !o.blockers?.length &&
+    [o.expiresAt,o.confirmedUntil,o.quoteExpiry].every(t=>t===undefined||t>now);
+  const ranked=offers.filter(eligible)
     .sort((a,b)=>b.score-a.score || b.observedAt.localeCompare(a.observedAt));
   const unique=new Map();
   for (const o of ranked) {
@@ -117,16 +124,17 @@ export function publishPicks(feed,now=Date.now()) {
   const sports=[...new Set(offers.map(o=>o.league))];
   const reasons=new Map(),candidates=[];
   for(const o of offers) {
-    if(Number.isFinite(o.score) && (o.expiresAt===undefined||o.expiresAt>now)) continue;
-    const blockers=o.score!==undefined?["evidence_expired"]:o.blockers?.length?o.blockers:["evidence_unavailable"];
+    if(eligible(o)) continue;
+    const blockers=o.blockers?.length?o.blockers:o.score!==undefined?["evidence_expired"]:["evidence_unavailable"];
     for(const reason of blockers) reasons.set(reason,(reasons.get(reason)??0)+1);
     if(!(o.quoteExpiry>now && o.reference>.5 && o.books>=1 && o.tier==="standard" && o.line%1===.5) ||
-        blockers.some(r=>["availability_hold","player_id_conflict","ambiguous_player","books_disagree","evidence_expired"].includes(r))) continue;
+        blockers.some(r=>blocked.has(r))) continue;
     // Selection score for ordering only, never displayed as a probability.
     // Shrink thin prices toward even and penalize contradictory history.
     const weight=o.books/(o.books+2);
     const conflict=blockers.some(b=>["history_opposes","stats_opposes","models_disagree"].includes(b));
-    const rank=(o.reference-.5)*weight*(conflict?.5:1);
+    const disagreement=1-Math.min(.5,3*(o.consensus?.spread??0));
+    const rank=(o.reference-.5)*weight*(conflict?.5:1)*disagreement;
     candidates.push({...o,blockers,rank});
   }
   const research=[];
@@ -160,6 +168,7 @@ export function publishPicks(feed,now=Date.now()) {
     ["availability_unverified","injury_report_unavailable","history_unverified","insufficient_games","role_uncertain"].includes(b))) o.watch=true;
   const exclusions=Object.fromEntries([...reasons].sort((a,b)=>b[1]-a[1]));
   return {reports:feed.reports,partial:feed.partial,status:feed.status,checkedAt:feed.checkedAt,offerCount:offers.length,sports,
+    later,nextEvent,validation:feed.validation?.slice(0,24),
     latestObservation:offers.map(o=>o.observedAt).sort().at(-1)??null,
     missing:commonPrizePicksLeagues.filter(s=>!sports.includes(s)),
     unranked:sports.filter(s=>!ranked.some(o=>o.league===s)),
