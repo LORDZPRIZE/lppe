@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {roleScenarios,marketStrength,validateHistory,attachValidation} from "./prop-validation.js";
+import {publishPicks} from "./prop-research-feed.js";
+import {combinedFeed} from "./free-board.js";
+import {eveningDue,PrizePicksRefresh} from "./lppe-api.js";
+import {renderVerified,readBoard} from "../verified-picks.js";
+const now=Date.parse("2026-12-14T03:15Z"),iso=t=>new Date(now+t).toISOString();
+const offer={league:"NBA",player:"Player",market:"Points",side:"MORE",tier:"standard",eventId:"ev",line:15.5,
+  eventStart:iso(3600000),observedAt:iso(-2000),reference:.62,score:.62,confirmedUntil:now+2000,quoteExpiry:now+5000,books:2};
+test("evening polls share recovery allowance and never repeat a slot",async t=>{
+  const storage=new Map();storage.put=storage.set;
+  let tick=now;
+  t.mock.method(Date,"now",()=>tick);
+  const calls=t.mock.method(globalThis,"fetch",async url=>{
+    assert.ok(url.startsWith("https://api.prop-line.com/v1/sports/"));
+    return Response.json({events:[]});
+  });
+  const kv=new Map();
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>kv.get(k),put:async(k,v)=>kv.set(k,JSON.parse(v))}};
+  const c=new PrizePicksRefresh({storage},env);
+  const run=()=>c.fetch(new Request("https://refresh.internal/research",{method:"POST",body:String(tick)}));
+  storage.set("boardRecovery",{day:"2026-12-14",count:1,slot:now-3600000});
+  assert.ok(eveningDue(now));
+  await run();await run();tick+=1800000;await run();
+  assert.equal(storage.get("boardRecovery").count,2);
+  assert.equal(calls.mock.callCount(),9);
+  assert.equal(kv.get("free-board/v1").slot,now);
+});
+test("native error cannot hide a good free snapshot, stale offers never reappear",async()=>{
+  const env={PRIZEPICKS_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async()=>({offers:[offer],checkedAt:iso(0),results:{}})}};
+  const feed=await combinedFeed(env,async()=>{throw Error()},now);
+  assert.equal(publishPicks(feed,now).picks.length,1);
+  assert.equal(publishPicks(feed,now+2000).picks.length,0);
+  assert.equal(publishPicks(feed,now+1800000).picks.length,0);
+});
+test("upcoming sides are counted separately, current inactive and split decisions excluded",()=>{
+  const data=publishPicks({status:"current",offers:[{...offer,eventStart:iso(86400000)},...["availability_hold","books_disagree"].map(b=>({...offer,blockers:[b]}))]},now);
+  assert.equal(data.later,1);assert.equal(data.nextEvent,iso(86400000));
+  assert.deepEqual(data.picks,[]);assert.deepEqual(data.research,[]);
+});
+test("board fallback is cache only",async t=>{
+  const calls=t.mock.method(globalThis,"fetch",async url=>url.startsWith("/")?new Response("",{status:503}):Response.json({status:"empty",picks:[]}));
+  await readBoard();
+  assert.match(calls.mock.calls[1].arguments[0],/picks\?cached=1$/);
+});
+test("price agreement is directional and opponent pace changes scenario ranges",()=>{
+  const stats=marketStrength({prices:[.42,.44,.52].map(more=>({more})),score:.56});
+  assert.equal(stats.agree,2);
+  const games=Array.from({length:6},()=>({minutes:32,values:[20]}));
+  const base=roleScenarios(games,[0],offer);
+  const adj=roleScenarios(games,[0],{...offer,environment:{n:4,pace:100},opposingEnvironment:{n:4,pace:120}});
+  assert.equal(base.scenarios,81);assert.equal(base.wins,81);assert.ok(adj.mean>base.mean);
+  assert.equal(roleScenarios(games.slice(0,4),[0],offer),undefined);
+  const nodes={},make=()=>({children:[],append(el){this.children.push(el)},replaceChildren(){this.children=[]}});
+  const doc={getElementById:id=>nodes[id]??=make(),createElement:make};
+  renderVerified(doc,publishPicks({status:"current",checkedAt:iso(0),offers:[{...offer,quotes:[{at:iso(0)}],simulation:base,consensus:stats,opening:{at:iso(-4000),line:12.5}}]},now),now);
+  const labels=nodes.verifiedList.children[0].children.at(-1).children.map(x=>x.textContent).join(" ");
+  assert.match(labels,/81 combinations/);assert.match(labels,/3 harder/);assert.match(labels,/2 of 3/);
+});
+test("walk-forward learning ignores delayed grades, repeated events, pushes and post-lock captures",()=>{
+  const rows=Array.from({length:80},(_,i)=>{
+    const t=now-100000+i*1000;
+    return {...offer,eventId:String(i),observedAt:new Date(t-10).toISOString(),kind:"lean",
+      capturedAt:t,eventStart:new Date(t+100).toISOString(),gradedAt:t+500,result:"loss",consensus:.60};
+  });
+  const [g]=validateHistory([...rows,...rows,{...rows[0],eventId:"late",capturedAt:now},{...rows[0],eventId:"push",result:"push"}],now);
+  assert.equal(g.size,80);assert.equal(g.n,60);assert.equal(g.eligible,true);
+  assert.equal(validateHistory(rows.map(r=>({...r,gradedAt:now})),now)[0].n,0);
+  assert.equal(validateHistory(rows.slice(0,40),now)[0].eligible,false);
+  const trial={...offer,score:undefined};
+  attachValidation([trial],[g]);assert.ok(trial.calibrated.estimate<trial.reference);assert.equal(trial.score,undefined);
+});

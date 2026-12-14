@@ -1,3 +1,4 @@
+import {validateHistory,attachValidation} from "./prop-validation.js";
 // Keep pregame observations distinct from final box scores. Only track a
 // selection's first publication. Never reconstruct past lines from results.
 import {lastLines,compareModels} from "./board-review.js";
@@ -14,7 +15,7 @@ export function capture(state,snapshot,now) {
        !/^[a-z0-9_]+$/.test(o.sport)||!/^[a-z0-9_-]+$/i.test(o.eventId)) continue;
     const {sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market}=o;
     state.rows.push({sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market,
-      opening:o.opening,base:o.context?.base,adjusted:o.context?.estimate,minutesForecast:o.workload?.forecast,
+      simulation:o.simulation?.mean,opening:o.opening,base:o.context?.base,adjusted:o.context?.estimate,minutesForecast:o.workload?.forecast,
       kind,consensus:snapshot.offers.find(x=>id(x)===id(o)&&x.line===line&&x.side===side&&x.observedAt===observedAt)?.reference,
       capturedAt:now,result:"pending"});
     known.add(id(o));
@@ -67,8 +68,12 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
       if(row.result==="pending" && now-Date.parse(row.eventStart)>72*hour) row.result="unresolved";
     }
   }
+  snapshot.validation=state.validation=validateHistory(state.rows,now);
+  attachValidation(snapshot.offers,snapshot.validation);
+  state.summary=summarize(state.rows);
+  state.audit=audit(state.rows);
   await kv.put(key,JSON.stringify(state));
   snapshot.models=compareModels(state.rows,now);
-  snapshot.audit=audit(state.rows);
+  snapshot.audit=state.audit;
   return summarize(state.rows);
 }

@@ -1,3 +1,4 @@
+import {marketStrength,roleScenarios} from "./prop-validation.js";
 import {openingLines,target,comparisons,environment,workload} from "./board-review.js";
 import {splits,movement,contextEstimate,rollingNBA} from "./prop-insights.js";
 import {track} from "./pick-tracker.js";
@@ -194,6 +195,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
         if(offer.tier==="standard") offer.lineComparison=compare(offer);
         if(price.prices.length) {
           offer.books=price.prices.length;
+          offer.consensus=marketStrength(price);
           offer.reference=price.score;
           offer.quoteExpiry=price.until;
           if(price.score>.5 && offer.tier==="standard") offer.quotes=price.prices;
@@ -220,14 +222,20 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
               const absent=new Set(outs.filter(r=>team(r.team)===line.team&&(!r.eventId||String(r.eventId)===String(line.eventId))).map(r=>normal(r.athlete)));
               const sample=h.history.map(g=>({...g,club:line.team,nextOpponent:line.opponent,opponent:team(g.opponent),inactive:g.inactive?.map(normal)}));
               offer.context=contextEstimate(sample,values,h.start,line.homeClub===line.team,[...absent]);
+              if(offer.tier==="standard" && price.score>.5) offer.simulation=roleScenarios(h.history,indices,offer);
               offer.history={rates:splits(line.rolling?.length>=values.length?line.rolling.map(v=>indices.reduce((sum,j)=>sum+v[j],0)):values.slice().reverse(),offer.side,line.line),games:values.length,hits:values.filter(x=>offer.side==="MORE"?x>line.line:x<line.line).length};
             }
           }
           if(availability.reason==="availability_hold"||availability.reason==="player_id_conflict") extraHolds.push(availability.reason);
           if(Number.isFinite(offer.score) && !(price.score>=.60)) extraHolds.push("market_below_threshold");
+          if(price.prices.length>=2 && price.score>.5 && offer.consensus.agree*2<=price.prices.length) extraHolds.push("books_disagree");
           if(price.spread>.10) extraHolds.push("books_disagree");
           if(price.prices.length<2) extraHolds.push("need_two_exact_books");
           if(offer.tier!=="standard") extraHolds.push("alternate_tier");
+          if(Number.isFinite(offer.score)) {
+            if(!(offer.confirmedUntil>Date.now())) extraHolds.push("availability_unverified");
+            else offer.expiresAt=Math.min(offer.expiresAt,offer.confirmedUntil,price.until);
+          }
           if(extraHolds.length) {
             delete offer.score;
             offer.blockers=[...new Set([...(offer.blockers??[]),...extraHolds])];
@@ -257,7 +265,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
     const prior=previous??await env.PRIZEPICKS_BOARD.get(key,"json");
     if(Array.isArray(prior?.offers)) {movement(offers,prior.offers);openingLines(offers,prior.offers);}
   } catch { console.log("Prior board unavailable"); }
-  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,version:3};
+  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,version:4};
   try {snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now(),!focus);}
   catch { console.log("Pregame tracker unavailable"); }
   try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
@@ -270,14 +278,23 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const external=await readPropResearchFeed(env,now);
   if(external.status!=="not_connected" || !env.PRIZEPICKS_BOARD || !env.PRIZEPICKS_API_KEY && !env.PROPLINE_API_KEY) return external;
   const kv=env.PRIZEPICKS_BOARD;
-  const snapshot=await kv.get(key,"json");
-  const board=env.PRIZEPICKS_API_KEY ? await readBoard() : null;
+  let snapshot;
+  try {snapshot=await kv.get(key,"json");} catch { if(!env.PRIZEPICKS_API_KEY) return {status:"unavailable",offers:[]}; }
+  let board=null;
+  if(env.PRIZEPICKS_API_KEY) {
+    try {board=await readBoard();} catch { /* Independent free snapshot remains usable. */ }
+  }
   const rows=board?.connected && !board.savedBoard ? board.lines??[] : [];
   const evidence=new Map((board?.evidence??[]).map(row=>[row.id,row]));
   const native=flatten(rows,rows.map(row=>evidence.get(row.id)),now);
   const live=fresh(snapshot?.checkedAt,now);
-  const supplemental=live?snapshot.offers.filter(o=>fresh(o.observedAt,now) && Date.parse(o.eventStart)>now):[];
+  const supplemental=live&&Array.isArray(snapshot.offers)?snapshot.offers.filter(o=>fresh(o.observedAt,now) && Date.parse(o.eventStart)>now):[];
   const offers=[...native,...supplemental];
+  // Keep the independent paper record readable after the overnight board expires.
+  let archive;
+  if(!snapshot?.results) {
+    try {archive=await kv.get("prop-tracker/v1","json");} catch {}
+  }
   const checkedAt=[native.length?board.lastSuccessfulCheckAt:null,live?snapshot.checkedAt:null].filter(Boolean).sort().at(-1);
   const failed=live && Object.values(snapshot.reports??{}).length>=8 &&
     Object.values(snapshot.reports).every(v=>["unavailable","request failed","request timeout","response failed","parse failed"].includes(v));
@@ -285,5 +302,5 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
   return {retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
-    checkedAt,offers,reports:snapshot?.reports,historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models:snapshot?.models,results:snapshot?.results,audit:snapshot?.audit,partial:true};
+    checkedAt,offers,reports:snapshot?.reports,historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models:snapshot?.models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }

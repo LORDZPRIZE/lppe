@@ -1,0 +1,98 @@
+// Pure pregame research. No provider calls, and no writes to approval scores.
+const avg=a=>a.reduce((sum,n)=>sum+n,0)/a.length;
+const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
+export function marketStrength(price) {
+  const n=price.prices.length;
+  if(!n||!Number.isFinite(price.score)) return;
+  const sides=price.prices.map(p=>p.more);
+  const over=avg(sides.slice().sort((a,b)=>a-b).slice(Math.floor((n-1)/2),Math.floor(n/2)+1));
+  const high=Math.max(...sides),low=Math.min(...sides);
+  return {n,probability:price.score,spread:high-low,
+    agree:sides.filter(p=>over>.5?p>.5:over<.5?p<.5:false).length};
+}
+
+// Enumerate all observed combinations of playing time and production rate.
+// Recent games receive double weight. Percentiles are scenarios, not confidence intervals.
+export function roleScenarios(games,indices,offer) {
+  const sample=games.filter(g=>Number.isFinite(g.minutes)&&g.minutes>0&&g.minutes<=65&&
+    indices.every(i=>Number.isFinite(g.values?.[i])&&g.values[i]>=0)).slice(0,20);
+  if(sample.length<5) return;
+  const mins=sample.map(g=>g.minutes),primary=avg(mins.slice(0,3));
+  const target=.5*primary+.5*avg(mins);
+  const env=offer.environment,opp=offer.opposingEnvironment;
+  const pace=[env,opp].every(x=>x?.n>=3&&x.pace>50&&x.pace<175)?
+    clamp((env.pace+opp.pace)/(2*env.pace),.94,1.06):1;
+  const pool=[...sample,...sample.slice(0,3)],center=avg(pool.map(g=>g.minutes));
+  const values=[],minutes=[];
+  for(const role of pool) {
+    const m=clamp(role.minutes-center+target,0,48);
+    minutes.push(m);
+    for(const g of pool) {
+      const rate=indices.reduce((v,i)=>v+g.values[i],0)/g.minutes;
+      const pooled=offer.workload?.forecast/offer.workload?.minutes;
+      const smoothed=Number.isFinite(pooled)?(rate*g.minutes+pooled*10)/(g.minutes+10):rate;
+      values.push(Math.round(m*smoothed*pace));
+    }
+  }
+  const quantiles=a=>{
+    a.sort((x,y)=>x-y);
+    return [.1,.5,.9].map(p=>a[Math.round((a.length-1)*p)]);
+  };
+  const wins=values.filter(v=>offer.side==="MORE"?v>offer.line:v<offer.line).length;
+  const pushes=values.filter(v=>v===offer.line).length;
+  return {games:sample.length,scenarios:values.length,pace,range:quantiles(values),minutes:quantiles(minutes),
+    wins,pushes,mean:avg(values)};
+}
+
+const group=r=>JSON.stringify([r.league,r.market,r.side,r.kind]);
+const valid=(r,now)=>["win","loss"].includes(r.result)&&r.eventId&&r.gradedAt<=now&&
+  Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart)&&
+  Date.parse(r.eventStart)<r.gradedAt&&Number.isFinite(r.consensus)&&r.consensus>0&&r.consensus<1;
+const loss=(p,y)=>-Math.log(y?p:1-p);
+const train=rows=>rows.length?rows.reduce((s,r)=>s+Number(r.result==="win")-r.consensus,0)/(rows.length+50):0;
+const adjusted=(p,delta)=>clamp(p+clamp(delta,-.05,.05),.01,.99);
+
+// Each prediction uses outcomes already graded before its original capture.
+// One observation per event in each league/market/side/kind to limit correlation.
+export function validateHistory(rows,now) {
+  const sets=new Map();
+  for(const r of rows.filter(r=>valid(r,now)).sort((a,b)=>a.capturedAt-b.capturedAt)) {
+    const k=group(r);
+    if(!sets.has(k)) sets.set(k,new Map());
+    const events=sets.get(k);
+    if(!events.has(String(r.eventId))) events.set(String(r.eventId),r);
+  }
+  const summary=[];
+  for(const events of sets.values()){
+    const sample=[...events.values()],first=sample[0];
+    let wins=0,brier=0,expected=0,n=0,base=0,model=0,logBase=0,logModel=0;
+    const ready=sample.slice().sort((a,b)=>a.gradedAt-b.gradedAt);
+    let count=0,residual=0;
+    for(const r of sample) {
+      const y=Number(r.result==="win"),p=r.consensus;
+      wins+=y;expected+=p;brier+=(p-y)**2;
+      while(count<ready.length && ready[count].gradedAt<r.capturedAt) {
+        const prev=ready[count++];
+        residual+=Number(prev.result==="win")-prev.consensus;
+      }
+      if(count<20) continue;
+      const q=adjusted(p,residual/(count+50));
+      base+=(p-y)**2;model+=(q-y)**2;logBase+=loss(p,y);logModel+=loss(q,y);n++;
+    }
+    const size=sample.length;
+    const eligible=n>=50&&model<base&&logModel<logBase;
+    summary.push({league:first.league,market:first.market,side:first.side,kind:first.kind,
+      size,wins,brier:brier/size,expected:expected/size,n,eligible,
+      ...(n?{bookBrier:base/n,trialBrier:model/n,bookLogLoss:logBase/n,trialLogLoss:logModel/n}:{}),
+      ...(eligible?{delta:clamp(train(sample),-.05,.05)}:{})});
+  }
+  return summary.sort((a,b)=>b.size-a.size);
+}
+export function attachValidation(offers,summary){
+  const lookup=new Map(summary.map(r=>[group(r),r]));
+  for(const o of offers) {
+    delete o.calibrated;
+    const row=lookup.get(group({...o,kind:Number.isFinite(o.score)?"verified":"lean"}));
+    if(row?.eligible && Number.isFinite(o.reference)) o.calibrated={estimate:adjusted(o.reference,row.delta),n:row.n};
+  }
+}

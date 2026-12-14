@@ -485,6 +485,9 @@ async function deliveryFeed(env) {
   return combinedFeed(env,async()=> (await prizePicksLines(env)).json());
 }
 
+// Evening checks draw only from the two existing UTC-day recovery allowances.
+export const eveningDue=slot=>["19:15","19:45"].includes(pacificClock.format(slot));
+const boardSlot=slot=>freeBoardDue(slot)||eveningDue(slot);
 export function freeBoardDue(slot) {
   const t=pacificClock.format(slot);
   return t>="08:45" && t<="18:45" && (t.endsWith(":15") || t.endsWith(":45"));
@@ -673,7 +676,14 @@ export class PrizePicksRefresh {
         return new Response(null,{status:204});
       await this.storage.put("researchSlot",slot);
       if (!this.env.PROP_RESEARCH_FEED_URL) {
-        if(this.env.PROPLINE_API_KEY && freeBoardDue(slot))
+        if(this.env.PROPLINE_API_KEY && eveningDue(slot)) {
+          const now=Date.now(),day=new Date(now).toISOString().slice(0,10);
+          const state=await this.storage.get("boardRecovery");
+          const count=state?.day===day?state.count:0;
+          if(count>=2||state?.slot===slot||now<slot||now-slot>=900000) return new Response(null,{status:204});
+          await this.storage.put("boardRecovery",{day,count:count+1,slot});
+        }
+        if(this.env.PROPLINE_API_KEY && boardSlot(slot))
           await collectFreeBoard(this.env,slot,(board,options)=>loadPropContext(this.env,board,options),this.storage);
         return new Response(null,{status:204});
       }
@@ -766,11 +776,11 @@ export default {
         const {picks,research,...report}=publishPicks(await deliveryFeed(env));
         console.log("Pacific delivery check",JSON.stringify({...report,count:picks.length}));
       }
-      if (!env.PROP_RESEARCH_FEED_URL && env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH && freeBoardDue(propSlot-900000)) {
+      if (!env.PROP_RESEARCH_FEED_URL && env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH && boardSlot(propSlot-900000)) {
         await refreshCoordinator(env).fetch("https://refresh.internal/close-review",{method:"POST",body:String(propSlot)});
         return;
       }
-      if (!env.PROP_RESEARCH_FEED_URL && !(env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH && freeBoardDue(propSlot))) return;
+      if (!env.PROP_RESEARCH_FEED_URL && !(env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH && boardSlot(propSlot))) return;
       if (env.PRIZEPICKS_REFRESH) {
         await refreshCoordinator(env).fetch("https://refresh.internal/research",{
           method:"POST",body:String(propSlot)});
