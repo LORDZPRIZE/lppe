@@ -141,3 +141,11 @@ The more compact LPPE dashboard gives FanDuel a named header action and puts dir
 ### Quick selection for FanDuel exports
 
 After choosing a contest from the same-slate entries template, select the first valid lineups for its empty entries with one click. Selection follows the displayed build order and uses the same slot and exact slate ID checks as CSV export. The button caps the selection at the number of empty entries. Manual checkboxes allow intentional replacement and the preview reports any replacements. Clear checks resets the selection without changing the template.
+
+
+## Prop engine handoff · 14 December 2026
+
+Start with [production evidence](LPPE_PRODUCTION_STATUS.md) and the [task ledger](LPPE_PROP_ENGINE_CHECKLIST.md). The original participation issue remains measurable. Examine both independent checks on matched sides and the sequential funnel before adjusting data collection. Never use absence from an injury list to clear a player. Keep the 60% approval floor and independent safeguards. Treat estimates as research. Preserve the pregame observations in KV, D1 history, cost limits and working DFS features.
+
+See the [source registry](LPPE_DATA_SOURCE_REGISTRY.md), [validation protocol](LPPE_MODEL_VALIDATION.md) and [development log](LPPE_DEVELOPMENT_LOG.md). Recheck the deployed Worker revision and snapshot time after every rollout.
+
