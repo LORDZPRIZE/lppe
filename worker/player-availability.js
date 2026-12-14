@@ -1,3 +1,4 @@
+import {matchName,teamCode} from "../fanduel-optimizer.js";
 const ORIGIN = "https://lppe.pages.dev";
 const SLOT_MS = 60 * 60 * 1000;
 const NFLVERSE_RELEASE_PAGE = "https://github.com/nflverse/nflverse-data/releases/tag/injuries";
@@ -431,10 +432,31 @@ export async function handleAvailabilityRequest(request, env) {
         try {
           const supplement=await env.PRIZEPICKS_BOARD.get("roster-holds/v1","json");
           const now=Date.now();
+          const byId=new Map(records.map((row,index)=>[String(row.athleteId),index]));
+          const identity=row=>teamCode(row.team,leagueKey.toUpperCase())+":"+matchName(row.athlete);
+          const byName=new Map();
+          for (const [index,record] of records.entries()) {
+            const key=identity(record);
+            byName.set(key,byName.has(key) ? null : index);
+          }
           for(const row of supplement?.[leagueKey]??[]) {
             const age=now-Date.parse(row.observedAt);
-            if(row.leagueKey===leagueKey && row.statusCategory==="inactive" && age>=0 && age<1800000 && Date.parse(row.eventStart)>now)
-              records.push(row);
+            if(row.leagueKey!==leagueKey || row.statusCategory!=="inactive" || !(age>=0 && age<1800000) ||
+                !(Date.parse(row.eventStart)>now) || !row.team || !matchName(row.athlete)) continue;
+            const key=identity(row);
+            const providerId=String(row.athleteId??"").trim();
+            const index=providerId ? byId.get(providerId) : byName.get(key);
+            if (index!=null && identity(records[index])===key) {
+              const prior=records[index];
+              records[index]={...prior,...row,athleteId:prior.athleteId};
+              continue;
+            }
+            // Older lineup snapshots lack IDs. Keep unmatched holds distinct from provider identities.
+            const athleteId=providerId && !byId.has(providerId) ? providerId : "roster:"+leagueKey+":"+key;
+            if (byId.has(athleteId)) continue;
+            byId.set(athleteId,records.length);
+            byName.set(key,byName.has(key) ? null : records.length);
+            records.push({...row,athleteId,sport:league.sport,league:league.league,leagueLabel:league.label});
           }
         } catch { /* Injury records remain usable if the extra roster is unavailable. */ }
       }

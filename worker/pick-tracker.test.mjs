@@ -124,3 +124,22 @@ test("targeted NBA history can bridge a break without using future games or rela
   data.players[0].games.splice(0,1);
   assert.equal(assessOffers([line],data,now)[0].history.length,1);
 });
+
+test("lineup holds retain unique identities and match full team names on DFS",async t=>{
+  t.mock.method(Date,"now",()=>now);
+  const inactive={athlete:"Test Player",leagueKey:"nba",team:"NOP",status:"inactive",statusCategory:"inactive",
+    observedAt:iso(-1000),eventStart:iso(500000)};
+  const records=[{...inactive,athleteId:"123",team:"New Orleans Pelicans",status:"Active",statusCategory:"active"}];
+  const other={...inactive,athlete:"Second Player"};
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>k==="roster-holds/v1"?
+    {nba:[inactive,other,other]}:{observedAt:iso(0),reports:{nba:{status:"ok",records}}}}};
+  const data=await (await handleAvailabilityRequest(new Request("https://worker.test/api/availability?league=nba"),env)).json();
+  assert.equal(data.records.length,2);
+  assert.equal(data.records[0].athleteId,"123");
+  assert.ok(data.records[1].athleteId);
+  assert.equal(data.records[0].statusCategory,"inactive");
+  const players=[{name:"Test Player",id:"1",team:"NO"},{name:"Second Player",id:"2",team:"New Orleans Pelicans"}];
+  assert.equal(availabilityHoldIds(players,data.records,"NBA").size,2);
+  assert.ok(availabilityHoldIds([{name:"Test Player",team:"JAX",id:"3"}],
+    [{...inactive,leagueKey:"nfl",team:"Jacksonville Jaguars"}],"NFL").has("3"));
+});

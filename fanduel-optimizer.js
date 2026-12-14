@@ -176,8 +176,22 @@ export function reviewContest(source, username = "") {
 const csvNumber = value => value?.trim() ? Number(value.replace(/[$,]/g, "")) : NaN;
 const playerName = row => row.nickname || row.playername || row.player || row.name ||
   [row.firstname,row.lastname].filter(Boolean).join(" ");
+const nbaNames = {hawks:"ATL",celtics:"BOS",nets:"BKN",hornets:"CHA",bulls:"CHI",cavaliers:"CLE",mavericks:"DAL",
+  nuggets:"DEN",pistons:"DET",warriors:"GSW",rockets:"HOU",pacers:"IND",clippers:"LAC",lakers:"LAL",grizzlies:"MEM",
+  heat:"MIA",bucks:"MIL",timberwolves:"MIN",pelicans:"NOP",knicks:"NYK",thunder:"OKC",magic:"ORL","76ers":"PHI",
+  suns:"PHX",blazers:"POR",kings:"SAC",spurs:"SAS",raptors:"TOR",jazz:"UTA",wizards:"WAS"};
+const nflNames = {cardinals:"ARI",falcons:"ATL",ravens:"BAL",bills:"BUF",panthers:"CAR",bears:"CHI",
+  bengals:"CIN",browns:"CLE",cowboys:"DAL",broncos:"DEN",lions:"DET",packers:"GB",texans:"HOU",
+  colts:"IND",jaguars:"JAC",chiefs:"KC",raiders:"LV",chargers:"LAC",rams:"LAR",dolphins:"MIA",
+  vikings:"MIN",patriots:"NE",saints:"NO",giants:"NYG",jets:"NYJ",eagles:"PHI",steelers:"PIT",
+  "49ers":"SF",seahawks:"SEA",buccaneers:"TB",titans:"TEN",commanders:"WAS"};
 export const teamCode = (raw,sport = "NBA") => {
   const team = raw?.trim().toUpperCase() || "";
+  if ((sport === "NBA" || sport === "NFL") && team.length>3) {
+    const clubs=sport==="NBA" ? nbaNames : nflNames;
+    const nickname=team.toLowerCase().split(" ").at(-1);
+    if (Object.hasOwn(clubs,nickname)) return clubs[nickname];
+  }
   if (sport === "NBA") return {BRK:"BKN",GS:"GSW",NO:"NOP",NY:"NYK",PHO:"PHX",SA:"SAS",UTAH:"UTA",WSH:"WAS"}[team] || team;
   if (sport === "NFL") return {JAX:"JAC",WSH:"WAS"}[team] || team;
   if (sport === "CFB") return {BAMA:"ALA",NCST:"NCSU",MIZZ:"MIZ",IND:"IU",VANDY:"VAN"}[team] || team;

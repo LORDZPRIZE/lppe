@@ -134,7 +134,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
           if(!club.team_abbr || !(Date.parse(start)>Date.now()) || !fresh(club.updated_at,Date.now())) continue;
           for(const player of club.players??[]) {
             if(!player.player_name||!["inactive","scratch","scratched","out","injured"].includes(player.role)) continue;
-            holds[league].push({leagueKey:league,athlete:player.player_name,team:club.team_abbr,eventStart:start,
+            holds[league].push({leagueKey:league,athleteId:player.player_id,athlete:player.player_name,team:club.team_abbr,eventStart:start,
               status:player.role,statusCategory:"inactive",observedAt:club.updated_at,
               sourceUrl:"https://api.prop-line.com/v1/sports/"+sport+"/lineups"});
           }
