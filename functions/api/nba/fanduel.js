@@ -109,7 +109,8 @@ export function normalizeProviderPlayers(data,slate,sport = "NBA") {
     ...data.map(row => {
       const offered = row.roster_positions || row.positions || row.position || "";
       const positions = sport==="CFB" ? [offered,row.position].flat().filter(Boolean) : offered;
-      const status = row.injury_status || row.injury_indicator || row.status || "";
+      const statuses = [row.injury_status,row.injury_indicator,row.status,row.roster_status,row.player_status];
+      const status = statuses.find(availabilityHold) || statuses.find(Boolean) || "";
       return [row.id ?? row.player_id ?? "",row.name ?? row.player ?? "",
         Array.isArray(positions) ? positions.join("/") : positions,row.team ?? "",row.salary ?? "",
         row.fppg ?? row.fantasy_points_per_game ?? "",status,row.game_id ?? row.game ?? "",row.opponent ?? row.opp ?? ""].map(csvCell).join(",");
