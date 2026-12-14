@@ -246,7 +246,7 @@ export const unavailable = status => /^(O|OUT|IR|INACTIVE|SUSPENDED|SUSP|DOUBTFU
 export function availabilityHold(status) {
   const value = String(status ?? "").trim();
   const normalized = value.replace(/[_-]+/g," ").replace(/\s+/g," ").trim();
-  return /^(?:practice squad|practice roster|PS|PSQ|not on active roster|released|waived)(?:$|[ (:/])/i.test(normalized) ||
+  return /^(?:D|SUSP|not active|not playing|unavailable|practice squad|practice roster|PS|PSQ|not on active roster|released|waived)(?:$|[ (:/])/i.test(normalized) ||
     unavailable(value) || unavailable(normalized) ||
     /^(?:scratched|healthy scratch|late scratch|did not travel|will not play|not dressing|not in lineup|not in starting lineup|ruled out|dnp|injured reserve|inactive list|out for season|IR|PUP|NFI|IL|GTD|DTD|Q|O)(?:$|\s|[(:/])/i.test(normalized) ||
     /^(Q|GTD|DTD|PUP|NFI|IL(?:-?(?:10|15|60))?|(?:10|15|60)[ -]day IL|injured|day[ -]to[ -]day|game[ -]time decision|reserve|physically unable to perform|not[ _-]active|not playing|unavailable)$/i.test(value) ||
