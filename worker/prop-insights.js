@@ -21,7 +21,15 @@ export function movement(offers,prior) {
   const old=index(prior);
   for(const [k,row] of index(offers)) {
     const prev=old.get(k);
-    if(!row||!prev||row.player!==prev.player||row.line===prev.line) continue;
+    if(!row||!prev||row.player!==prev.player) continue;
+    if(row.line===prev.line && Date.parse(row.observedAt)>Date.parse(prev.observedAt) &&
+       Number.isFinite(row.reference)&&Number.isFinite(prev.reference) &&
+       prev.quoteExpiry>Date.parse(prev.observedAt) && row.quoteExpiry>Date.parse(row.observedAt)) {
+      row.priceMove={at:prev.observedAt,from:prev.reference,delta:row.reference-prev.reference,
+        oldAgree:prev.consensus?.agree,oldBooks:prev.books};
+      row.firstPrice=prev.firstPrice??{at:prev.observedAt,p:prev.reference,n:prev.books};
+    }
+    if(row.line===prev.line) continue;
     const elapsed=Date.parse(row.observedAt)-Date.parse(prev.observedAt);
     if(elapsed>0 && elapsed<=7200000) {
       row.previous={line:prev.line,at:prev.observedAt};
@@ -137,4 +145,32 @@ export function gameReports(summary,game,now) {
     }
   }
   return rows;
+}
+
+// Distribution of previously completed games. Keep the approval sample unchanged.
+export function distribution(values,line,side) {
+  if(!values.length||!values.every(Number.isFinite)||!Number.isFinite(line)) return;
+  const sorted=[...values].sort((a,b)=>a-b),n=values.length,mean=avg(values);
+  const median=(sorted[(n-1)>>1]+sorted[n>>1])/2;
+  const wins=values.filter(v=>side==="MORE"?v>line:v<line).length;
+  const pushes=values.filter(v=>v===line).length;
+  const sd=n>1?Math.sqrt(values.reduce((s,v)=>s+(v-mean)**2,0)/(n-1)):null;
+  return {n,mean,median,sd,wins,pushes,losses:n-wins-pushes,
+    trimmed:n>=5?avg(sorted.slice(1,-1)):null,
+    trend:n>=10?avg(values.slice(-5))-avg(values.slice(-10,-5)):null,
+    low:sorted[Math.floor((n-1)*.1)],high:sorted[Math.ceil((n-1)*.9)]};
+}
+export function roleSplits(games,values,offer) {
+  if(games.length!==values.length||!games.length) return;
+  const recent=games[0],out=[];
+  for(const [label,match] of [
+    ["Home",g=>g.home===true],["Away",g=>g.home===false],
+    ["Opponent",g=>g.opponent && g.opponent===g.nextOpponent],
+    ["Similar minutes",g=>Math.abs(g.minutes-recent.minutes)<=4],
+    ["Same starting role",g=>typeof recent.starter==="boolean" && g.starter===recent.starter],
+    ["Teammate missing",g=>g.missing]]) {
+    const a=values.filter((_,i)=>match(games[i]));
+    if(a.length>=2) out.push({label,n:a.length,mean:avg(a),hits:a.filter(v=>offer.side==="MORE"?v>offer.line:v<offer.line).length});
+  }
+  return out;
 }

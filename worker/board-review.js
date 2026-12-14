@@ -142,6 +142,10 @@ export function lastLines(rows,offers,now) {
     const o=groups.get(key(row)),t=Date.parse(o?.observedAt);
     if(!o||row.playerId&&String(row.playerId)!==String(o.playerId)||!(t<=now&&now-t<30*minute&&t>Date.parse(row.lastAt??row.observedAt))) continue;
     row.lastLine=o.line;row.lastAt=o.observedAt;
+    if(o.quoteExpiry>now&&Number.isFinite(o.reference)) {
+      row.lastPrice={p:o.reference,at:o.observedAt,line:o.line,books:o.books,agree:o.consensus?.agree,
+        prices:o.quotes?.map(q=>[q.book,q.over,q.under,q.at])};
+    }
   }
 }
 export function compareModels(rows,now) {
