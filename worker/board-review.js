@@ -51,7 +51,14 @@ export function diagnose(feed,query,now) {
       if(o.quoteExpiry<=now||o.expiresAt<=now||o.confirmedUntil<=now) reasons.add("evidence_expired");
       if(o.rosterIssue&&!(o.confirmedUntil>now)) reasons.add(o.rosterIssue);
       if(!Number.isFinite(o.score)&&!reasons.size) reasons.add("evidence_unavailable");
-      return {league,player,market,period,side,line,tier,observedAt,eventStart,reasons:[...reasons]};
+      const row={league,player,market,period,side,line,tier,observedAt,eventStart,reasons:[...reasons]};
+      if(o.quoteExpiry>now && o.consensus) {
+        const {n,probability}=o.consensus;
+        row.consensus={n,probability};
+        row.quoteExpiry=o.quoteExpiry;
+      }
+      if(o.history) row.history={games:o.history.games,hits:o.history.hits};
+      return row;
     });
 }
 
