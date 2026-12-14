@@ -1,0 +1,86 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {confirmed,priceIndex,consensus,historyCheck,evaluate} from "./sport-checks.js";
+import {supplementNBA} from "./free-board.js";
+import {contextEstimate,movement,rollingNBA} from "./prop-insights.js";
+import {roleScenarios} from "./prop-validation.js";
+import {settle,replayThresholds} from "./pick-tracker.js";
+import {researchTier} from "../verified-picks.js";
+import {publishPicks} from "./prop-research-feed.js";
+
+const now=Date.parse("2026-12-14T19:00:00Z"),iso=ms=>new Date(now+ms).toISOString();
+const l={league:"NBA",player:"Test Player",playerId:"p",id:"pr",market:"Points",period:"Full game",
+  line:10.5,eventId:"e",team:"BOS",opponent:"MIA",observedAt:iso(-100),eventStart:iso(3600000),
+  sides:[{side:"more",tier:"standard"}]};
+const record={athlete:l.player,athleteId:"p",team:"BOS",eventId:"e",sourceUpdatedAt:iso(-500),statusCategory:"active",status:"Active"};
+const availability=(records,role="starter")=>confirmed(l,{games:[{event_id:"e",teams:[{team_abbr:"BOS",
+  updated_at:iso(-1000),status:"expected",players:[{player_name:l.player,player_id:"p",status:"expected",role}]}]}]},
+  {status:"ok",observedAt:iso(-100),records},now);
+test("projected roster alone cannot qualify, explicit fresh clearance can",()=>{
+  assert.equal(availability([record]).until,now+1800000-500);
+  for(const patch of [{eventId:"b"},{team:"MIA"},{athleteId:"other"},{status:"Expected"},{sourceUpdatedAt:iso(-1500)}])
+    assert.ok(!availability([{...record,...patch}]).until);
+  assert.ok(!availability([]).until);
+  assert.ok(!availability([record],"out").until);
+  assert.equal(availability([record,{...record,statusCategory:"out"}]).reason,"availability_hold");
+});
+const cached=["MORE","LESS"].map(side=>({source:"sportsbook",bookmakerKey:"bovada",player:l.player,eventId:"vendor",
+  homeTeam:"BOS",awayTeam:"MIA",market:l.market,line:l.line,eventStart:l.eventStart,updatedAt:iso(-50),side,
+  americanOdds:side==="MORE"?-180:155}));
+test("cache joins reject ambiguous, expired, shifted games and duplicate books",()=>{
+  for(const patch of [{awayTeam:"CHI"},{updatedAt:iso(-1800000)},{eventStart:iso(3500000)},{bookmakerKey:"prizepicks"}])
+    assert.equal(supplementNBA([l],[],cached.map(q=>({...q,...patch})),now).length,0);
+  assert.equal(supplementNBA([l],[],[...cached,{...cached[0],eventId:"other"}],now).length,0);
+  assert.equal(supplementNBA([l],[{eventId:"e",bookmakerKey:"bovada"}],cached,now).length,0);
+});
+test("independent cached book plus fresh clearance can produce a verified side",()=>{
+  const primary=cached.map(q=>({...l,...q,bookmakerKey:"fanduel",eventId:"e"}));
+  const quotes=[...primary,...supplementNBA([l],primary,cached,now)];
+  const p=consensus(l,priceIndex(quotes,now),now);
+  assert.equal(p.prices.length,2);
+  const a=availability([record]);
+  const decision=evaluate(l,p,a,{support:.62},now);
+  const feed={status:"current",offers:[{...l,...decision,side:"MORE",tier:"standard",confirmedUntil:a.until,quoteExpiry:p.until}]};
+  assert.equal(publishPicks(feed,now).picks.length,1);
+  assert.equal(publishPicks(feed,a.until).picks.length,0);
+});
+test("30-game history does not change the 20-game verification model",async()=>{
+  const games=Array.from({length:30},(_,i)=>({event_id:String(i+1),commence_time:iso(-(i+1)*86400000),
+    team_abbr:"BOS",season_type:"regular",status:"final",stats:{points:i<20?15:5}}));
+  const h=historyCheck(l,{games,sport_key:"basketball",player_name:l.player},"basketball",now,"BOS");
+  assert.equal(h.games,20);
+  assert.equal(h.rates.at(-1).n,30);
+  assert.equal(h.rates.at(-1).hits,20);
+  const player={id:"p",team:"BOS",games:games.map(g=>({date:g.commence_time,minutes:25,values:[15,2,2,2]}))};
+  await rollingNBA([player],{get:async()=>[],put:async()=>{}},now,String);
+  assert.equal(player.rolling30.length,30);
+  assert.equal(player.rolling.length,20);
+});
+test("simulation caps matchup and absence shifts and requires comparable games",()=>{
+  const values=[30,30,10,10,10];
+  const games=values.map((n,i)=>({date:iso(-(i+1)*86400000),minutes:30,values:[n],nextOpponent:"A",
+    opponent:i<2?"A":"B",inactive:i<2?["x"]:[]}));
+  const c=contextEstimate(games,values,now,true,["x"]);
+  assert.ok(c.matchupDelta>0&&c.absenceDelta>0);
+  const sim=roleScenarios(games,[0],{...l,context:c,side:"MORE"});
+  assert.ok(sim.mean>sim.baseline && sim.shift<=c.base*.1);
+  assert.equal(contextEstimate(games,values,now,true,[]).absenceDelta,0);
+});
+test("line movement is directional and thresholds exclude duplicates, pushes and hindsight",()=>{
+  const o={...l,tier:"standard",sport:"basketball_nba",side:"LESS"};
+  movement([o],[{...o,line:9.5,observedAt:iso(-600100)}]);
+  assert.deepEqual(o.move,{minutes:10,change:-1});
+  const r={...o,consensus:.57,result:"win",capturedAt:now,gradedAt:now+7200000};
+  const cuts=replayThresholds([r,r,{...r,eventId:2,result:"push"},{...r,eventId:3,capturedAt:now+3600000}],r.gradedAt);
+  assert.deepEqual(cuts.map(x=>x.n),[1,1,0,0]);
+  assert.equal(cuts[1].wins,1);
+  assert.deepEqual([.51,.52,.55,.6,.65,null].map(researchTier),["Pass","Lean","Promising","Strong","Elite",""]);
+});
+test("PRA grading requires three unique matching final components",()=>{
+  const row={...l,market:"Points + Rebounds + Assists",sport:"basketball_nba",capturedAt:now,result:"pending",side:"MORE"};
+  const stats=["points","rebounds","assists"].map(stat_type=>({player_id:"p",player_name:l.player,stat_type,stat_value:5}));
+  const grade=stats=>settle(row,{id:"e",status:"final",sport_key:row.sport,commence_time:l.eventStart,stats},now+7200000);
+  grade(stats.slice(1));grade([...stats,stats[0]]);
+  assert.equal(row.result,"pending");
+  grade(stats);assert.equal(row.result,"win");
+});

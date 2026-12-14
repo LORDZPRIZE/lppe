@@ -1,3 +1,4 @@
+import {wilsonInterval} from "../fanduel-contest-metrics.js";
 import {validateHistory,attachValidation} from "./prop-validation.js";
 // Keep pregame observations distinct from final box scores. Only track a
 // selection's first publication. Never reconstruct past lines from results.
@@ -15,7 +16,7 @@ export function capture(state,snapshot,now) {
        !/^[a-z0-9_]+$/.test(o.sport)||!/^[a-z0-9_-]+$/i.test(o.eventId)) continue;
     const {sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market}=o;
     state.rows.push({sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market,
-      simulation:o.simulation?.mean,opening:o.opening,base:o.context?.base,adjusted:o.context?.estimate,minutesForecast:o.workload?.forecast,
+      simulation:o.simulation?.mean,unadjusted:o.simulation?.baseline,opening:o.opening,base:o.context?.base,adjusted:o.context?.estimate,minutesForecast:o.workload?.forecast,
       kind,consensus:snapshot.offers.find(x=>id(x)===id(o)&&x.line===line&&x.side===side&&x.observedAt===observedAt)?.reference,
       capturedAt:now,result:"pending"});
     known.add(id(o));
@@ -34,6 +35,14 @@ export function settle(row,box,now) {
     const pts=stat("points_nhl"),goals=stat("goals");
     if(pts.length===1 && goals.length===1) actual=assists(pts[0].stat_value,goals[0].stat_value);
   }
+  // Derive full-game PRA only from a unique, complete final box.
+  if(!matches.length && row.league==="NBA" && row.period==="Full game" &&
+     row.market==="Points + Rebounds + Assists" && row.playerId) {
+    const parts=["points","rebounds","assists"].map(type=>box.stats.filter(s=>
+      s.stat_type===type && String(s.player_id)===String(row.playerId) && normal(s.player_name)===normal(row.player)));
+    if(parts.every(a=>a.length===1 && Number.isSafeInteger(a[0].stat_value) && a[0].stat_value>=0))
+      actual=parts.reduce((n,a)=>n+a[0].stat_value,0);
+  }
   if(!Number.isFinite(actual)) return;
   row.actual=actual;
   row.result=actual===row.line?"push":(actual>row.line)===(row.side==="MORE")?"win":"loss";
@@ -46,6 +55,30 @@ export function summarize(rows) {
     group[row.result]++;
   }
   return result;
+}
+// Descriptive replay of published sides, never an approval rule. Take
+// the first qualifying observation per game at each cutoff.
+export function replayThresholds(rows,now) {
+  const finals=rows.filter(r=>["win","loss"].includes(r.result) && r.eventId && r.league &&
+    Number.isFinite(r.consensus) && r.consensus<1 && Date.parse(r.observedAt)<=r.capturedAt &&
+    r.capturedAt<Date.parse(r.eventStart) && Date.parse(r.eventStart)<r.gradedAt && r.gradedAt<=now)
+    .sort((a,b)=>a.capturedAt-b.capturedAt);
+  const summary=[];
+  for(const cutoff of [.52,.55,.60,.65]) {
+    const seen=new Set();
+    let wins=0,error=0;
+    for(const r of finals) {
+      const key=JSON.stringify([r.league,String(r.eventId)]);
+      if(r.consensus<cutoff||seen.has(key)) continue;
+      seen.add(key);
+      const y=Number(r.result==="win");
+      wins+=y;
+      error+=(r.consensus-y)**2;
+    }
+    const n=seen.size;
+    summary.push({cutoff,n,wins,interval:wilsonInterval(wins,n),brier:n?error/n:null});
+  }
+  return summary;
 }
 export async function track(kv,snapshot,lookup,now,grade=true) {
   const state=await kv.get(key,"json")??{rows:[]};
@@ -62,7 +95,10 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
   const first=due[0];
   if(grade && first) {
     const box=await lookup(first.sport+"/events/"+first.eventId+"/stats");
-    for(const row of due) if(row.sport===first.sport && row.eventId===first.eventId) {
+    // A single final can settle multiple rows, including ones on cooldown.
+    for(const row of state.rows) if(row.result==="pending" && row.sport===first.sport &&
+        String(row.eventId)===String(first.eventId) && row.eventStart===first.eventStart &&
+        (due.includes(row)||box?.status==="final")) {
       settle(row,box,now);
       row.lastCheck=now;
       if(row.result==="pending" && now-Date.parse(row.eventStart)>72*hour) row.result="unresolved";
@@ -74,6 +110,13 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
   state.audit=audit(state.rows);
   await kv.put(key,JSON.stringify(state));
   snapshot.models=compareModels(state.rows,now);
+  snapshot.models.cutoffs=replayThresholds(state.rows,now);
+  const matched=state.rows.filter(r=>["win","loss","push"].includes(r.result) &&
+    [r.actual,r.unadjusted,r.simulation].every(Number.isFinite));
+  if(matched.length) {
+    const mae=k=>matched.reduce((n,r)=>n+Math.abs(r.actual-r[k]),0)/matched.length;
+    snapshot.models.scenarios={n:matched.length,base:mae("unadjusted"),adjusted:mae("simulation")};
+  }
   snapshot.audit=state.audit;
   return summarize(state.rows);
 }

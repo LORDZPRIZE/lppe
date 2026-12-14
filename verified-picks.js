@@ -2,6 +2,15 @@ const clock=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",
   month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
 const readable=s=>s.replaceAll("_"," ");
 // Consensus already represents the listed side, including LESS.
+export function researchTier(p) {
+  if(!Number.isFinite(p)||p<=0||p>=1) return "";
+  return p>=.65?"Elite":p>=.60?"Strong":p>=.55?"Promising":p>=.52?"Lean":"Pass";
+}
+function shiftLabel(row) {
+  const m=row.move;
+  return m && Number.isFinite(m.change) && Number.isFinite(m.minutes)?
+    "Line moved "+Math.abs(m.change)+" "+(m.change>0?"harder":"easier")+" for "+row.side+" over "+m.minutes+" min":"";
+}
 export function sideEstimate(row,now) {
   const {n,probability:p}=row.consensus??{};
   const fresh=row.quoteExpiry>now && Date.parse(row.eventStart)>now &&
@@ -10,7 +19,7 @@ export function sideEstimate(row,now) {
       !Number.isFinite(row.line) || !["MORE","LESS"].includes(row.side))
     return "Market estimate unavailable";
   return row.side+" "+(100*p).toFixed(1)+"%"+(Number.isInteger(row.line)?" if no tie":"")+
-    " · Market estimate · "+n+(n===1?" book":" books");
+    " · Market estimate · "+n+(n===1?" book":" books")+" · Research tier "+researchTier(p);
 }
 export function pastRate({history:h}) {
   if(!Number.isInteger(h?.games)||h.games<1||!Number.isInteger(h.hits)||h.hits<0||h.hits>h.games) return "";
@@ -39,6 +48,8 @@ function explain(doc,li,row,now) {
   if(b) note("Exact line · "+b.agree+" of "+b.n+" favor this side · median after removing margin "+pct(b.probability)+" · spread "+(b.spread*100).toFixed(1)+" percentage points. Market estimate only.");
   const sim=row.simulation;
   if(sim) note("NBA scenarios · "+sim.scenarios+" combinations from "+sim.games+" games · middle 80%: "+sim.minutes[0].toFixed(1)+"–"+sim.minutes[2].toFixed(1)+" min, "+sim.range[0]+"–"+sim.range[2]+" "+row.market+" · "+sim.wins+" clears, "+sim.pushes+" ties · pace adjustment "+((sim.pace-1)*100).toFixed(1)+"%. Research only.");
+  if(sim && Number.isFinite(sim.shift))
+    note("Scenario adjustment "+sim.shift.toFixed(2)+" stat units · "+pct(sim.wins/sim.scenarios)+" cleared in simulation. Research only.");
   if(row.calibrated) note("Trial adjustment · "+pct(row.calibrated.estimate)+" after "+row.calibrated.n+" held-out events. Excluded from verification.");
   if(row.opening && row.opening.line!==row.line){
     const shift=(row.line-row.opening.line)*(row.side==="MORE"?1:-1);
@@ -56,6 +67,10 @@ function explain(doc,li,row,now) {
   if(row.opponent) note("Opponent "+row.opponent+(row.defense?" · points allowed "+row.defense.allowed.toFixed(1)+" per game over "+row.defense.n+" games · rank "+row.defense.rank+" of "+row.defense.total+" (fewest first, 14 days)":""));
   const c=row.context;
   if(c) {
+    if(c.against>=2) note("Against this opponent · "+c.against+" games · estimated change "+c.matchupDelta.toFixed(2)+" stat units");
+    if(c.outs>0 && Number.isFinite(c.absenceDelta)) note(c.without>=2?
+      "Teammate absences · "+c.without+" comparable games · estimated change "+c.absenceDelta.toFixed(2)+" stat units":
+      "Teammate absences · insufficient comparable games for adjustment");
     note((c.home?"Home":"Away")+" · "+(c.short?"under 36 hours since last start time":"36+ hours between games")+(c.travel===null?"":c.travel?" · venue change":" · same venue"));
     note("Research estimate "+c.estimate.toFixed(1)+" · baseline "+c.base.toFixed(1)+" · "+c.similar+" similar schedules · "+c.without+" games missing a currently out teammate. Each adjustment requires two examples.");
   } else if(Number.isFinite(row.history?.forecast)) note("History forecast "+row.history.forecast.toFixed(1));
@@ -104,6 +119,11 @@ export function renderVerified(doc,data,now) {
         past.textContent=pastRate(row);
         li.append(past);
       }
+      if(shiftLabel(row)) {
+        const move=doc.createElement("small");
+        move.textContent=shiftLabel(row);
+        li.append(move);
+      }
       explain(doc,li,row,now);
       list.append(li);
     }
@@ -128,6 +148,24 @@ export function renderVerified(doc,data,now) {
   }
   if(results) for(const a of (data.audit??[]).slice(0,8))
     results.textContent+=" | "+a.label+" · "+a.wins+"/"+a.n+" wins · average book estimate "+(100*a.expected).toFixed(1)+"% · Brier "+a.brier.toFixed(3)+(a.review?" · review underperformance":"");
+  const replay=doc.getElementById("thresholdReplay");
+  if(replay) {
+    replay.replaceChildren();
+    for(const r of data.models?.cutoffs??[]) {
+      const p=doc.createElement("p");
+      p.textContent=Math.round(r.cutoff*100)+"%+ · "+(r.n?
+        r.wins+"/"+r.n+" won ("+(100*r.wins/r.n).toFixed(1)+"%) · 95% interval "+r.interval.map(v=>(100*v).toFixed(1)+"%").join("–")+" · Brier "+r.brier.toFixed(3):
+        "No eligible finals yet");
+      replay.append(p);
+    }
+    if(!replay.children.length) replay.textContent="Waiting for a tracked board.";
+    const sim=data.models?.scenarios;
+    if(sim) {
+      const p=doc.createElement("p");
+      p.textContent="NBA scenario mean absolute error on "+sim.n+" finals · baseline "+sim.base.toFixed(2)+" · adjusted "+sim.adjusted.toFixed(2);
+      replay.append(p);
+    }
+  }
   const validation=doc.getElementById("propValidation");
   if(validation) {
     validation.replaceChildren();
@@ -205,6 +243,9 @@ if (typeof document!=="undefined") {
         estimate.textContent=sideEstimate(r,now);
         p.append(document.createElement("br"),estimate);
         if(pastRate(r)) p.append(document.createElement("br"),pastRate(r));
+        if(shiftLabel(r)) p.append(document.createElement("br"),shiftLabel(r));
+        for(const w of r.history?.rates??[]) if(w.n>0)
+          p.append(document.createElement("br"),"Last "+w.n+" · "+w.hits+"/"+w.n+" ("+(100*w.hits/w.n).toFixed(1)+"%) · "+w.pushes+" ties");
         output.append(p);
       }
       if(data.rows.length) setTimeout(()=>{
