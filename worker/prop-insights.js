@@ -1,6 +1,6 @@
 export function splits(values,side,line) {
   const rates=[];
-  for(const n of [5,10,15,20]) if(values.length>=n) {
+  for(const n of [5,10,15,20,30]) if(values.length>=n) {
     const sample=values.slice(-n);
     rates.push({n,hits:sample.filter(x=>side==="MORE"?x>line:x<line).length,
       pushes:sample.filter(x=>x===line).length});
@@ -23,7 +23,10 @@ export function movement(offers,prior) {
     const prev=old.get(k);
     if(!row||!prev||row.player!==prev.player||row.line===prev.line) continue;
     const elapsed=Date.parse(row.observedAt)-Date.parse(prev.observedAt);
-    if(elapsed>0 && elapsed<=7200000) row.previous={line:prev.line,at:prev.observedAt};
+    if(elapsed>0 && elapsed<=7200000) {
+      row.previous={line:prev.line,at:prev.observedAt};
+      row.move={minutes:Math.round(elapsed/60000),change:(row.line-prev.line)*(row.side==="MORE"?1:-1)};
+    }
   }
 }
 
@@ -57,9 +60,10 @@ export function contextEstimate(games,values,start,home,absences) {
   const venue=g=>g.home?g.club:g.opponent;
   const current=home?games[0].club:games[0].nextOpponent;
   const travel=current&&venue(games[0])?current!==venue(games[0]):null;
-  const comparable=[],without=[];
+  const comparable=[],without=[],against=[];
   games.forEach((g,i)=>{
     const prev=games[i+1];
+    if(g.nextOpponent && g.opponent===g.nextOpponent) against.push(values[i]);
     if(prev&&typeof home==="boolean"&&g.home===home&&typeof prev.home==="boolean"&&
        travel!==null&&venue(g)&&venue(prev)&&travel===(venue(g)!==venue(prev))&&
        short===backToBack(Date.parse(g.date),Date.parse(prev.date))) comparable.push(values[i]);
@@ -68,6 +72,7 @@ export function contextEstimate(games,values,start,home,absences) {
   const base=avg(values);
   const shrink=a=>a.length>=2?(avg(a)-base)*a.length/(a.length+6):0;
   return {home,short,travel,similar:comparable.length,without:without.length,outs:absences.length,
+    against:against.length,matchupDelta:shrink(against),absenceDelta:shrink(without),
     estimate:Math.max(0,base+shrink(comparable)+shrink(without)),base};
 }
 
@@ -110,9 +115,10 @@ export async function rollingNBA(players,kv,now,code) {
       if(rows.has(t)&&JSON.stringify(rows.get(t))!==JSON.stringify(g.values)) rows.set(t,null);
       else rows.set(t,g.values);
     }
-    const latest=[...rows].sort(([a],[b])=>b-a).slice(0,20);
+    const latest=[...rows].sort(([a],[b])=>b-a).slice(0,30);
     index.set(id,new Map(latest));
-    p.rolling=latest.map(([,v])=>v).filter(Boolean).reverse();
+    p.rolling30=latest.map(([,v])=>v).filter(Boolean).reverse();
+    p.rolling=p.rolling30.slice(-20);
   }
   if(players.length) await kv.put(key,JSON.stringify([...index].map(([k,m])=>[k,[...m]])),{expirationTtl:90*86400});
 }

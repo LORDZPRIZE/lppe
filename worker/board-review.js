@@ -57,7 +57,8 @@ export function diagnose(feed,query,now) {
         row.consensus={n,probability};
         row.quoteExpiry=o.quoteExpiry;
       }
-      if(o.history) row.history={games:o.history.games,hits:o.history.hits};
+      if(o.history) row.history={games:o.history.games,hits:o.history.hits,rates:o.history.rates};
+      if(o.move) row.move=o.move;
       return row;
     });
 }

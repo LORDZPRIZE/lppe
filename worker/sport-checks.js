@@ -69,7 +69,15 @@ export function confirmed(line,roster,injuries,now) {
     entry.team.status==="confirmed" && entry.player.status==="confirmed" &&
     ["active","starter","starting_goalie","goalie_starter","bench"].includes(entry.player.role) &&
     String(entry.player.player_id)===String(line.playerId) && normal(entry.player.player_name)===normal(line.player);
-  if((!entries.length || staleMatch) && line.playerId && line.eventId && injuries?.status==="ok") {
+  // Expected is never clearance. A separate explicit event report can be
+  // authoritative when the matching projected roster has no adverse status.
+  const projected=entry && entry.team.team_abbr && rosterTime<=now &&
+    ["expected","confirmed"].includes(entry.team.status) &&
+    ["expected","confirmed"].includes(entry.player.status) &&
+    [entry.team.status,entry.player.status].includes("expected") &&
+    ["active","starter","starting_goalie","goalie_starter","bench"].includes(entry.player.role) &&
+    String(entry.player.player_id)===String(line.playerId) && normal(entry.player.player_name)===normal(line.player);
+  if((!entries.length || staleMatch || projected) && line.playerId && line.eventId && injuries?.status==="ok") {
     const cleared=(injuries.records??[]).filter(r=>r.eventId===String(line.eventId) &&
       (String(r.athleteId)===String(line.playerId) ||
         (["CFB","CBB","WCBB"].includes(line.league)&&r.conference && /^\d+$/.test(r.athleteId)&&"espn:"+r.athleteId===line.playerId)) && normal(r.athlete)===normal(line.player) && r.team &&
@@ -77,7 +85,7 @@ export function confirmed(line,roster,injuries,now) {
     if(cleared.length===1) {
       const row=cleared[0],t=when(row.sourceUpdatedAt),checked=when(injuries.observedAt);
       const sameClub=!entry || normal(row.team)===normal(entry.team.team_abbr);
-      if(sameClub && t<=now && checked<=now && now-Math.min(t,checked)<age)
+      if(sameClub && (!projected || t>=rosterTime) && t<=now && checked<=now && now-Math.min(t,checked)<age)
         return {until:Math.min(t,checked)+age,club:row.team,playerId:line.playerId};
     }
   }
@@ -118,8 +126,9 @@ export function historyCheck(line,log,sport,now,club) {
     if(games.has(id)&&games.get(id).value!==value) return {reason:"conflicting_history"};
     games.set(id,{value,at});
   }
-  const values=[...games.values()].sort((a,b)=>a.at-b.at).slice(-20).map(g=>g.value);
-  const rates=splits(values,line.sides[0].side.toUpperCase(),line.line);
+  const all=[...games.values()].sort((a,b)=>a.at-b.at).slice(-30).map(g=>g.value);
+  const values=all.slice(-20);
+  const rates=splits(all,line.sides[0].side.toUpperCase(),line.line);
   if(values.length<8) return {reason:"insufficient_games",games:values.length,rates};
   // Rolling-origin forecast error in stat units. Today's line is never used
   // as a historical sportsbook line. Compare a 5-game mean to expanding mean.

@@ -23,7 +23,13 @@ export function roleScenarios(games,indices,offer) {
   const pace=[env,opp].every(x=>x?.n>=3&&x.pace>50&&x.pace<175)?
     clamp((env.pace+opp.pace)/(2*env.pace),.94,1.06):1;
   const pool=[...sample,...sample.slice(0,3)],center=avg(pool.map(g=>g.minutes));
-  const values=[],minutes=[];
+  // Research sensitivity only. Limit the combined adjustment when
+  // opponent and teammate splits contain overlapping observations.
+  const context=offer.context;
+  const delta=clamp((context?.against>=2?context.matchupDelta:0)+
+    (context?.without>=2?context.absenceDelta:0),-.1*(context?.base??0),.1*(context?.base??0));
+  const shift=Number.isFinite(delta)?delta:0;
+  const values=[],minutes=[],baseline=[];
   for(const role of pool) {
     const m=clamp(role.minutes-center+target,0,48);
     minutes.push(m);
@@ -31,7 +37,8 @@ export function roleScenarios(games,indices,offer) {
       const rate=indices.reduce((v,i)=>v+g.values[i],0)/g.minutes;
       const pooled=offer.workload?.forecast/offer.workload?.minutes;
       const smoothed=Number.isFinite(pooled)?(rate*g.minutes+pooled*10)/(g.minutes+10):rate;
-      values.push(Math.round(m*smoothed*pace));
+      baseline.push(Math.round(m*smoothed*pace));
+      values.push(Math.max(0,Math.round(m*smoothed*pace+shift)));
     }
   }
   const quantiles=a=>{
@@ -41,7 +48,7 @@ export function roleScenarios(games,indices,offer) {
   const wins=values.filter(v=>offer.side==="MORE"?v>offer.line:v<offer.line).length;
   const pushes=values.filter(v=>v===offer.line).length;
   return {games:sample.length,scenarios:values.length,pace,range:quantiles(values),minutes:quantiles(minutes),
-    wins,pushes,mean:avg(values)};
+    wins,pushes,shift,baseline:avg(baseline),mean:avg(values)};
 }
 
 const group=r=>JSON.stringify([r.league,r.market,r.side,r.kind]);

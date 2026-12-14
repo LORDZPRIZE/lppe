@@ -6,7 +6,7 @@ import {enrich} from "./history-cache.js";
 import {normal,priceIndex,consensus,confirmed,evaluate} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {latestLiveAvailability,PROPLINE_SPORTS} from "./player-availability.js";
-import {assessOffers,team} from "./prop-evidence.js";
+import {assessOffers,team,canonicalPropBook} from "./prop-evidence.js";
 import {readPropResearchFeed} from "./prop-research-feed.js";
 
 const key="free-board/v1";
@@ -57,6 +57,34 @@ export function parseSport(rows,leagueKey,now) {
     }
   }
   return {lines,quotes};
+}
+
+// Join cached NBA prices only when both sources uniquely identify the
+// same home/away game. Never pool one-sided quotes across providers.
+export function supplementNBA(lines,quotes,cached,now) {
+  const key=(home,away,start)=>JSON.stringify([team(home),team(away),Date.parse(start)]);
+  const games=new Map(),providers=new Map();
+  for(const l of lines) {
+    if(!l.eventId||!l.team||!l.opponent||l.team===l.opponent||l.league!=="NBA") continue;
+    const k=key(l.team,l.opponent,l.eventStart);
+    if(!games.has(k)) games.set(k,new Map());
+    games.get(k).set(String(l.eventId),l);
+  }
+  const seen=new Set(quotes.map(q=>JSON.stringify([String(q.eventId),canonicalPropBook(q)])));
+  const extra=[];
+  for(const q of cached??[]) {
+    if(q.source!=="sportsbook"||!q.eventId||!q.homeTeam||!q.awayTeam||!fresh(q.updatedAt,now)||
+       !(Date.parse(q.eventStart)>now)||q.period && q.period!=="Full game"||
+       !["betonlineag","bovada","hardrockbet","espnbet","ballybet","betparx"].includes(q.bookmakerKey)) continue;
+    const k=key(q.homeTeam,q.awayTeam,q.eventStart);
+    if(games.get(k)?.size!==1) continue;
+    if(!providers.has(k)) providers.set(k,new Set());
+    providers.get(k).add(String(q.eventId));
+    const [l]=games.get(k).values(),book=canonicalPropBook(q);
+    if(seen.has(JSON.stringify([String(l.eventId),book]))) continue;
+    extra.push([k,{...q,league:"NBA",period:"Full game",bookmakerKey:book,eventId:l.eventId,eventStart:l.eventStart}]);
+  }
+  return extra.filter(([k])=>providers.get(k).size===1).map(([,q])=>q);
 }
 
 export function flatten(lines,assessments,now) {
@@ -124,7 +152,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
       if(!rows) {reports[league]="unexpected odds format";continue;}
       stage="parse";
       const {lines,quotes}=parseSport(rows,league,Date.now());
-      const prices=priceIndex(quotes,Date.now()),compare=comparisons(quotes,Date.now());
+      let prices=priceIndex(quotes,Date.now()),compare=comparisons(quotes,Date.now());
       const roster=lines.length && ["nba","nhl","nfl"].includes(league) ? await extra(sport+"/lineups"):null;
       // Keep explicit inactive declarations separate from injury report timestamps.
       if(roster?.games) {
@@ -147,6 +175,12 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
       if(league==="nba" && lines.length && quotes.length) {
         try {
           const context=await loadContext({lines},{cachedQuotesOnly:true,rotate:true});
+          const extraPrices=supplementNBA(lines,quotes,context.quotes,Date.now());
+          if(extraPrices.length) {
+            quotes.push(...extraPrices);
+            prices=priceIndex(quotes,Date.now());
+            compare=comparisons(quotes,Date.now());
+          }
           try {await rollingNBA(context.players??[],env.PRIZEPICKS_BOARD,Date.now(),team);}
           catch {console.log("Rolling history unavailable");}
           for(const row of lines) {
@@ -160,18 +194,19 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
             }
             else {
               if(team(matches[0].team)===row.opponent) [row.team,row.opponent]=[row.opponent,row.team];
-              row.rolling=matches[0].rolling;
+              row.rolling=matches[0].rolling30??matches[0].rolling;
             }
           }
           profiles=context.profiles??[];
           defense=context.defenses??[];
           if(injuries?.status==="ok"&&fresh(injuries.observedAt,Date.now()))
-            outs=injuries.records.filter(r=>["out","inactive"].includes(r.statusCategory));
+            outs=injuries.records.filter(r=>["out","inactive"].includes(r.statusCategory) && (!r.sourceUpdatedAt||fresh(r.sourceUpdatedAt,Date.now())));
           const reports=[...(context.availability?.reports??[])];
           gameHolds=(context.gameReports??[]).filter(r=>/^(out|inactive|suspended|questionable|doubtful|day.to.day|game.time.decision)\b/i.test(r.status));
           lines.forEach((line,i)=>{
             const a=checks[i];
-            if(a.until && team(a.club)===line.team) reports.push({player:line.player,team:line.team,status:"active",eventStart:line.eventStart,updatedAt:new Date(a.until-1800000).toISOString()});
+            if(a.until && team(a.club)===line.team && !reports.some(r=>normal(r.player)===normal(line.player)&&team(r.team)===line.team&&
+              /^(out|inactive|suspended|questionable|doubtful|gtd|day.to.day|game.time.decision)\b/i.test(String(r.status).trim()))) reports.push({player:line.player,team:line.team,status:"active",eventStart:line.eventStart,updatedAt:new Date(a.until-1800000).toISOString()});
           });
           const availability=context.availability?.checkedAt ? {...context.availability,reports} :
             {checkedAt:new Date().toISOString(),reports:reports.filter(r=>r.status==="active" && r.eventStart)};
@@ -203,7 +238,10 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
         if(league==="nba") {
           const extraHolds=[];
           if(contextHold(line,gameHolds)) extraHolds.push("availability_hold");
-          if(assessed[i]?.availableUntil>Date.now()) offer.confirmedUntil=assessed[i].availableUntil;
+          if(assessed[i]?.availableUntil>Date.now()) {
+            offer.confirmedUntil=assessed[i].availableUntil;
+            delete offer.rosterIssue;
+          }
           if(availability.until && line.team && team(availability.club)!==line.team) extraHolds.push("player_id_conflict");
           if(line.matchFailure && offer.blockers?.includes("ambiguous_matchup"))
             offer.blockers=offer.blockers.map(b=>b==="ambiguous_matchup"?line.matchFailure:b);
@@ -219,7 +257,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
               offer.environment=environment(profiles,line.team,h.start);
               offer.opposingEnvironment=environment(profiles,line.opponent,h.start);
               offer.defense=defense.find(d=>d.club===line.opponent);
-              const absent=new Set(outs.filter(r=>team(r.team)===line.team&&(!r.eventId||String(r.eventId)===String(line.eventId))).map(r=>normal(r.athlete)));
+              const absent=new Set(outs.filter(r=>normal(r.athlete)!==normal(line.player)&&team(r.team)===line.team&&(!r.eventId||String(r.eventId)===String(line.eventId))).map(r=>normal(r.athlete)));
               const sample=h.history.map(g=>({...g,club:line.team,nextOpponent:line.opponent,opponent:team(g.opponent),inactive:g.inactive?.map(normal)}));
               offer.context=contextEstimate(sample,values,h.start,line.homeClub===line.team,[...absent]);
               if(offer.tier==="standard" && price.score>.5) offer.simulation=roleScenarios(h.history,indices,offer);
@@ -236,6 +274,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
             if(!(offer.confirmedUntil>Date.now())) extraHolds.push("availability_unverified");
             else offer.expiresAt=Math.min(offer.expiresAt,offer.confirmedUntil,price.until);
           }
+          if(extraHolds.some(x=>["availability_hold","player_id_conflict","ambiguous_player"].includes(x)) ||
+             offer.blockers?.includes("availability_hold")) delete offer.confirmedUntil;
           if(extraHolds.length) {
             delete offer.score;
             offer.blockers=[...new Set([...(offer.blockers??[]),...extraHolds])];

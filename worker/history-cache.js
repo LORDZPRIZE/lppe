@@ -5,7 +5,7 @@ const key="free-history/v1";
 const identity=c=>JSON.stringify([c.sport,c.line.eventId,c.line.playerId||"",normal(c.line.player)]);
 function priority(c) {
   const best=c.price.score>=.60&&c.offer.books>=2;
-  return (best?4:0)+(c.availability.until?2:0)+(c.offer.books>=2?1:0)+c.price.score;
+  return (best&&c.availability.until?8:best?4:0)+(c.availability.until?2:0)+(c.offer.books>=2?1:0)+c.price.score;
 }
 export async function enrich(candidates,kv,lookup,now,limit=3) {
   let cache=[];
@@ -18,8 +18,17 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   // Give each sport one turn before a second player in any sport.
   const sports=[...new Set(eligible.map(c=>c.sport))];
   const offset=Math.floor(now/1800000)%Math.max(1,sports.length);
+  // Use the first existing slot for a confirmed candidate missing only
+  // history. Continue rotating sports with the remaining budget.
+  const ready=eligible.find(c=>c.availability.until>now && c.price.score>=.60 &&
+    c.offer.books>=2 && c.line.id && !saved.has(identity(c)));
   const leading=[...sports.slice(offset),...sports.slice(0,offset)].map(s=>
     eligible.find(c=>c.sport===s&&!saved.has(identity(c)))).filter(Boolean);
+  if(ready) {
+    const i=leading.findIndex(c=>c.sport===ready.sport);
+    if(i>=0) leading.splice(i,1);
+    leading.unshift(ready);
+  }
   const front=new Set(leading);
   const seen=new Set();
   const misses=new Map();
