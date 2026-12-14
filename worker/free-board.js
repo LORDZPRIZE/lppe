@@ -168,10 +168,6 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
             outs=injuries.records.filter(r=>["out","inactive"].includes(r.statusCategory));
           const reports=[...(context.availability?.reports??[])];
           gameHolds=(context.gameReports??[]).filter(r=>/^(out|inactive|suspended|questionable|doubtful|day.to.day|game.time.decision)\b/i.test(r.status));
-          for(const r of context.gameReports??[]) {
-            const known=context.players.filter(p=>normal(p.player)===normal(r.player)&&team(p.team)===team(r.team));
-            if(known.length===1 && String(known[0].id)===r.id) reports.push(r);
-          }
           lines.forEach((line,i)=>{
             const a=checks[i];
             if(a.until && team(a.club)===line.team) reports.push({player:line.player,team:line.team,status:"active",eventStart:line.eventStart,updatedAt:new Date(a.until-1800000).toISOString()});

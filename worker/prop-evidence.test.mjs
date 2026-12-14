@@ -22,6 +22,23 @@ function context() {
     availability:{checkedAt:stamp,reports:[]},starters:[{team:"BOS",start,checkedAt:stamp,starters:["Jose Example","Player Two","Player Three","Player Four","Player Five"]}]};
 }
 
+test("NBA board uses fresh game clearance only for the matched athlete and respects holds",()=>{
+  const c=context();
+  c.starters=[];
+  const active={player:offer.player,team:"BOS",id:"101",eventStart:start,updatedAt:stamp,status:"Active"};
+  const check=(...gameReports)=>assessOffers([offer],{...c,gameReports},now)[0].decisions[0];
+  assert.equal(check(active).status,"eligible");
+  for (const change of [{id:"102"},{team:"LAL"},{player:"Other Player"},{eventStart:stamp},
+    {updatedAt:start},{updatedAt:new Date(now-1800000).toISOString()},{status:"Expected"}]) {
+    assert.equal(check({...active,...change}).reason,"availability_unverified");
+  }
+  for (const status of ["Out","Inactive","Suspended","Questionable"]) {
+    assert.equal(check(active,{...active,status}).reason,"availability_hold");
+  }
+  c.availability.reports.push({...active,status:"Out",updatedAt:new Date(now-120000).toISOString()});
+  assert.equal(check(active).reason,"availability_hold");
+});
+
 test("eligibility requires exact matchup, fresh prices, stable role and agreement",()=>{
   const c=context();
   const [row]=assessOffers([offer],c,now);
