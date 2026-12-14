@@ -1,4 +1,4 @@
-import {measurements} from "./prop-performance.js";
+import {measurements,firstPublications,pairedScores} from "./prop-performance.js";
 import {wilsonInterval} from "../fanduel-contest-metrics.js";
 import {validateHistory,attachValidation} from "./prop-validation.js";
 // Keep pregame observations distinct from final box scores. Only track a
@@ -24,9 +24,15 @@ export function capture(state,snapshot,now) {
     const {sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market}=o;
     const parent=byKey.get(id(o));
     if(parent && (parent.eventStart!==eventStart || parent.playerId && String(parent.playerId)!==String(playerId))) continue;
-    const version={kind,side,line,observedAt,capturedAt:now,probability:o.consensus?.probability??o.reference,
-      books:o.books,confirmedUntil:o.confirmedUntil,projection:o.context?.estimate??o.history?.forecast,
-      modelVersion:"market-2026-12-14"};
+    const chance=o.consensus?.probability??o.reference??snapshot.offers.find(x=>id(x)===id(o)&&x.line===line&&x.side===side&&x.observedAt===observedAt)?.reference;
+    const scenarios=o.simulation??o.empirical;
+    const meta={modelVersion:"pregame-v3",tier:o.tier,books:o.books,confirmedUntil:o.confirmedUntil,
+      availability:o.confirmedUntil>now?o.clearance??"confirmed":"unconfirmed",
+      issues:o.blockers??[],quoteExpiry:o.quoteExpiry,modelGap:o.modelGap,disagreement:o.consensus?.spread,
+      projection:o.context?.estimate??o.history?.forecast??scenarios?.mean,
+      simChance:side==="MORE"?scenarios?.more:scenarios?.less,
+      prices:o.quotes?.map(q=>[q.book,side==="MORE"?q.more:1-q.more,q.over,q.under,q.at])};
+    const version={kind,side,line,observedAt,capturedAt:now,probability:chance,...meta};
     if(parent) {
       
       if([parent,...(parent.editions??[])].some(r=>r.kind===kind&&r.side===side&&r.line===line&&r.observedAt===observedAt)) continue;
@@ -34,14 +40,9 @@ export function capture(state,snapshot,now) {
       continue;
     }
     state.rows.push({sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market,
-      modelVersion:"market-2026-12-14",books:o.books,tier:o.tier,
-      availability:o.confirmedUntil>now?o.clearance??"confirmed":"unconfirmed",
-      confirmedUntil:o.confirmedUntil,quoteExpiry:o.quoteExpiry,issues:o.blockers??[],
-      modelGap:o.modelGap,projection:o.context?.estimate??o.history?.forecast,disagreement:o.consensus?.spread,
-      prices:o.quotes?.map(q=>[q.book,o.side==="MORE"?q.more:1-q.more,q.over,q.under,q.at]),
-      firstPrice:o.firstPrice,simChance:o.simulation?.scenarios?o.simulation.wins/o.simulation.scenarios:undefined,
+      ...meta,firstPrice:o.firstPrice,
       simulation:o.simulation?.mean,unadjusted:o.simulation?.baseline,opening:o.opening,base:o.context?.base,adjusted:o.context?.estimate,minutesForecast:o.workload?.forecast,
-      kind,consensus:o.consensus?.probability??o.reference??snapshot.offers.find(x=>id(x)===id(o)&&x.line===line&&x.side===side&&x.observedAt===observedAt)?.reference,
+      kind,consensus:chance,
       capturedAt:now,result:"pending"});
     byKey.set(id(o),state.rows.at(-1));
   }
@@ -157,11 +158,8 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
         (row.actual>e.line)===(e.side==="MORE")?"win":"loss":row.result;
     }
   }
-  const published=state.rows.flatMap(r=>{
-    if(r.kind!=="research") return [r];
-    const first=r.editions?.find(e=>e.kind!=="research");
-    return first?[{...r,...first,consensus:first.probability,prices:undefined,availability:first.confirmedUntil>first.capturedAt?"confirmed":"unconfirmed",disagreement:undefined,modelGap:undefined}]:[];
-  });
+  const versions=firstPublications(state.rows);
+  const published=versions.filter(r=>r.kind!=="research");
   snapshot.validation=state.validation=validateHistory(published,now);
   attachValidation(snapshot.offers,snapshot.validation);
   state.summary=summarize(state.rows);
@@ -169,6 +167,8 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
   await kv.put(key,JSON.stringify(state));
   snapshot.models=compareModels(state.rows,now);
   snapshot.models.lifetime=lifetime;
+  snapshot.models.byPublication=summarize(versions);
+  snapshot.models.probabilityScores=pairedScores(published,now);
   snapshot.models.study=measurements(published,now);
   snapshot.models.cutoffs=replayThresholds(published,now);
   const matched=state.rows.filter(r=>["win","loss","push"].includes(r.result) &&
