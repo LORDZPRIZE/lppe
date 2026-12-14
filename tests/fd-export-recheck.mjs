@@ -52,3 +52,19 @@ assert.equal(await run(60000),1);
 for (const age of [7200001,null,-180000]) assert.equal(await run(age),0);
 assert.equal(await run(7300000,"NBA",null),0);
 assert.equal(await run(7300000,"NFL"),1);
+
+const refreshSource=ui.slice(ui.indexOf("async function refreshSavedProjections("),ui.indexOf("async function loadPublicPool("));
+const refreshWith=fetch=>Function("fetch",refreshSource+";return refreshSavedProjections")(fetch);
+const now=Date.now(),signal=new AbortController().signal;
+const saved={poolType:"salary feed",label:"Main",date:"2026-12-14",lockAt:now+3600000,projectionCoverage:{updatedAt:new Date(now-8000000).toISOString()}};
+const current={...saved,players:Array.from({length:9},(_,i)=>({id:"123-"+i})),listedPlayerCount:9,projectionCoverage:{matched:5,updatedAt:new Date(now-30000).toISOString()}};
+const update=data=>refreshWith(async()=>({ok:true,json:async()=>data}))(saved,"123",signal,now);
+assert.equal(await update(current),current);
+for(const invalid of [{date:"2026-12-13"},{lockAt:now},{listedPlayerCount:10},{players:Array(9).fill({id:"124-1"})},{projectionCoverage:saved.projectionCoverage}])
+  assert.equal(await update({...current,...invalid}),saved);
+let calls=0;
+const unavailable=refreshWith(async()=>{calls++;throw Error("offline")});
+assert.equal(await unavailable(current,"123",signal,now),current);
+assert.equal(calls,0);
+assert.equal(await unavailable(saved,"123",signal,now),saved);
+assert.equal(calls,1);
