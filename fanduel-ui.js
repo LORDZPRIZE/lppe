@@ -5,7 +5,7 @@ import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-
 import {makeNflSnapshot,saveNflSnapshot,readStoredNflSnapshots} from "./fanduel-nfl-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,comparePairedNBAResults,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
-import { fieldSignals, replaySubsets, batchSensitivity, AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, nbaReportHoldIds, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, projectionCoverageStatus, useCurrentNBAProjection, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
+import { fieldSignals, replaySubsets, batchSensitivity, AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, playerHeld, blockedPlayerIds, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, nbaReportHoldIds, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, projectionCoverageStatus, useCurrentNBAProjection, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
@@ -272,14 +272,15 @@ let nbaReportHolds = new Set();
 let nbaReportPool;
 let nbaReportCheckedAt = 0;
 function heldByAvailability(player) {
-  return availabilityHold(player.status) || availabilityHolds.has(player.id) ||
+  return playerHeld(player) || availabilityHolds.has(player.id) ||
     (nbaReportPool===players && nbaReportHolds.has(player.id));
 }
 function poolForBuild() {
   const now = Date.now();
   const useProjection = sport.value === "NBA" && loadedLiveSlate?.salaryFeed;
+  const blocked=blockedPlayerIds(players);
   return players.map(player => {
-    if (heldByAvailability(player)) return {...player,selection:"exclude"};
+    if (blocked.has(player.id) || heldByAvailability(player)) return {...player,selection:"exclude"};
     return useProjection ? useCurrentNBAProjection(player,now) : player;
   });
 }
@@ -287,6 +288,7 @@ function availabilityLabel(player) {
   if (availabilityHolds.has(player.id)) return "Held by PropLine availability report";
   if (nbaReportPool===players && nbaReportHolds.has(player.id)) return "Held by public NBA injury report";
   const status = String(player.status ?? "").trim();
+  if (playerHeld(player) && !availabilityHold(status)) return "Held by roster or injury status";
   if (heldByAvailability(player)) return player.injurySource ? status+" ("+player.injurySource+")" : status;
   if (player.confirmedStarter === true) return "Confirmed starter";
   const checked = player.newsAt ?? Date.parse(loadedLiveSlate?.updatedAt);
@@ -1611,6 +1613,29 @@ function replaceCheckedLineups(selection) {
   updateBulkExport();
 }
 
+function checkedRisk(selected,now=Date.now()) {
+  const uses=new Map(), uncertain=new Set(), stale=new Set(), unverified=new Set();
+  for (const {picks} of selected) for (const {player:p} of picks) {
+    const row=uses.get(p.id) || {name:p.name,count:0};
+    row.count++;
+    uses.set(p.id,row);
+    if (/unverified|stale status/i.test(availabilityLabel(p))) uncertain.add(p.id);
+    if (sport.value==="NBA" && /^(Projection CSV|Salary CSV projection)$/.test(p.source)) {
+      const age=now-Date.parse(p.projectionUpdatedAt);
+      if (!Number.isFinite(age)) unverified.add(p.id);
+      else if (age>7200000 || age< -120000) stale.add(p.name);
+    }
+  }
+  const warnings=[];
+  if (selected.length>1) {
+    const heavy=[...uses.values()].filter(r=>r.count*3>selected.length*2).sort((a,b)=>b.count-a.count);
+    if (heavy.length) warnings.push("Over two-thirds of checked lineups: "+heavy.map(r=>r.name+" ("+r.count+"/"+selected.length+")").join(", ")+".");
+  }
+  if (uncertain.size) warnings.push("Check availability for "+uncertain.size+" players.");
+  if (unverified.size) warnings.push("CSV projection time unverified for "+unverified.size+" players.");
+  if (stale.size) throw new Error("Refresh expired NBA CSV projections and rebuild for "+[...stale].join(", ")+".");
+  return warnings.join(" ");
+}
 function updateBulkExport() {
   const contest=bulkTemplate?.contests.get(bulkContest.value);
   const selected=checkedLineups.size;
@@ -1634,8 +1659,9 @@ function updateBulkExport() {
   }
   try {
     const {replaced}=fillFanDuelEntries(bulkTemplate,contest.id,lineups.filter(lineup=>checkedLineups.has(lineup)));
+    const warning=checkedRisk(lineups.filter(lineup=>checkedLineups.has(lineup)));
     bulkButton.disabled=false;
-    bulkStatus.textContent=summary+capacity+
+    bulkStatus.textContent=summary+capacity+" "+warning+
       (replaced ? " This export replaces "+replaced+" existing lineup"+(replaced===1 ? "." : "s.") : "");
   } catch (error) {
     bulkStatus.textContent=error.message;
@@ -1704,6 +1730,7 @@ bulkButton.addEventListener("click",async()=>{
         useCurrentNBAProjection(player,exportedAt)!==player);
       if (expired) throw new Error("Projection expired or unverified for "+expired.player.name+". Refresh the NBA slate and rebuild before exporting.");
     }
+    checkedRisk(selected,exportedAt);
     downloadCSV(result.csv,result.filename);
     downloaded=true;
     let historySaved=false;
