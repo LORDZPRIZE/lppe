@@ -84,14 +84,6 @@ export function renderVerified(doc,data,now) {
       const li=doc.createElement("li"),detail=doc.createElement("small");
       li.textContent=[row.league,row.player,row.market,row.side+" "+row.line,row.period,row.tier].filter(Boolean).join(" · ");
       detail.textContent="Starts "+clock.format(start)+" · Observed "+clock.format(seen);
-      const estimate=doc.createElement("strong");
-      estimate.textContent=sideEstimate(row,now);
-      li.append(estimate);
-      if(pastRate(row)) {
-        const past=doc.createElement("small");
-        past.textContent=pastRate(row);
-        li.append(past);
-      }
       li.append(detail);
       const badge=doc.createElement("small");
       if(unverified) {
@@ -104,6 +96,14 @@ export function renderVerified(doc,data,now) {
         badge.textContent="Verified · Passed LPPE checks";
       }
       li.append(badge);
+      const estimate=doc.createElement("strong");
+      estimate.textContent=sideEstimate(row,now);
+      li.append(estimate);
+      if(pastRate(row)) {
+        const past=doc.createElement("small");
+        past.textContent=pastRate(row);
+        li.append(past);
+      }
       explain(doc,li,row,now);
       list.append(li);
     }
