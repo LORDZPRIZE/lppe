@@ -1,3 +1,4 @@
+import {teamCode} from "../fanduel-optimizer.js";
 import {propHoldout} from "./prop-holdout.js";
 import {discreteMarketProbabilities,minutesAdjustedMarket,pregameObservations} from "../nba-projection-research.js";
 
@@ -13,15 +14,7 @@ const markets = new Map([
 const aliases = {"3-pointers made":"three-pointers","3-pt made":"three-pointers",
   "pts+rebs+asts":"points + rebounds + assists","pts+rebs":"points + rebounds",
   "pts+asts":"points + assists","rebs+asts":"rebounds + assists"};
-const names = {hawks:"ATL",celtics:"BOS",nets:"BKN",hornets:"CHA",bulls:"CHI",cavaliers:"CLE",mavericks:"DAL",
-  nuggets:"DEN",pistons:"DET",warriors:"GSW",rockets:"HOU",pacers:"IND",clippers:"LAC",lakers:"LAL",grizzlies:"MEM",
-  heat:"MIA",bucks:"MIL",timberwolves:"MIN",pelicans:"NOP",knicks:"NYK",thunder:"OKC",magic:"ORL","76ers":"PHI",
-  suns:"PHX",blazers:"POR",kings:"SAC",spurs:"SAS",raptors:"TOR",jazz:"UTA",wizards:"WAS"};
-export const team = value => {
-  const code = String(value ?? "").trim().replace(/^(?:@|vs\.?)[ ]*/i,"").toUpperCase();
-  return ({NY:"NYK",NO:"NOP",SA:"SAS",GS:"GSW",UTAH:"UTA",WSH:"WAS",BRK:"BKN",PHO:"PHX"})[code] ??
-    names[code.toLowerCase().split(" ").at(-1)] ?? code;
-};
+export const team = value => teamCode(String(value ?? "").trim().replace(/^(?:@|vs\.?)[ ]*/i,""),"NBA");
 const name = value => String(value ?? "").normalize("NFD").replace(/\p{Mark}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 export function market(value) {
   const key=String(value ?? "").trim().toLowerCase();
