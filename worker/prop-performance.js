@@ -44,3 +44,41 @@ export function measurements(rows,now) {
     return n?{cutoff,n,wins,expected:expected/n,gap:(wins-expected)/n,brier:brier/n,logLoss:loss/n,interval:wilsonInterval(wins,n)}:{cutoff,n};
   })}));
 }
+
+// Keep the original observation for overall accuracy. Within each publication
+// class score only its first appearance, even if the line is updated again.
+export function firstPublications(rows) {
+  const out=[];
+  for(const parent of rows) {
+    const seen=new Set();
+    for(const e of [parent,...(parent.editions??[])]) {
+      if(seen.has(e.kind)||!(Date.parse(e.observedAt)<=e.capturedAt&&e.capturedAt<Date.parse(parent.eventStart))) continue;
+      seen.add(e.kind);
+      if(e===parent) out.push(parent);
+      else out.push({...e,league:parent.league,market:parent.market,player:parent.player,eventId:parent.eventId,
+        eventStart:parent.eventStart,gradedAt:parent.gradedAt,consensus:e.probability});
+    }
+  }
+  return out;
+}
+
+// Paired proper scores on identical pregame half-lines. Avoid counting correlated
+// props repeatedly. Version each comparison so model changes start a new series.
+export function pairedScores(rows,now) {
+  const groups=new Map();
+  for(const r of [...rows].sort((a,b)=>a.capturedAt-b.capturedAt)) {
+    if(!r.eventId||!r.modelVersion||!["win","loss"].includes(r.result)||r.line%1!==.5||
+      !(Date.parse(r.observedAt)<=r.capturedAt && r.capturedAt<Date.parse(r.eventStart) &&
+        Date.parse(r.eventStart)<r.gradedAt && r.gradedAt<=now)||
+      ![r.consensus,r.simChance].every(p=>Number.isFinite(p)&&p>=0&&p<=1)) continue;
+    const name=r.league+" · "+r.modelVersion;
+    const g=groups.get(name)??{name,seen:new Set(),market:0,scenario:0};
+    if(g.seen.has(String(r.eventId))) continue;
+    g.seen.add(String(r.eventId));
+    const y=Number(r.result==="win");
+    g.market+=(r.consensus-y)**2;
+    g.scenario+=(r.simChance-y)**2;
+    groups.set(name,g);
+  }
+  return [...groups.values()].map(({name,seen,market,scenario})=>({name,n:seen.size,market:market/seen.size,scenario:scenario/seen.size}));
+}

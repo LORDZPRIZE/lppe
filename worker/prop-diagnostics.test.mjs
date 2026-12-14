@@ -85,3 +85,23 @@ test("only measured teammate minutes support a comparison and overlapping absenc
   assert.equal(estimate().impact.minutes,10);
   assert.equal(estimate().estimate,17.5);
 });
+import {firstPublications,pairedScores} from "./prop-performance.js";
+test("promotion preserves a distinct pregame forecast and counts once per class",()=>{
+  const s={rows:[]};
+  capture(s,{offers:[o]},now);
+  for(const d of [100,200]) capture(s,{offers:[{...o,observedAt:iso(d),confirmedUntil:now+5000,score:.65,blockers:[],
+    clearance:"Confirmed starter",consensus:{...o.consensus,probability:.65},simulation:{more:.67,less:.33}}]},now+d);
+  const rows=firstPublications(s.rows);
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].consensus,.61);
+  assert.equal(rows[1].availability,"Confirmed starter");
+  assert.equal(rows[1].consensus,.65);
+  assert.equal(rows[1].simChance,.67);
+  assert.equal(rows[1].capturedAt,now+100);
+});
+test("paired simulation scoring rejects future grades, pushes and repeated games",()=>{
+  const row={...o,modelVersion:"v3",capturedAt:now,gradedAt:now+2000000,consensus:.6,simChance:.8,result:"win"};
+  const [g]=pairedScores([row,row,{...row,eventId:"b",gradedAt:now+4000000},{...row,eventId:"c",result:"push"}],now+3000000);
+  assert.equal(g.n,1);
+  assert.ok(Math.abs(g.market-.16)<1e-9&&Math.abs(g.scenario-.04)<1e-9);
+});
