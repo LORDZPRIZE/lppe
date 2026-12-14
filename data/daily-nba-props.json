@@ -1,64 +1,43 @@
 {
-  "researchedAt": "2026-12-13T11:53:26-08:00",
+  "researchedAt": "2026-12-14T11:51:10-08:00",
   "props": [
     {
-      "player": "Julius Randle",
-      "market": "points",
+      "player": "Josh Giddey",
+      "market": "assists",
       "side": "PASS",
-      "line": 19.5,
-      "startAt": "2026-12-13T12:00:00-08:00",
+      "line": 8.5,
+      "startAt": "2026-12-14T17:00:00-08:00",
       "verification": "public",
-      "reason": "Public threshold only; availability hold, exact entry offer unverified. Confirm shot volume and starting role.",
+      "reason": "Availability hold; entry board unverified. Check potential assists and ballhandling; Miami favored.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
         },
         {
-          "label": "CBS schedule",
-          "url": "https://www.cbssports.com/nba/schedule/20261213/"
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Jayson Tatum",
-      "market": "rebounds",
+      "player": "Scottie Barnes",
+      "market": "assists",
       "side": "PASS",
-      "line": 8,
-      "startAt": "2026-12-13T12:00:00-08:00",
+      "line": 5.5,
+      "startAt": "2026-12-14T16:00:00-08:00",
       "verification": "public",
-      "reason": "Public threshold only; availability hold, exact entry offer unverified. Check rebound chances and frontcourt rotation; integer line.",
+      "reason": "Availability hold; entry board unverified. Back-to-back; verify potential assists and minutes.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
         },
         {
-          "label": "CBS schedule",
-          "url": "https://www.cbssports.com/nba/schedule/20261213/"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Shai Gilgeous-Alexander",
-      "market": "points",
-      "side": "PASS",
-      "line": 30.5,
-      "startAt": "2026-12-13T12:30:00-08:00",
-      "verification": "public",
-      "reason": "Public threshold only; availability hold, exact entry offer unverified. Check usage with teammate absences and shot volume.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "CBS schedule",
-          "url": "https://www.cbssports.com/nba/schedule/20261213/"
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
         }
       ],
       "hitProbability": null,
@@ -69,17 +48,80 @@
       "market": "rebounds",
       "side": "PASS",
       "line": 8.5,
-      "startAt": "2026-12-13T12:30:00-08:00",
+      "startAt": "2026-12-14T16:00:00-08:00",
       "verification": "public",
-      "reason": "Public threshold only; availability hold, exact entry offer unverified. Check minutes and opponent missed-shot opportunities.",
+      "reason": "Availability hold; entry board unverified. Back-to-back; verify frontcourt minutes and rebound chances.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
         },
         {
-          "label": "CBS schedule",
-          "url": "https://www.cbssports.com/nba/schedule/20261213/"
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Giannis Antetokounmpo",
+      "market": "points",
+      "side": "PASS",
+      "line": 28.5,
+      "startAt": "2026-12-14T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold; entry board unverified. Check shot volume and minutes in potentially lopsided game.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
+        },
+        {
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Bam Adebayo",
+      "market": "points",
+      "side": "PASS",
+      "line": 19.5,
+      "startAt": "2026-12-14T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold; entry board unverified. Check usage and shot volume.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
+        },
+        {
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Coby White",
+      "market": "points",
+      "side": "PASS",
+      "line": 20.5,
+      "startAt": "2026-12-14T16:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold; entry board unverified. Check shot volume and availability.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
+        },
+        {
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
         }
       ],
       "hitProbability": null,
@@ -90,189 +132,164 @@
       "market": "points",
       "side": "PASS",
       "line": 17.5,
-      "startAt": "2026-12-13T14:00:00-08:00",
+      "startAt": "2026-12-14T16:00:00-08:00",
       "verification": "public",
-      "reason": "Public threshold only; availability hold, exact entry offer unverified. Check role and shot attempts with Detroit absences.",
+      "reason": "Availability hold; entry board unverified. Check rotation and shot volume.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
         },
         {
-          "label": "CBS schedule",
-          "url": "https://www.cbssports.com/nba/schedule/20261213/"
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Ivica Zubac",
-      "market": "rebounds",
-      "side": "PASS",
-      "line": 11,
-      "startAt": "2026-12-13T14:00:00-08:00",
-      "verification": "public",
-      "reason": "Public threshold only; availability hold, exact entry offer unverified. Check frontcourt rotation and rebound chances; integer line.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "CBS schedule",
-          "url": "https://www.cbssports.com/nba/schedule/20261213/"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Andrew Nembhard",
-      "market": "assists",
-      "side": "PASS",
-      "line": 6,
-      "startAt": "2026-12-13T14:00:00-08:00",
-      "verification": "public",
-      "reason": "Public threshold only; availability hold, exact entry offer unverified. Haliburton status may change ballhandling; integer line.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "CBS schedule",
-          "url": "https://www.cbssports.com/nba/schedule/20261213/"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Alperen Şengün",
-      "market": "rebounds",
-      "side": "PASS",
-      "line": 9.5,
-      "startAt": "2026-12-13T15:00:00-08:00",
-      "verification": "public",
-      "reason": "Public threshold only; availability hold, exact entry offer unverified. Check rebound chances and minutes in potential lopsided game.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "CBS schedule",
-          "url": "https://www.cbssports.com/nba/schedule/20261213/"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Tre Jones",
-      "market": "assists",
-      "side": "PASS",
-      "line": 4.5,
-      "startAt": "2026-12-13T15:00:00-08:00",
-      "verification": "public",
-      "reason": "Public threshold only; availability hold, exact entry offer unverified. Check starting role and potential assists.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "CBS schedule",
-          "url": "https://www.cbssports.com/nba/schedule/20261213/"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Victor Wembanyama",
-      "market": "rebounds",
-      "side": "PASS",
-      "line": 11.5,
-      "startAt": "2026-12-13T16:00:00-08:00",
-      "verification": "public",
-      "reason": "Public threshold only; availability hold, exact entry offer unverified. Questionable with hip contusion in 1:15 PM ET official report; minutes uncertain.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "CBS schedule",
-          "url": "https://www.cbssports.com/nba/schedule/20261213/"
-        },
-        {
-          "label": "NBA injury report 1:15 PM ET",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-13_01_15PM.pdf"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Stephon Castle",
+      "player": "Julius Randle",
       "market": "points",
       "side": "PASS",
-      "line": 22.5,
-      "startAt": "2026-12-13T16:00:00-08:00",
+      "line": 20.5,
+      "startAt": "2026-12-14T16:00:00-08:00",
       "verification": "public",
-      "reason": "Public threshold only; availability hold, exact entry offer unverified. Wembanyama status may change usage.",
+      "reason": "Availability hold; entry board unverified. Check minutes and usage on back-to-back.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
         },
         {
-          "label": "CBS schedule",
-          "url": "https://www.cbssports.com/nba/schedule/20261213/"
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Zion Williamson",
-      "market": "points",
+      "player": "Josh Giddey",
+      "market": "rebounds",
       "side": "PASS",
-      "line": 23.5,
-      "startAt": "2026-12-13T18:00:00-08:00",
+      "line": 6.5,
+      "startAt": "2026-12-14T17:00:00-08:00",
       "verification": "public",
-      "reason": "Public threshold only; availability hold, exact entry offer unverified. Check minutes and shot volume.",
+      "reason": "Availability hold; entry board unverified. Check rebound chances.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
         },
         {
-          "label": "CBS schedule",
-          "url": "https://www.cbssports.com/nba/schedule/20261213/"
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Darius Acuff Jr.",
-      "market": "assists",
+      "player": "Jalen Smith",
+      "market": "rebounds",
       "side": "PASS",
       "line": 7.5,
-      "startAt": "2026-12-13T18:00:00-08:00",
+      "startAt": "2026-12-14T17:00:00-08:00",
       "verification": "public",
-      "reason": "Public threshold only; availability hold, exact entry offer unverified. Check potential assists and rotation.",
+      "reason": "Availability hold; entry board unverified. Check frontcourt rotation.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
         },
         {
-          "label": "CBS schedule",
-          "url": "https://www.cbssports.com/nba/schedule/20261213/"
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Scottie Barnes",
+      "market": "rebounds",
+      "side": "PASS",
+      "line": 6.5,
+      "startAt": "2026-12-14T16:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold; entry board unverified. Check rebound chances and rest.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
+        },
+        {
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "RJ Barrett",
+      "market": "rebounds",
+      "side": "PASS",
+      "line": 5.5,
+      "startAt": "2026-12-14T16:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold; entry board unverified. Check rebound chances.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
+        },
+        {
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "RJ Barrett",
+      "market": "assists",
+      "side": "PASS",
+      "line": 3.5,
+      "startAt": "2026-12-14T16:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold; entry board unverified. Check potential assists.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
+        },
+        {
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Giannis Antetokounmpo",
+      "market": "assists",
+      "side": "PASS",
+      "line": 5.5,
+      "startAt": "2026-12-14T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold; entry board unverified. Check potential assists and teammate availability.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-11"
+        },
+        {
+          "label": "PrizePicks alternate public snapshot",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-14&from=2026-12-07"
         }
       ],
       "hitProbability": null,
