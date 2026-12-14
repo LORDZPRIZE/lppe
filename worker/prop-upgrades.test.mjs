@@ -84,3 +84,35 @@ test("PRA grading requires three unique matching final components",()=>{
   assert.equal(row.result,"pending");
   grade(stats);assert.equal(row.result,"win");
 });
+
+import {combinedFeed} from "./free-board.js";
+import {diagnose} from "./board-review.js";
+test("pre-upgrade boards replay the archive without requesting prices",async()=>{
+  const row={...l,consensus:.56,capturedAt:now,gradedAt:now+7200000,result:"win"};
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>k==="prop-tracker/v1"?
+    {rows:[row,{...row,eventId:"old",capturedAt:now-31*86400000,observedAt:iso(-32*86400000)}]}:
+    {checkedAt:iso(7200000),offers:[],results:{}}}};
+  const feed=await combinedFeed(env,()=>assert.fail(),now+7200000);
+  assert.deepEqual(publishPicks(feed,now+7200000).models.cutoffs.map(c=>c.n),[1,1,0,0]);
+});
+test("opposite side historical windows exclude ties and mismatched offers",()=>{
+  const side={...l,line:10,side:"LESS",tier:"standard",blockers:["history_unverified"]};
+  const other={...side,side:"MORE",history:{rates:[{n:10,hits:6,pushes:1}]}};
+  const check=patch=>diagnose({status:"current",offers:[side,{...other,...patch}]},"Test Player",now)[0];
+  assert.equal(check({}).history.hits,3);
+  assert.deepEqual(check({}).reasons,["history_unverified"]);
+  for(const patch of [{line:11},{eventId:"other"},{playerId:"x"},{tier:"demon"},{observedAt:iso(-500)}])
+    assert.equal(check(patch).history,undefined);
+});
+import {rollingRates} from "./history-cache.js";
+test("non-NBA research chains only overlapping same-club finals without new calls",()=>{
+  const samples=new Map(),line={...l,league:"NHL",market:"Shots on goal"};
+  const log=start=>({player_id:"p",player_name:l.player,sport_key:"hockey_nhl",games:Array.from({length:20},(_,i)=>({
+    event_id:i+start,commence_time:iso(-(i+start)*86400000),team_abbr:"BOS",season_type:"regular",status:"final",stats:{shots_on_goal:12}
+  }))});
+  const run=(offset,club="BOS")=>rollingRates(samples,line,"hockey_nhl",log(offset),club,now);
+  assert.equal(run(11),undefined);
+  assert.equal(run(1,"MIA"),undefined);
+  assert.deepEqual(run(1),{n:30,hits:30,pushes:0});
+  assert.equal(run(50),undefined);
+});

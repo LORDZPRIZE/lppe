@@ -42,6 +42,12 @@ export function diagnose(feed,query,now) {
   if(feed.status!=="current"||search.length<2) return [];
   const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
   const today=day.format(now);
+  const key=o=>JSON.stringify([market(o),o.playerId??null,o.tier,o.line,o.observedAt,o.side]);
+  const samples=new Map();
+  for(const o of feed.offers) if(o.eventId && o.history?.rates?.length && normal(o.player).includes(search)) {
+    const k=key(o);
+    samples.set(k,samples.has(k)?null:o.history);
+  }
   return feed.offers.filter(o=>normal(o.player).includes(search)&&Date.parse(o.eventStart)>now&&
     day.format(Date.parse(o.eventStart))===today&&Date.parse(o.observedAt)<=now&&Date.parse(o.observedAt)+30*minute>now)
     .sort((a,b)=>Number(b.tier==="standard")-Number(a.tier==="standard")||Number(normal(b.player)===search)-Number(normal(a.player)===search))
@@ -58,6 +64,18 @@ export function diagnose(feed,query,now) {
         row.quoteExpiry=o.quoteExpiry;
       }
       if(o.history) row.history={games:o.history.games,hits:o.history.hits,rates:o.history.rates};
+      // Reuse only the opposite side's observed counts at this exact line.
+      // Ties never count as hits. Never infer approval from a past rate.
+      if(!row.history && o.eventId && ["MORE","LESS"].includes(side)) {
+        const h=samples.get(key({...o,side:side==="MORE"?"LESS":"MORE"}));
+        const rates=h?.rates?.filter(w=>[w.n,w.hits,w.pushes].every(Number.isSafeInteger) &&
+          w.n>0&&w.hits>=0&&w.pushes>=0&&w.hits+w.pushes<=w.n)
+          .map(w=>({...w,hits:w.n-w.hits-w.pushes}));
+        if(rates?.length) {
+          const last=rates.at(-1);
+          row.history={games:last.n,hits:last.hits,rates};
+        }
+      }
       if(o.move) row.move=o.move;
       return row;
     });
