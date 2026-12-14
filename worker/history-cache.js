@@ -75,7 +75,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
       if(!player || /[/\\]/.test(player)||/^\.+$/.test(player)) continue;
       seen.add(id);
       calls++;
-      const log=await lookup(sport+"/players/"+encodeURIComponent(player)+"/games?limit=20");
+      const log=await lookup(sport+"/players/"+encodeURIComponent(player)+"/games?limit=30");
       if(!Array.isArray(log?.games) || log.sport_key!==sport || normal(log.player_name)!==normal(line.player)) {
         const reason=log?.failure??(log?"history_identity_mismatch":"history_unavailable");
         misses.set(reason,(misses.get(reason)??0)+1);
@@ -91,6 +91,10 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     if(history.rates && history.games===20 && !history.rates.some(w=>w.n===30)) {
       const extended=rollingRates(samples,line,sport,item.log,availability.club,now);
       if(extended) history.rates.push(extended);
+    }
+    if(history.research) {
+      Object.assign(offer,history.research);
+      delete history.research;
     }
     offer.history=history;
     if(history.windows) assessed++;

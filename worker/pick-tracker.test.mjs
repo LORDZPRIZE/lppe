@@ -92,7 +92,7 @@ test("look up a name with accents and check returned identity before scoring",as
   const entry={line:{...offer,player:"José Test",id:"a",sides:[{tier:"standard",side:"more"}]},sport:"hockey_nhl",offer:{...offer},
     price:{spread:0,prices:[{},{}],score:.66,until:now+30000},availability:{until:now+30000}};
   const output=await enrich([entry],kv(),async path=>{
-    assert.equal(path,"hockey_nhl/players/Jos%C3%A9%20Test/games?limit=20");
+    assert.equal(path,"hockey_nhl/players/Jos%C3%A9%20Test/games?limit=30");
     return {sport_key:"hockey_nhl",player_name:"Wrong Player",games:[]};
   },now);
   assert.equal(output.misses.history_identity_mismatch,1);

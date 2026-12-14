@@ -1,0 +1,68 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {publishPicks} from "./prop-research-feed.js";
+import {diagnose} from "./board-review.js";
+import {matchup} from "./prop-matchups.js";
+import {measurements} from "./prop-performance.js";
+import {settle,capture,track} from "./pick-tracker.js";
+import {evidenceLines} from "../prop-panels.js";
+const now=Date.parse("2026-12-14T21:00Z"),iso=t=>new Date(now+t).toISOString();
+const o={sport:"basketball_nba",league:"NBA",eventId:"123",player:"A Player",playerId:"p",line:10.5,
+  side:"MORE",market:"Points",period:"Full game",tier:"standard",observedAt:iso(-500),eventStart:iso(1000000),
+  quoteExpiry:now+10000,history:{games:6},books:2,reference:.61,consensus:{n:2,agree:2,probability:.61,spread:.01},
+  blockers:["availability_unverified"],rosterIssue:"lineup_expected"};
+const board=offers=>publishPicks({status:"current",checkedAt:iso(0),offers},now);
+test("funnel conserves counts, independent threshold and eligibility remain separate",()=>{
+  const data=board([o,{...o,player:"Other",tier:"demon"},{...o,player:"Held",blockers:["availability_hold"]},
+    {...o,player:"Confirmed",confirmedUntil:now+10000,score:.61,blockers:[]},{...o,player:"Started",eventStart:iso(-1)}]);
+  assert.equal(data.funnel.above,3);
+  assert.equal(data.funnel.cleared,1);
+  assert.equal(data.funnel.stages.at(-1).passed,1);
+  for(const s of data.funnel.stages) {
+    assert.equal(s.input,s.passed+s.rejected);
+    assert.equal(s.reasons.reduce((n,r)=>n+r[1],0),s.rejected);
+  }
+  assert.deepEqual(data.leaders.awaiting.map(x=>x.player),["A Player"]);
+  assert.equal(JSON.stringify(data.leaders).includes('"rank"'),false);
+});
+test("threshold and book replay count a game once per group and exclude future results",()=>{
+  const r={...o,capturedAt:now,gradedAt:now+2000000,result:"win",consensus:.61,prices:[["fanatics",.58,-120,100,iso(-500)]]};
+  const groups=measurements([r,r,{...r,eventId:"other",gradedAt:now+5000000},{...r,eventId:"push",result:"push"}],now+3000000);
+  const all=groups[0].results;
+  assert.equal(all.length,13);assert.equal(all[0].n,1);assert.equal(all.at(-1).n,0);
+  assert.ok(Math.abs(all[0].logLoss+Math.log(.61))<1e-8);
+  assert.equal(groups.find(g=>g.label==="Book · fanatics").results[0].expected,.58);
+});
+test("role and venue weighting never changes market probability or double-counts ties",()=>{
+  const rows=[8,9,10,11,12,13].map((value,i)=>({value,home:!!(i%2),playerTeam:"A",opponent:"B",unit:"minutes",volume:30,season:"2026"}));
+  const result=matchup(rows,{homeName:"A",awayName:"B",line:10,sides:[{side:"less"}]});
+  const {more,less,push}=result.empirical;
+  assert.ok(Math.abs(more+less+push-1)<1e-9 && push>0);
+  assert.equal(result.splits.find(g=>g.label==="Away").hits,1);
+  assert.match(evidenceLines({...o,...result},now).join(" "),/MORE 61.0% · LESS 39.0%/);
+  assert.doesNotMatch(evidenceLines(o,now+12000).join(" "),/Market ·/);
+});
+test("exact name beyond 30 returns all offers without unrelated spillover",()=>{
+  const offers=Array.from({length:49},(_,i)=>({...o,line:i+.5}));
+  assert.equal(diagnose({status:"current",offers},"A Player",now).length,49);
+  assert.equal(diagnose({status:"current",offers},"Player",now).length,30);
+});
+test("editions preserve original lines and void only explicit matched DNP or cancellation",()=>{
+  const s={rows:[]};capture(s,{offers:[o]},now);
+  const later={...o,line:12.5,observedAt:iso(100)};
+  capture(s,{offers:[later]},now+200);capture(s,{offers:[later]},now+300);
+  assert.equal(s.rows[0].line,10.5);assert.equal(s.rows[0].editions.length,1);
+  const box={id:o.eventId,sport_key:o.sport,commence_time:o.eventStart,status:"final",stats:[]};
+  const r=s.rows[0];settle(r,box,now+2000000);assert.equal(r.result,"pending");
+  settle(r,{...box,stats:[{player_name:o.player,player_id:"p",stat_type:"points",did_not_play:true}]},now+2000000);
+  assert.equal(r.result,"void");
+  const other={...r,result:"pending"};
+  settle(other,{...box,status:"cancelled"},now+2000000);assert.equal(other.result,"void");
+});
+test("a correction observed during a pending teammate check retains the earlier grade",async()=>{
+  const r={...o,capturedAt:now,result:"win",actual:12,gradedAt:now+2000000,consensus:.61,kind:"lean"};
+  const state={rows:[r,{...r,player:"Another",playerId:"a",result:"pending"}]};
+  await track({get:async()=>state,put:async()=>{}},{offers:[]},async()=>({status:"final",id:o.eventId,
+    commence_time:o.eventStart,sport_key:o.sport,stats:[{stat_type:"points",stat_value:9,player_name:o.player,player_id:"p"}]}),now+25000000);
+  assert.equal(r.result,"loss");assert.equal(r.corrections[0].result,"win");
+});

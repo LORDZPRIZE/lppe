@@ -1,4 +1,5 @@
 // Exact market keys include the provider event and period. No synthetic DFS prices.
+import {gameFeatures,matchup} from "./prop-matchups.js";
 import {splits,assists,distribution} from "./prop-insights.js";
 export const normal=x=>String(x??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const identity=o=>JSON.stringify([o.league,String(o.eventId),o.eventStart,normal(o.player),o.period,o.market,o.line]);
@@ -149,9 +150,10 @@ export function historyCheck(line,log,sport,now,club) {
       (club && normal(g.team_abbr)!==normal(club))) continue;
     const id=String(g.event_id);
     if(games.has(id)&&games.get(id).value!==value) return {reason:"conflicting_history"};
-    games.set(id,{value,at});
+    games.set(id,{value,at,...gameFeatures(g,line)});
   }
-  const all=[...games.values()].sort((a,b)=>a.at-b.at).slice(-30).map(g=>g.value);
+  const rows=[...games.values()].sort((a,b)=>a.at-b.at).slice(-30);
+  const all=rows.map(g=>g.value);
   const values=all.slice(-20);
   const rates=splits(all,line.sides[0].side.toUpperCase(),line.line);
   if(values.length<8) return {reason:"insufficient_games",games:values.length,rates};
@@ -166,7 +168,7 @@ export function historyCheck(line,log,sport,now,club) {
   const more=line.sides[0].side==="more";
   const hits=values.filter(x=>more?x>line.line:x<line.line).length;
   const support=(hits+2)/(values.length+4);
-  return {stats:distribution(values,line.line,line.sides[0].side.toUpperCase()),games:values.length,rates,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
+  return {research:matchup(rows,line),stats:distribution(all,line.line,line.sides[0].side.toUpperCase()),games:values.length,rates,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
     reason:support<=.5 || !(more?forecast>line.line:forecast<line.line)?"history_opposes":null,support};
 }
 

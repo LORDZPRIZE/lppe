@@ -1,3 +1,4 @@
+import {funnel,leaders} from "./prop-audit.js";
 import {relationships} from "./board-review.js";
 import {prizePicksLeague,commonPrizePicksLeagues} from "../prizepicks-leagues.js";
 
@@ -167,7 +168,8 @@ export function publishPicks(feed,now=Date.now()) {
   for(const o of research) if(o.books>=2&&o.blockers.length&&o.blockers.every(b=>
     ["availability_unverified","injury_report_unavailable","history_unverified","insufficient_games","role_uncertain"].includes(b))) o.watch=true;
   const exclusions=Object.fromEntries([...reasons].sort((a,b)=>b[1]-a[1]));
-  return {reports:feed.reports,partial:feed.partial,status:feed.status,checkedAt:feed.checkedAt,offerCount:offers.length,sports,
+  return {funnel:funnel(feed.received??feed.offers?.length??0,offers,later,ranked,unique,now),
+    leaders:leaders(picks,candidates,now),reports:feed.reports,partial:feed.partial,status:feed.status,checkedAt:feed.checkedAt,offerCount:offers.length,sports,
     later,nextEvent,validation:feed.validation?.slice(0,24),
     latestObservation:offers.map(o=>o.observedAt).sort().at(-1)??null,
     missing:commonPrizePicksLeagues.filter(s=>!sports.includes(s)),

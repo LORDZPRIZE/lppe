@@ -1,3 +1,4 @@
+import {panels,evidenceLines} from "./prop-panels.js";
 const clock=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",
   month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
 const readable=s=>s.replaceAll("_"," ");
@@ -44,6 +45,7 @@ function explain(doc,li,row,now) {
   }
   const note=text=>{const item=doc.createElement("small");item.textContent=text;details.append(item);};
   const pct=x=>(100*x).toFixed(1)+"%";
+  for(const line of evidenceLines(row,now)) note(line);
   const b=row.consensus;
   if(b) note("Exact line · "+b.agree+" of "+b.n+" favor this side · median after removing margin "+pct(b.probability)+" · spread "+(b.spread*100).toFixed(1)+" percentage points. Market estimate only.");
   const sim=row.simulation;
@@ -139,10 +141,12 @@ export function renderVerified(doc,data,now) {
     if(!checks.children.length) checks.textContent="No fresh coverage yet.";
   }
   if(results) results.textContent=Object.entries(data.results??{}).map(([kind,r])=>
-    (kind==="verified"?"Verified":"Leans")+" · "+r.win+" won, "+r.loss+" lost, "+r.push+" pushed, "+r.pending+" pending, "+r.unresolved+" unresolved"
+    (kind==="verified"?"Verified":kind==="research"?"Additional research":"Leans")+" · "+r.win+" won, "+r.loss+" lost, "+r.push+" pushed, "+r.pending+" pending, "+r.unresolved+" unresolved, "+(r.void??0)+" void"
   ).join(" | ")||"No tracked pregame selections yet.";
   if(results && data.models) {
     const m=data.models;
+    if(m.lifetime) results.textContent+=" | Cumulative since archive tracking began · "+
+      Object.entries(m.lifetime).map(([k,n])=>n+" "+k).join(", ");
     results.textContent+=" | First observed vs last observed within 30 minutes of start · "+m.late+" comparisons, "+m.better+" favorable, "+m.same+" unchanged";
     for(const a of m.paired) results.textContent+=" | "+a.name+" · mean absolute errors over "+a.n+" matched finals · baseline "+a.base.toFixed(2)+", context "+a.adjusted.toFixed(2)+", minutes "+a.minutesForecast.toFixed(2);
   }
@@ -203,7 +207,7 @@ export function renderVerified(doc,data,now) {
   ].join(" · ") : "All sports including NHL and esports · "+reason;
   if(data.partial && current) doc.getElementById("verifiedCoverage").textContent+=" · Partial board. "+
     Object.entries(data.reports??{}).map(([k,v])=>k.toUpperCase()+" — "+v).join(" · ");
-  return next-now;
+  return Math.min(next,panels(doc,data,now,current))-now;
 }
 
 export async function readBoard(player=null) {
@@ -230,12 +234,12 @@ if (typeof document!=="undefined") {
       const query=document.getElementById("checkPlayer").value.trim();
       const data=await readBoard(query);
       if(id!==search) return;
-      output.textContent=data.status!=="current"?"Fresh board unavailable":!data.rows.length?"No fresh same-day matches":"Snapshot · up to 30 matches. Check again for updates.";
+      output.textContent=data.status!=="current"?"Fresh board unavailable":!data.rows.length?"No fresh same-day matches":"Snapshot · up to 30 partial matches plus all exact-name matches. Check again for updates.";
       if(data.status!=="current") return;
       const now=Date.now();
       let until=now+1800000;
       for(const r of data.rows) {
-        until=Math.min(until,Date.parse(r.eventStart),Date.parse(r.observedAt)+1800000,r.quoteExpiry??Infinity);
+        until=Math.min(until,Date.parse(r.eventStart),Date.parse(r.observedAt)+1800000,r.quoteExpiry??Infinity,r.expiresAt>now?r.expiresAt:Infinity,r.confirmedUntil>now?r.confirmedUntil:Infinity);
         const p=document.createElement("p");
         p.textContent=[r.league,r.player,r.market,r.period,r.tier,r.side+" "+r.line,clock.format(Date.parse(r.observedAt)),
           r.reasons.map(readable).join(", ")||"Passed verification"].join(" · ");
@@ -246,6 +250,7 @@ if (typeof document!=="undefined") {
         if(shiftLabel(r)) p.append(document.createElement("br"),shiftLabel(r));
         for(const w of r.history?.rates??[]) if(w.n>0)
           p.append(document.createElement("br"),"Last "+w.n+" · "+w.hits+"/"+w.n+" ("+(100*w.hits/w.n).toFixed(1)+"%) · "+w.pushes+" ties");
+        for(const line of evidenceLines(r,now)) p.append(document.createElement("br"),line);
         output.append(p);
       }
       if(data.rows.length) setTimeout(()=>{
