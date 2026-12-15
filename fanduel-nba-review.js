@@ -40,11 +40,20 @@ export function ownershipReview(rows,snapshot) {
 export function reviewPlayerCeilings(rows,snapshot) {
   if (!Array.isArray(snapshot?.ownershipForecast) || !(Date.parse(snapshot.capturedAt)<Date.parse(snapshot.lockAt))) return null;
   const actual=contestPlayerScores(rows);
+  const start=rows.find(r=>r.contestinfo==="Start Time")?.contestvalue;
+  const allowPair=start===easternLockLabel(snapshot.lockAt) && finalizedField(rows);
+  const loss={standard:0,recent:0,n:0};
   const groups=new Map();
   let missing=0;
   for (const p of snapshot.ownershipForecast) {
     if (!Number.isFinite(p.p90)) continue;
     if (!Number.isFinite(actual.get(p.id))) {missing++;continue;}
+    if (allowPair && Number.isFinite(p.alternateP90) && ["recent","standard"].includes(p.rateModel)) {
+      const pinball=q=>{const delta=actual.get(p.id)-q;return delta>=0 ? .9*delta : -.1*delta;};
+      loss[p.rateModel]+=pinball(p.p90);
+      loss[p.rateModel==="recent"?"standard":"recent"]+=pinball(p.alternateP90);
+      loss.n++;
+    }
     const band=p.salary<5000?"Under $5k":p.salary<8000?"$5k–$7.9k":"$8k+";
     for (const label of ["All matched players",band,p.role || "Role unknown"]) {
       const group=groups.get(label) || {label,above:0,total:0};
@@ -53,7 +62,7 @@ export function reviewPlayerCeilings(rows,snapshot) {
       groups.set(label,group);
     }
   }
-  return groups.size ? {groups:[...groups.values()],missing} : null;
+  return groups.size ? {groups:[...groups.values()],missing,...(loss.n?{paired:{n:loss.n,standard:loss.standard/loss.n,recent:loss.recent/loss.n}}:{})} : null;
 }
 
 export function lateSwapLineup(pool,ids,games,reports,now,priorLocks=[]) {

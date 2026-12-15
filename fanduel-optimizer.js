@@ -538,9 +538,9 @@ export function buildLineups(players, count, difference, searchLimit = 160000, s
   const profile = rosterProfile(sport);
   const roster = profile.roster;
   const salaryCap = profile.salaryCap;
-  if (!Number.isInteger(count) || count < 1 || count > 20 ||
+  if (!Number.isInteger(count) || count < 1 || count > (sport==="NBA"?40:20) ||
       !Number.isInteger(difference) || difference < 1 || difference > roster.length) {
-    throw new Error("Choose 1–20 lineups and a minimum difference of 1–" + roster.length + " players.");
+    throw new Error("Choose 1–" + (sport==="NBA"?40:20) + " lineups and a minimum difference of 1–" + roster.length + " players.");
   }
   // A second position or stale duplicate must not reintroduce a held player.
   const blockedIds=blockedPlayerIds(players);
