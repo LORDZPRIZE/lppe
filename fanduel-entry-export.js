@@ -271,3 +271,25 @@ function projectionSignature({slots}) {
     slot.playerId,slot.projection,slot.projectionSource,slot.projectionUpdatedAt
   ]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
 }
+
+// Exports are evidence of a download, not a confirmation from FanDuel.
+// Use the newest assignment per entry. An occupied template supersedes it.
+export function checkPriorExports(history,template,contestId,result) {
+  const assigned=new Map(result.assignments.map(a=>[a.entryId,rosterKey(a.slots.map(s=>s.playerId))]));
+  const keys=new Set(assigned.values());
+  const prior=new Map();
+  for (const record of history) {
+    if (record.contestId!==contestId) continue;
+    for (const entry of record.entries) {
+      if (!prior.has(entry.entryId)) prior.set(entry.entryId,rosterKey(entry.slots.map(s=>s.playerId)));
+    }
+  }
+  for (const e of template.contests.get(contestId).entries) {
+    if (e.rosterKey) prior.set(e.meta[0],e.rosterKey);
+  }
+  for (const [id,key] of prior) {
+    if (!assigned.has(id) && keys.has(key)) {
+      throw new Error("A checked roster was already exported for entry "+id+". Choose a different roster or rebuild all entries together using a current CSV Edit template.");
+    }
+  }
+}

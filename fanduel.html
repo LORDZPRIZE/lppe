@@ -354,7 +354,7 @@ textarea {
   <div class="controls">
    <label>Mode <select id="fdMode"><option value="gpp">GPP tournament</option><option value="cash">Cash</option></select></label>
    <button type="button" data-gpp id="fdSpreadFive">Spread exposure across 20 lineups</button>
-   <label data-gpp>Lineups <input id="fdCount" type="number" min="1" max="20" value="20" required></label>
+   <label data-gpp>Lineups <input id="fdCount" type="number" min="1" max="40" value="20" required></label>
    <label data-gpp>Minimum different players per lineup <input id="fdDifference" type="number" min="1" max="9" value="2" required></label>
    <label data-gpp>Max exposure (%) <input id="fdExposure" type="number" min="1" max="100" value="100" required></label>
    <label data-gpp>Search depth <select id="fdSearchDepth"><option value="standard">Standard</option><option value="deep">Deep search</option></select></label>
@@ -362,7 +362,8 @@ textarea {
    <label class="checkbox-label"><input id="fdAvoidQuestionable" type="checkbox" checked disabled> Always exclude questionable players</label>
    <button id="fdBuild" class="primary" type="button">Build lineups</button>
   </div>
-  <p class="muted" id="fdExposureHint">Exposure limits use the requested lineup count and round down. The lower of the overall and player limits applies. Locks are exempt.</p>
+  <label id="fdRateLabel">NBA scoring variability <select id="fdRate"><option value="standard">Standard</option><option value="recent">Recent production per minute (experimental)</option></select></label>
+  <p class="muted" id="fdExposureHint">NBA builds of 5–40 default to 60%. Use a fresh template and build all entries together. Prior downloads are checked on this device only. Exposure limits use the requested lineup count and round down. The lower of the overall and player limits applies. Locks are exempt.</p>
   <p class="muted" id="fdTeamRules"></p>
   <p class="muted" id="fdQuestionableHint" hidden>Questionable players are excluded even when locked.</p>
   <p class="muted" id="fdDepthHint" hidden>Deep search checks more alternatives and can take longer. Cancel to keep completed lineups.</p>
@@ -449,7 +450,7 @@ textarea {
  </section>
 </main>
 <script type="module">
-import("/fanduel-ui.js?release=current-nba-projection").catch(() => {
+import("/fanduel-ui.js?release=nba-portfolio-v1").catch(() => {
   document.getElementById("fdStatus").textContent =
     "The optimizer could not start. Reload the page and try again.";
 });

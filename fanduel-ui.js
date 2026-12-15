@@ -1,5 +1,5 @@
 import {paperNBAReady,paperNBARecord,paperNBARetryDue,runPaperWorker} from "./fanduel-nba-paper-auto.js";
-import {readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries,readFanDuelExportHistory,saveFanDuelExport,matchFanDuelExportReview} from "./fanduel-entry-export.js";
+import {checkPriorExports,readFanDuelEntries,fillFanDuelEntries,selectForEmptyFanDuelEntries,readFanDuelExportHistory,saveFanDuelExport,matchFanDuelExportReview} from "./fanduel-entry-export.js";
 import {initializeContestResultsHistory} from "./fanduel-results-history.js";
 import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-cfb-snapshot.js";
 import {makeNflSnapshot,saveNflSnapshot,readStoredNflSnapshots} from "./fanduel-nfl-snapshot.js";
@@ -129,7 +129,7 @@ const savedSlateLifetime = 48 * 60 * 60 * 1000;
 const tournamentTargets = {NBA:"top20",NFL:"first",CFB:"allTop10"};
 const jointTargets = ["allTop10","firstAndTop10"];
 const tournamentSports = ["NBA","NFL","CFB"];
-const slateSettings = [byId("fdTarget"),mode,objective,count,difference,exposure,stack,depth,byId("fdFieldSize")];
+const slateSettings = [byId("fdRate"),byId("fdTarget"),mode,objective,count,difference,exposure,stack,depth,byId("fdFieldSize")];
 
 function readSavedSlate() {
   try {
@@ -191,6 +191,7 @@ byId("fdResumeSlate").addEventListener("click",() => {
   for (const control of slateSettings) {
     if (Object.hasOwn(saved.settings,control.id)) control.value = control.id==="fdTarget" && saved.settings.fdTarget==="top100" ? "top20" : saved.settings[control.id];
   }
+  customCap=Object.hasOwn(saved.settings,"fdExposure");
   slateLockAt = null;
   loadedLiveSlate = undefined;
   avoidQuestionable.checked = saved.skipQuestionable === true;
@@ -1051,6 +1052,7 @@ function buildVerifiedLineups(news=null,projectionNotice="") {
   byId("fdBuildStatus").textContent = "Building lineups…";
   build.disabled = true;
   const requested = gpp ? count.valueAsNumber : 1;
+  if (!customCap) exposure.value=sport.value==="NBA" && requested>=5?"60":"100";
   const finish = () => {
     optimizer?.terminate();
     optimizer = undefined;
@@ -1078,7 +1080,7 @@ function buildVerifiedLineups(news=null,projectionNotice="") {
     byId("fdBuildStatus").textContent = "High Ceiling needs a numeric Ceiling column matched to players in this slate.";
     return finish();
   }
-  const options = {target:byId("fdTarget").value,fieldSize:Number(byId("fdFieldSize").value),exactFirst:objective.value === "projection",
+  const options = {recentRate:byId("fdRate").value==="recent",target:byId("fdTarget").value,fieldSize:Number(byId("fdFieldSize").value),exactFirst:objective.value === "projection",
     exposure:gpp ? exposure.valueAsNumber : 100,stack:byId("fdFootballStack").hidden ? 0 : Number(stack.value)};
   if (news && tournament && sport.value==="NBA") options.originalIds=news.original.lineups.map(roster=>roster.map(p=>p.id));
   const pool = gpp ? candidates : candidates.map(player => ({...player,maxExposure:100}));
@@ -1097,7 +1099,7 @@ function buildVerifiedLineups(news=null,projectionNotice="") {
   const status = byId("fdBuildStatus");
   function startSearch(search, fallback = "") {
     const isSimulation = search.tournament;
-    const searchSeconds = isSimulation ? 45 : search.deep ? 30 : 15;
+    const searchSeconds = (isSimulation ? 45 : search.deep ? 30 : 15)*(requested>20?2:1);
     const remaining = slateLockAt ? Math.min(searchSeconds * 1000, slateLockAt - Date.now()) : searchSeconds * 1000;
     if (remaining <= 0) {
       status.textContent = "The slate reached its first game start during the search.";
@@ -1515,7 +1517,14 @@ sport.addEventListener("change",() => {
   byId("fdStatus").textContent = "Select Refresh slates to load the contest list.";
   startAutomaticSession();
 });
+let customCap=false;
+byId("fdRate").addEventListener("change",clearLineups);
+exposure.addEventListener("input",()=>{customCap=true;});
 function applyMode() {
+  count.max=sport.value==="NBA"?"40":"20";
+  if (sport.value!=="NBA" && count.valueAsNumber>20) count.value="20";
+  if (!customCap) exposure.value=sport.value==="NBA" && count.valueAsNumber>=5?"60":"100";
+  byId("fdRateLabel").hidden=mode.value==="cash" || sport.value!=="NBA" || objective.value!=="tournament";
   const cash = mode.value === "cash";
   const tournament = objective.querySelector('option[value="tournament"]');
   tournament.disabled = tournament.hidden = cash || !tournamentSports.includes(sport.value);
@@ -1649,6 +1658,11 @@ function checkedRisk(selected,now=Date.now()) {
     }
   }
   const warnings=[];
+  if (selected.length>=5 && mode.value==="gpp") {
+    const over=[...new Map(selected.flatMap(l=>l.picks.map(({player:p})=>[p.id,p]))).values()]
+      .filter(p=>p.selection!=="lock" && uses.get(p.id).count*100>selected.length*Math.min(exposure.valueAsNumber,p.maxExposure??100));
+    if (over.length) throw new Error("Checked subset exceeds exposure limits for "+over.map(p=>p.name).join(", ")+". Select a balanced group or rebuild.");
+  }
   if (selected.length>1) {
     const heavy=[...uses.values()].filter(r=>r.count*3>selected.length*2).sort((a,b)=>b.count-a.count);
     if (heavy.length) warnings.push("Over two-thirds of checked lineups: "+heavy.map(r=>r.name+" ("+r.count+"/"+selected.length+")").join(", ")+".");
@@ -1680,7 +1694,9 @@ function updateBulkExport() {
     return;
   }
   try {
-    const {replaced}=fillFanDuelEntries(bulkTemplate,contest.id,lineups.filter(lineup=>checkedLineups.has(lineup)));
+    const preview=fillFanDuelEntries(bulkTemplate,contest.id,lineups.filter(lineup=>checkedLineups.has(lineup)));
+    const {replaced}=preview;
+    checkPriorExports(readFanDuelExportHistory(localStorage),bulkTemplate,contest.id,preview);
     const warning=checkedRisk(lineups.filter(lineup=>checkedLineups.has(lineup)));
     bulkButton.disabled=false;
     bulkStatus.textContent=summary+capacity+" "+warning+
@@ -1753,6 +1769,7 @@ bulkButton.addEventListener("click",async()=>{
       if (expired) throw new Error("Projection expired or unverified for "+expired.player.name+". Refresh the NBA slate and rebuild before exporting.");
     }
     checkedRisk(selected,exportedAt);
+    checkPriorExports(readFanDuelExportHistory(localStorage),template,contestId,result);
     downloadCSV(result.csv,result.filename);
     downloaded=true;
     let historySaved=false;
@@ -1802,10 +1819,11 @@ exportButton.addEventListener("click",async () => {
 
 byId("fdSpreadFive").addEventListener("click",() => {
   count.value = "20";
-  exposure.value = "80";
+  customCap=true;
+  exposure.value = "60";
   difference.value = "3";
   applyMode();
-  byId("fdBuildStatus").textContent = "Ready to build 20 lineups with at least three different players per pair and a 16-lineup cap per unlocked player.";
+  byId("fdBuildStatus").textContent = "Ready to build 20 lineups with at least three different players per pair and a 12-lineup cap per unlocked player.";
 });
 
 byId("fdContestReview").addEventListener("submit",async event => {
@@ -1950,6 +1968,11 @@ byId("fdContestReview").addEventListener("submit",async event => {
           const explanation=document.createElement("p");
           explanation.textContent="Share scoring above the simulated 90th percentile. Long-run reference: about 10%. Missing or conflicting results: "+ceilings.missing+".";
           panel.append(title,explanation);
+          if (ceilings.paired) {
+            const p=document.createElement("p"),m=ceilings.paired;
+            p.textContent="Paired pre-lock P90 loss (lower is better) · "+m.n+" players · standard "+m.standard.toFixed(3)+" · experimental "+m.recent.toFixed(3);
+            panel.append(p);
+          }
           for (const group of ceilings.groups) {
             const note=document.createElement("p");
             note.textContent=group.label+" · "+group.above+" of "+group.total+" ("+percent.format(group.above/group.total)+")";
@@ -2389,7 +2412,7 @@ function stopSwap() {
 async function refreshSwaps() {
   if (!swapTracker && automatic.checked && !document.hidden && sport.value==="NBA" && loadedLiveSlate &&
       slateLockAt && Date.now()>=slateLockAt && Date.now()-slateLockAt<12*3600000 &&
-      stoppedDraftSlate!==slateLockAt && loadedLiveSlate.lastSnapshot && lineups.length && lineups.length<=20) {
+      stoppedDraftSlate!==slateLockAt && loadedLiveSlate.lastSnapshot && lineups.length && lineups.length<=40) {
     const pool={date:loadedLiveSlate.date,updatedAt:loadedLiveSlate.updatedAt,players:players.map(p=>({...p}))};
     const entries=lineups.map(l=>[...l.picks].sort((a,b)=>a.slot-b.slot).map(p=>p.player.id));
     swapTracker={pool,entries,lockedTeams:new Set(),busy:false,draft:true};
@@ -2456,8 +2479,8 @@ byId("fdSwap").addEventListener("click",()=>{
   if(sport.value!=="NBA" || !pool?.players?.length) {swapStatus.textContent="Load the matching live NBA slate first.";return;}
   if (loadedLiveSlate && pool.lockAt===slateLockAt && readSession()?.id===loadedLiveSlate.id) pool={...pool,players:players.map(p=>({...p}))};
   const entries=byId("fdEnteredIds").value.trim().split(/\r?\n/).map(line=>line.trim().split(/[\s,]+/));
-  if(entries.length>20 || entries.some(ids=>ids.length!==9 || new Set(ids).size!==9 || ids.some(id=>!pool.players.some(p=>p.id===id)))) {
-    swapStatus.textContent="Enter 1–20 lineups with nine distinct player IDs from this slate on each line.";return;
+  if(entries.length>40 || entries.some(ids=>ids.length!==9 || new Set(ids).size!==9 || ids.some(id=>!pool.players.some(p=>p.id===id)))) {
+    swapStatus.textContent="Enter 1–40 lineups with nine distinct player IDs from this slate on each line.";return;
   }
   swapTracker={pool,entries,lockedTeams:new Set(),busy:false};
   byId("fdStopSwap").hidden=false;refreshSwaps();

@@ -1,3 +1,4 @@
+import {parseRoster,compareWinners,portfolioAudit,replayHistory} from "./fanduel-portfolio.js";
 import {finalizedField} from "./fanduel-contest-metrics.js";
 import {leaderboardRosterKey,matchFanDuelExportReview,readFanDuelExportHistory} from "./fanduel-entry-export.js";
 import {parseCSV} from "./fanduel-optimizer.js";
@@ -71,7 +72,7 @@ export function makeRecord(rows, reviewRows, username, leaderboardFile, reviewFi
     entryName:String(row.entryname ?? "").trim(),
     rank:/^\d+$/.test(String(row.rank ?? "").trim()) ? Number(row.rank) : null,
     points:money(row.points),
-    payout:money(row.won)
+    lineup:parseRoster(row.lineup),payout:money(row.won)
   }));
   const settled=entryResults.every(row=>Number.isFinite(row.points) && Number.isFinite(row.payout));
   const gross=entryResults.every(row=>Number.isFinite(row.payout)) ?
@@ -107,7 +108,7 @@ export function makeRecord(rows, reviewRows, username, leaderboardFile, reviewFi
   const fieldSize=money(seatRow?.contestvalue);
   const rankValues=entryResults.map(row=>row.rank).filter(Number.isFinite);
   return {
-    key,contestName,username,contestId:identity?.[2] || null,slateId:identity?.[1] || null,
+    winnerComparison:compareWinners(rows,username),key,contestName,username,contestId:identity?.[2] || null,slateId:identity?.[1] || null,
     sport:metadata.Sport || /\b(NBA|WNBA|NFL|CFB|CBB|MLB|NHL|PGA|NASCAR|MMA|UFC|MLS|EPL)\b/i.exec(contestName)?.[1]?.toUpperCase() || null,
     slate:metadata.Slate || null,startsAt:metadata["Start Time"] || null,leaderboardFile:leaderboardFile.name,reviewFile:reviewFile?.name || null,
     importedAt:new Date().toISOString(),entryIds:ids,entries:entryResults,
@@ -172,6 +173,32 @@ function renderHistory(container, exportButton, status) {
       currency.format(winnings-fees)+" net" : "")+
     (fees>0 ? " · "+percent.format((winnings-fees)/fees)+" ROI" : "");
   container.append(totals);
+  const replay=replayHistory(history);
+  if (replay.length) {
+    const note=document.createElement("p");
+    const sum=key=>replay.reduce((n,r)=>n+r[key],0);
+    note.textContent="NBA historical check · "+replay.length+" contests · "+sum("repeated")+" repeated entries out of "+sum("entries")+
+      " ("+currency.format(sum("repeatedFees"))+" fees, "+currency.format(sum("repeatedPrizes"))+" prizes). "+
+      replay.filter(r=>r.aboveCap.length).length+" contests exceeded 60% exposure before lock exemptions. No replacement scores assumed.";
+    container.append(note);
+  }
+  for (const row of history) {
+    const c=row.winnerComparison;
+    if (!Array.isArray(c?.winnerOnly) || !Array.isArray(c.bestOnly) || !Array.isArray(c.leaders)) continue;
+    const detail=document.createElement("details"),label=document.createElement("summary");
+    label.textContent=row.contestName+" · "+row.startsAt+" · first place vs your best";
+    detail.append(label);
+    const audit=row.sport==="NBA" && portfolioAudit(row.entries);
+    for (const text of [
+      (c.winners>1?"One of "+c.winners+" tied winners":"Winner")+" "+c.score+" vs "+c.best+" FPTS. Only on winning roster: "+(c.winnerOnly.join(", ")||"none")+
+      ". Only on your best: "+(c.bestOnly.join(", ")||"none")+".",
+      audit && audit.distinct+" distinct lineups. Highest exposure: "+audit.peak.name+" "+audit.peak.uses+"/"+row.entries.length+".",
+      "Most common at ranks 1–20 including ties vs your entries: "+c.leaders.map(p=>p.name+" "+p.count+"/"+c.topSize+" vs "+p.ours+"/"+c.ownSize).join(" · ")
+    ].filter(Boolean)) {
+      const line=document.createElement("p");line.textContent=text;detail.append(line);
+    }
+    container.append(detail);
+  }
   const table=document.createElement("table");
   const header=table.createTHead().insertRow();
   for (const label of ["Contest","Slate and start","Entries","Best rank","Fees","Prizes","Net","ROI","Projection source and time","Pre-lock projection error"]) {

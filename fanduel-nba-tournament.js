@@ -8,6 +8,24 @@ const key = ids => JSON.stringify([...ids].sort());
 const identity = (name,team) => teamCode(team)+":"+nameVariant(name);
 const bounded = (x,low,high) => Math.max(low,Math.min(high,x));
 
+// Points, rebounds and assists are a volatility proxy only. Shrink small
+// samples toward the original per-minute spread, keeping the mean fixed.
+export function recentRateSpread(games) {
+  const rates=[];
+  for (const {minutes,values:v} of games) {
+    if (minutes<12 || !Array.isArray(v) || v.length<3 ||
+        !v.slice(0,3).every(x=>Number.isFinite(x)&&x>=0)) continue;
+    rates.push((v[0]+1.2*v[1]+1.5*v[2])/minutes);
+  }
+  const n=rates.length;
+  if (n<4) return null;
+  const mean=rates.reduce((a,b)=>a+b,0)/n;
+  if (!(mean>0)) return null;
+  const cv2=rates.reduce((a,x)=>a+(x/mean-1)**2,0)/(n-1);
+  const variance=bounded(Math.log1p(cv2)-.09**2,.14**2,.4**2);
+  return Math.sqrt((12*.24**2+n*variance)/(12+n));
+}
+
 export function addRotations(players,history,now) {
   const byName = new Map();
   for (const row of history ?? []) {
@@ -26,7 +44,7 @@ export function addRotations(players,history,now) {
     if (counts.get(id)!==1 || !row || !samePlayerName(player.name,row.player)) return player;
     const games = pregameObservations(row.games,now,{limit:6});
     if (!games || games.length<3) return player;
-    return {...player,rotation:games.map(({minutes,starter}) => ({minutes,starter}))};
+    return {...player,recentSpread:recentRateSpread(games),rotation:games.map(({minutes,starter}) => ({minutes,starter}))};
   });
 }
 
@@ -106,8 +124,9 @@ function sampleScores(players,scenarioRandom,outcomes,rotations) {
     const shift=script<.06 ? (starter?4:1) : script>.84 ? (starter?-5:3) : 0;
     played[i]=bounded(minutes+shift+(p.minuteSpread||5)*normal(scenarioRandom),0,script<.06?53:48);
     weights[i]=minutes;
-    const rate=.24*normal(scenarioRandom)+.09*pace;
-    multiplier[i]=unavailable(p.status) ? 0 : Math.max(0,p.points||0)/minutes*Math.exp(rate-.033);
+    const sigma=p.rateSpread ?? .24;
+    const rate=sigma*normal(scenarioRandom)+.09*pace;
+    multiplier[i]=unavailable(p.status) ? 0 : Math.max(0,p.points||0)/minutes*Math.exp(rate-.033-(sigma**2-.24**2)/2);
   });
   for (const indices of rotations) {
     const p=players[indices[0]];
@@ -221,8 +240,13 @@ export function buildNBATournament(raw,count,difference,limit,options={}) {
   const target = ["first","top3"].includes(options.target) ? options.target : "top20";
   const top3Places = percentilePlaces(entries);
   if (target === "top3" && !top3Places) throw new Error("A top-3% target needs at least 34 total entries.");
-  const players=nbaRoleProjections(raw).sort((a,b)=>a.id.localeCompare(b.id));
+  const projectedPlayers=nbaRoleProjections(raw).sort((a,b)=>a.id.localeCompare(b.id));
+  const withSpread=recent=>projectedPlayers.map(p=>({...p,
+    rateSpread:recent && Number.isFinite(p.recentSpread) ? bounded(p.recentSpread,.14,.4) : .24
+  }));
+  const players=withSpread(options.recentRate);
   const rotations=teamRotations(players);
+  const alternative=withSpread(!options.recentRate);
   const searchOptions={...options,exactFirst:!options.bounded};
   const baseline=buildLineups(raw,count,difference,limit,"NBA",searchOptions);
   if (!baseline.lineups.length) return baseline;
@@ -281,6 +305,8 @@ export function buildNBATournament(raw,count,difference,limit,options={}) {
   const outcomes=new Int32Array(players.length), opponents=new Int32Array(field.length);
   const playerScores=players.map(()=>new Int32Array(scenarios));
   const scenarioRandom=generator(seedFor(78602));
+  const pairedRandom=generator(seedFor(78602)),paired=new Int32Array(players.length);
+  const pairedScores=players.map(p=>Number.isFinite(p.recentSpread)?new Int32Array(scenarios):null);
   const boundary = (value,inclusive) => {
     let low=0, high=opponents.length;
     while (low<high) {
@@ -293,6 +319,10 @@ export function buildNBATournament(raw,count,difference,limit,options={}) {
   const score=ids=>outcomes[ids[0]]+outcomes[ids[1]]+outcomes[ids[2]]+outcomes[ids[3]]+outcomes[ids[4]]+outcomes[ids[5]]+outcomes[ids[6]]+outcomes[ids[7]]+outcomes[ids[8]];
   for(let n=0;n<scenarios;n++) {
     sampleScores(players,scenarioRandom,outcomes,rotations);
+    if (pairedScores.some(Boolean)) {
+      sampleScores(alternative,pairedRandom,paired,rotations);
+      pairedScores.forEach((scores,i)=>{if(scores)scores[n]=paired[i];});
+    }
     for (let i=0;i<players.length;i++) playerScores[i][n]=outcomes[i];
     for(let i=0;i<field.length;i++) opponents[i]=score(field[i]);
     opponents.sort();
@@ -332,6 +362,8 @@ export function buildNBATournament(raw,count,difference,limit,options={}) {
   const ownershipForecast=players.map((p,i)=>({id:p.id,name:p.name,salary:p.salary,
     role:p.confirmedStarter===true ? "Confirmed starter" : p.confirmedStarter===false ? "Confirmed bench" :
       p.starter===true ? "Recent starter" : p.starter===false ? "Recent bench" : "Role unknown",
+    rateModel:options.recentRate?"recent":"standard",
+    alternateP90:pairedScores[i] && p.points>0 && !unavailable(p.status) ? pairedScores[i].sort()[Math.ceil(.9*scenarios)-1]/10 : null,
     p90:p.points>0 && !unavailable(p.status) ? playerScores[i].sort()[Math.ceil(.9*scenarios)-1]/10 : null,
     estimate:counts[i]/field.length,input:Number.isFinite(p.ownership)?p.ownership:null}));
   const covered = new Uint8Array(scenarios);
