@@ -1,4 +1,5 @@
 import {normal} from "./sport-checks.js";
+import {independentBookPairs} from "./prop-evidence.js";
 const minute=60000;
 const market=o=>JSON.stringify([o.league,String(o.eventId),o.eventStart,normal(o.player),o.period,o.market]);
 export function target(offers,slot) {
@@ -27,8 +28,8 @@ export function comparisons(quotes,now) {
     }
   }
   return o=>{
-    const books=[...(groups.get(market(o))?.values()??[])].filter(b=>b.lines.size===1&&b.sides.has("MORE")&&
-      b.sides.has("LESS")&&b.ids.size<=1&&(!b.ids.size||!o.playerId||b.ids.has(String(o.playerId))));
+    const books=independentBookPairs([...(groups.get(market(o))?.entries()??[])].map(([book,b])=>({...b,book})).filter(b=>b.lines.size===1&&b.sides.has("MORE")&&
+      b.sides.has("LESS")&&b.ids.size<=1&&(!b.ids.size||!o.playerId||b.ids.has(String(o.playerId)))),r=>r.book,r=>r.t);
     if(books.length<2||(!o.playerId&&new Set(books.flatMap(b=>[...b.ids])).size>1)) return;
     const lines=books.map(b=>[...b.lines][0]).sort((a,b)=>a-b);
     const median=(lines[Math.floor(lines.length/2)]+lines[Math.floor((lines.length-1)/2)])/2;
@@ -64,6 +65,7 @@ export function diagnose(feed,query,now) {
         if((o.consensus.directional||probability>.5)&&Number.isInteger(o.consensus.agree))
           row.consensus.agree=o.consensus.agree;
         row.quoteExpiry=o.quoteExpiry;
+        if(Array.isArray(o.quotes)) row.quotes=o.quotes;
       }
       for(const k of ["clearance","confirmedUntil","expiresAt","team","opponent","priceMove","firstPrice","simulation","empirical","volume","splits","workload","context","rosterIssue"])
         if(o[k]!==undefined) row[k]=o[k];

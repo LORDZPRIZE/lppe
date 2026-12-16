@@ -1,6 +1,6 @@
 import {mappedStat,sportDistributionResearch} from "./propline-markets.js";
 // Exact market keys include the provider event and period. No synthetic DFS prices.
-import {canonicalPropBook} from "./prop-evidence.js";
+import {canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
 import {historicalLineResearch} from "./prop-coverage-inventory.js";
 import {gameFeatures,matchup} from "./prop-matchups.js";
 import {splits,assists,distribution} from "./prop-insights.js";
@@ -30,7 +30,7 @@ export function priceIndex(quotes,now) {
 }
 
 export function consensus(line,index,now) {
-  const prices=[];
+  let prices=[];
   const known=new Set();
   for(const pair of index.get(identity(line))?.values()??[]) for(const id of pair.ids) known.add(id);
   if(!line.playerId && known.size>1) return {prices,reason:"player_id_conflict"};
@@ -42,6 +42,7 @@ export function consensus(line,index,now) {
     if(total<.98||total>1.25) continue;
     prices.push({book,over,under,at:new Date(p.t).toISOString(),more:implied(over)/total});
   }
+  prices=independentBookPairs(prices);
   if(!prices.length) return {prices};
   const sorted=prices.map(p=>p.more).sort((a,b)=>a-b);
   const mid=Math.floor(sorted.length/2);

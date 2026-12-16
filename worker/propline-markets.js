@@ -50,7 +50,15 @@ export const propLineMarkets=Object.freeze({
   }),
   esports:group({player_kills:["Map 1 kills","kills_map_1"]},{})
 });
-export const propLineBooks=Object.freeze(["draftkings","fanduel","betmgm","fanatics","betrivers","pinnacle","hardrock","bovada","betonlineag"]);
+// Documented free-tier prop markets only. Never request paid-only books.
+const coreBooks=["draftkings","fanduel","betmgm","fanatics","betrivers","pinnacle","hardrock","bovada","betonlineag"];
+const extraBooks=Object.freeze({
+  basketball:["unibet","lottomatica","eplay24","williamhill_it"],
+  football:["thescorebet"],baseball:["thescorebet","betus"],
+  hockey:["unibet","thescorebet"],soccer:["unibet","thescorebet","eplay24","williamhill_it"]
+});
+export const propLineBooks=Object.freeze([...new Set([...coreBooks,...Object.values(extraBooks).flat()])]);
+export const propLineBooksFor=sport=>[...coreBooks,...(extraBooks[sport.split("_")[0]]??[])];
 export const explorationRotation=Object.freeze(["soccer_epl","soccer_la_liga","tennis","mma_ufc"]);
 export function mappedStat(sport,market) {
   const family=typeof sport==="string"?sport.split("_")[0]:"";

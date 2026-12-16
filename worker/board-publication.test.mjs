@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker,{PrizePicksRefresh,nextBoardCheck} from "./lppe-api.js";
+import {parseSport} from "./free-board.js";
+import {priceIndex,consensus} from "./sport-checks.js";
+import {propLineBooks,propLineBooksFor} from "./propline-markets.js";
+import {diagnose} from "./board-review.js";
+
+const start=Date.parse("2026-12-16T21:15:00Z"),iso=dt=>new Date(start+dt).toISOString();
+const row={player:"Example Player",playerId:"p",league:"NBA",eventId:"g",market:"Points",period:"Full game",
+  eventStart:iso(3600000),observedAt:iso(-60000),line:15.5,tier:"standard",side:"MORE",books:2,
+  quoteExpiry:start+20000,consensus:{n:2,probability:.55,agree:2,spread:.02},reference:.55,
+  quotes:[{book:"unibet",over:-120,under:105,at:iso(-60000)},{book:"fanduel",over:-125,under:110,at:iso(-60000)}],
+  blockers:["history_unverified"]};
+
+test("large cached board materializes once per refresh coordinator, cache reads never fetch a provider",async t=>{
+  let now=start,reads=0;
+  t.mock.method(Date,"now",()=>now);
+  const network=t.mock.method(globalThis,"fetch",async()=>{throw Error("no live provider calls")});
+  const offers=[row,...Array.from({length:12000},(_,i)=>({...row,player:"Other "+i,playerId:String(i),tier:"goblin",consensus:{n:1,probability:.51}}))];
+  let snapshot={checkedAt:iso(0),offers};
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async key=>{
+    if(key==="free-board/v1"){reads++;return snapshot;}return null;
+  }}};
+  const coordinator=new PrizePicksRefresh({storage:new Map()},env);
+  env.PRIZEPICKS_REFRESH={getByName:()=>({fetch:(url,init)=>coordinator.fetch(new Request(url,init))})};
+  const read=()=>worker.fetch(new Request("https://api.test/api/prizepicks/picks?cached=1"),env);
+  const responses=await Promise.all([read(),read(),read()]);
+  const bodies=await Promise.all(responses.map(r=>r.json()));
+  assert.equal(reads,1); assert.ok(bodies.every(b=>b.topTen[0].player===row.player));
+  assert.equal(bodies[0].nextScheduledCheckAt,iso(1800000));
+  assert.equal(bodies[0].topTen[0].quotes.length,2);
+  const lookup=await worker.fetch(new Request("https://api.test/api/prizepicks/check?player=Example"),env);
+  assert.equal((await lookup.json()).rows[0].quotes.length,2);
+  assert.equal(reads,1);
+  now+=20000;
+  assert.deepEqual((await (await read()).json()).topTen,[]);
+  snapshot={checkedAt:new Date(now).toISOString(),offers:[{...row,quoteExpiry:now+60000}]};
+  coordinator.invalidateBoard();
+  assert.equal((await (await read()).json()).topTen.length,1);
+  assert.equal(reads,2); assert.equal(network.mock.callCount(),0);
+});
+
+test("documented free book expansion is sport-specific and shared platforms count only once",()=>{
+  assert.equal(propLineBooks.length,15);
+  assert.ok(propLineBooksFor("basketball_nba").includes("unibet"));
+  assert.ok(propLineBooksFor("football_nfl").includes("thescorebet"));
+  assert.ok(propLineBooksFor("baseball_mlb").includes("betus"));
+  assert.ok(!propLineBooksFor("esports").includes("unibet"));
+  assert.ok(!propLineBooks.includes("caesars"));
+  const mk=(book,side,odds,dt=-60000)=>({...row,bookmakerKey:book,side,americanOdds:odds,updatedAt:iso(dt)});
+  const quotes=["unibet","ballybet","betparx","fanduel"].flatMap(b=>[mk(b,"MORE",-120),mk(b,"LESS",105)]);
+  quotes.push(mk("betparx","MORE",-125,-30000)); // incomplete newer pair must not be combined
+  const c=consensus({...row,sides:[{side:"more"}]},priceIndex(quotes,start),start);
+  assert.equal(c.prices.length,2);
+  assert.deepEqual(c.prices.map(p=>p.book).sort(),["ballybet","fanduel"]);
+  const markets=[{key:"player_points",last_update:iso(-60000),outcomes:[
+    {description:"Example Player",point:15.5,name:"Over",price:-120},
+    {description:"Example Player",point:15.5,name:"Under",price:105}]}];
+  const game={id:"g",sport_key:"basketball_nba",commence_time:iso(3600000),bookmakers:[
+    {key:"unibet",markets},{key:"lottomatica",markets},{key:"eplay24",markets,same_prices_as:"unibet"},{key:"caesars",markets}]};
+  assert.deepEqual(parseSport([game],"nba",start).quotes.map(q=>q.bookmakerKey),["unibet","unibet","lottomatica","lottomatica"]);
+});
+
+test("lookup does not reveal expired exact prices and next existing check is Pacific-time safe",()=>{
+  const feed={status:"current",offers:[row]};
+  assert.equal(diagnose(feed,"Example Player",start)[0].quotes.length,2);
+  assert.equal(diagnose(feed,"Example Player",start+20000)[0].quotes,undefined);
+  assert.equal(nextBoardCheck(Date.parse("2026-12-16T16:50Z")),"2026-12-16T17:45:00.000Z");
+});

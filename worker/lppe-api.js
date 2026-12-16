@@ -498,6 +498,13 @@ export function freeBoardDue(slot) {
     (t>="12:45" && t<="18:45" && (t.endsWith(":15") || t.endsWith(":45")));
 }
 
+export function nextBoardCheck(now) {
+  // Calculate the next existing schedule in Pacific time, including DST.
+  for(let slot=(Math.floor(now/900000)+1)*900000;slot<=now+86400000;slot+=900000)
+    if(boardSlot(slot)) return new Date(slot).toISOString();
+  return null;
+}
+
 async function prizePicksLines(env) {
   if (!env.PRIZEPICKS_API_KEY || !env.PRIZEPICKS_BOARD) {
     return json({connected:false,source:"prizepicksapi.com",lines:[]});
@@ -625,6 +632,54 @@ export class PrizePicksRefresh {
     this.env = env;
     this.pending = null;
     this.lastRecoverySlot = null;
+    this.feedCache = null;
+    this.feedPending = null;
+    this.publication = null;
+    this.generation = 0;
+  }
+
+  invalidateBoard() {
+    this.generation++;
+    this.feedCache = this.feedPending = this.publication = null;
+  }
+
+  async cachedFeed() {
+    const now=Date.now();
+    if(this.feedCache?.until>now) return this.feedCache.feed;
+    if(this.feedPending) return this.feedPending;
+    const generation=this.generation;
+    const pending=(async()=>{
+      const feed=await deliveryFeed(this.env);
+      if(generation===this.generation) this.feedCache={feed,until:Date.now()+60000};
+      return feed;
+    })();
+    this.feedPending=pending;
+    try { return await pending; }
+    finally { if(this.feedPending===pending) this.feedPending=null; }
+  }
+
+  async publishedBoard() {
+    const now=Date.now();
+    if(this.publication?.until>now) return this.publication.body;
+    const generation=this.generation;
+    const feed=await this.cachedFeed();
+    // The concurrent reader may have finished publication while the feed loaded.
+    if(this.publication?.until>Date.now()) return this.publication.body;
+    if(generation!==this.generation) return this.publishedBoard();
+    const at=Date.now(),data=publishPicks(feed,at);
+    const rows=[...data.picks,...data.research,...Object.values(data.topTenByTier).flat()];
+    const expiries=rows.flatMap(r=>[Date.parse(r.eventStart),Date.parse(r.observedAt)+1800000,r.quoteExpiry,r.confirmedUntil,r.expiresAt])
+      .filter(t=>Number.isFinite(t)&&t>at);
+    const stamp=Date.parse(data.checkedAt)+1800000;
+    if(stamp>at) expiries.push(stamp);
+    const body=JSON.stringify({...data,servedAt:new Date(at).toISOString(),nextScheduledCheckAt:nextBoardCheck(at)});
+    this.publication={body,until:Math.min(at+60000,...expiries),retrySlot:feed.retrySlot};
+    return body;
+  }
+
+  async refreshFreeBoard(...args) {
+    try {return await collectFreeBoard(...args);}
+    finally {this.invalidateBoard();}
   }
 
   async reserve(scheduledAt,recoveryTime,protectedSlots=0) {
@@ -652,7 +707,25 @@ export class PrizePicksRefresh {
   }
 
   async fetch(request) {
-    if (new URL(request.url).pathname==="/retry-free-board") {
+    const url=new URL(request.url);
+    if(url.pathname==="/published") {
+      // Public reads perform no live sports-provider request. Serialize once
+      // inside the coordinator rather than rebuilding a large board per poll.
+      try {
+        const body=await this.publishedBoard();
+        const headers={"Content-Type":"application/json"};
+        if(Number.isFinite(this.publication?.retrySlot)) headers["X-LPPE-Retry-Slot"]=String(this.publication.retrySlot);
+        return new Response(body,{headers});
+      }
+      catch {return json(publishPicks({status:"unavailable"}),503);}
+    }
+    if(url.pathname==="/lookup") {
+      try {
+        const feed=await this.cachedFeed();
+        return json({status:feed.status,rows:diagnose(feed,url.searchParams.get("player")??"",Date.now())});
+      } catch {return json({status:"unavailable",rows:[]},503);}
+    }
+    if (url.pathname==="/retry-free-board") {
       const slot=Number(await request.text());
       const now=Date.now();
       const day=new Date(now).toISOString().slice(0,10);
@@ -662,7 +735,7 @@ export class PrizePicksRefresh {
           slot===await this.storage.get("researchSlot") && freeBoardDue(slot) &&
           now-slot>=60000 && now-slot<1800000 && count<2 && state?.slot!==slot) {
         await this.storage.put("boardRecovery",{day,count:count+1,slot});
-        await collectFreeBoard(this.env,slot,(board,options)=>loadPropContext(this.env,board,options),this.storage);
+        await this.refreshFreeBoard(this.env,slot,(board,options)=>loadPropContext(this.env,board,options),this.storage);
       }
       return new Response(null,{status:204});
     }
@@ -671,7 +744,7 @@ export class PrizePicksRefresh {
       if(this.env.PROPLINE_API_KEY && !this.env.PROP_RESEARCH_FEED_URL && plan?.slot===slot && plan.sport &&
          Date.now()>=slot && Date.now()-slot<600000 && await this.storage.get("researchSlot")===slot-900000) {
         await this.storage.put("closeReview",{slot,sport:null});
-        await collectFreeBoard(this.env,slot,(b,opt)=>loadPropContext(this.env,b,opt),this.storage,plan.sport);
+        await this.refreshFreeBoard(this.env,slot,(b,opt)=>loadPropContext(this.env,b,opt),this.storage,plan.sport);
       }
       return new Response(null,{status:204});
     }
@@ -689,12 +762,13 @@ export class PrizePicksRefresh {
           await this.storage.put("boardRecovery",{day,count:count+1,slot});
         }
         if(this.env.PROPLINE_API_KEY && boardSlot(slot))
-          await collectFreeBoard(this.env,slot,(board,options)=>loadPropContext(this.env,board,options),this.storage);
+          await this.refreshFreeBoard(this.env,slot,(board,options)=>loadPropContext(this.env,board,options),this.storage);
         return new Response(null,{status:204});
       }
       const retryAt=await this.storage.get("researchRetryAt");
       if (retryAt>Date.now()) return new Response(null,{status:204});
       const resume=await refreshPropResearchFeed(this.env);
+      this.invalidateBoard();
       if (resume) await this.storage.put("researchRetryAt",resume);
       return new Response(null,{status:204});
     }
@@ -713,6 +787,7 @@ export class PrizePicksRefresh {
       return new Response(null,{status:204});
     } finally {
       this.pending = null;
+      this.invalidateBoard();
     }
   }
 }
@@ -784,7 +859,9 @@ export default {
     const research = (async()=>{
       if (["06:00","06:30","07:00","09:00"].includes(pacificClock.format(propSlot))) {
         // Cache-only observability; do not obtain extra provider quotes.
-        const {picks,topTen,topTenByTier,status,checkedAt,offerCount,later}=publishPicks(await deliveryFeed(env));
+        const {picks,topTen,topTenByTier,status,checkedAt,offerCount,later}=env.PRIZEPICKS_REFRESH
+          ? await (await refreshCoordinator(env).fetch("https://refresh.internal/published")).json()
+          : publishPicks(await deliveryFeed(env));
         console.log("Pacific delivery check",JSON.stringify({at:pacificClock.format(propSlot),
           status,checkedAt,offerCount,later,topTen:topTen.length,goblins:topTenByTier.goblin.length,demons:topTenByTier.demon.length,verified:picks.length}));
       }
@@ -855,11 +932,25 @@ export default {
     }
     if (path === "/api/prizepicks/check") {
       const query=new URL(request.url).searchParams.get("player")??"";
+      if(env.PRIZEPICKS_REFRESH) {
+        try {
+          const res=await refreshCoordinator(env).fetch("https://refresh.internal/lookup?player="+encodeURIComponent(query.slice(0,100)));
+          return new Response(res.body,{status:res.status,headers:{"Content-Type":"application/json","Access-Control-Allow-Origin":ORIGIN,"Cache-Control":"no-store"}});
+        } catch {return json({status:"unavailable",rows:[]},503);}
+      }
       const feed=await deliveryFeed(env);
       return json({status:feed.status,rows:diagnose(feed,query,Date.now())});
     }
     if (path === "/api/prizepicks/picks") {
       try {
+        if(env.PRIZEPICKS_REFRESH) {
+          const coordinator=refreshCoordinator(env);
+          const res=await coordinator.fetch("https://refresh.internal/published");
+          const retry=Number(res.headers.get("X-LPPE-Retry-Slot"));
+          if(!new URL(request.url).searchParams.has("cached")&&retry>0&&Date.now()-retry>=60000&&ctx)
+            ctx.waitUntil(coordinator.fetch("https://refresh.internal/retry-free-board",{method:"POST",body:String(retry)}));
+          return new Response(res.body,{status:res.status,headers:{"Content-Type":"application/json","Access-Control-Allow-Origin":ORIGIN,"Cache-Control":"no-store"}});
+        }
         const feed=await deliveryFeed(env);
         // A failed or pre-upgrade snapshot can be retried once per slot.
         // Even on the DST transition: 576 + (23+2)*16 = 976 free calls.
