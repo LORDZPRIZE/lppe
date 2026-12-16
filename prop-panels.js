@@ -36,6 +36,10 @@ export function evidenceLines(row,now) {
   if(a) lines.push("Without "+a.id+" · "+a.out+" games out vs "+a.played+" played · minutes "+signed(a.minutes)+" · shrunk stat change "+signed(a.delta));
   const proj=row.context?.estimate??row.history?.forecast;
   if(Number.isFinite(proj)) lines.push("Research projection "+num(proj));
+  const lineResearch=row.history?.lineResearch;
+  if(lineResearch?.scope==="retrospective_current_line") lines.push("Historical current-line research · "+lineResearch.n+
+    " games · recent "+pct(lineResearch.recentProbability)+" vs full "+pct(lineResearch.fullProbability)+
+    " · rolling Brier "+num(lineResearch.recentBrier)+" vs "+num(lineResearch.fullBrier)+" · not a validated pregame probability");
   const s=row.simulation??row.empirical;
   if(s && Number.isFinite(s.more)) {
     lines.push((row.simulation?"Scenario model":"Weighted history")+" · MORE "+pct(s.more)+" · LESS "+pct(s.less)+" · push "+pct(s.push));
@@ -62,6 +66,20 @@ export function panels(doc,data,now,current) {
         add(doc,row,"b",g.league+" · "+g.matched+" two-book sides");
         add(doc,row,"small",g.history+" history · "+g.confirmed+" confirmed · "+g.aboveThreshold+" at 60% or higher (independent checks)");
         if(g.missingConfirmation.length) add(doc,row,"small",g.missingConfirmation.map(([k,n])=>words(k)+" ("+n+")").join(" · "));
+      }
+      if(data.coverageInventory?.length) {
+        add(doc,diag,"strong","Sport and market coverage · current snapshot only");
+        for(const g of data.coverageInventory) {
+          const row=add(doc,diag,"div","");
+          add(doc,row,"b",g.league+" · "+words(g.status)+" · "+g.sides+" distinct sides");
+          add(doc,row,"small",g.more+" MORE / "+g.less+" LESS · "+g.priced+" priced · "+g.twoBooks+" two-book · "+
+            g.history+" history · "+g.verified+" verified · "+g.topTen+" Top 10"+(g.report?" · "+g.report:""));
+          if(g.markets.length) {
+            const details=add(doc,row,"details","");
+            add(doc,details,"summary",g.markets.length+" observed market / period / tier groups");
+            for(const m of g.markets) add(doc,details,"small",[m.market,m.period,m.tier,m.more+" MORE / "+m.less+" LESS",m.priced+" priced",m.twoBooks+" two-book"].join(" · "));
+          }
+        }
       }
       for(const s of f.stages) {
         const row=add(doc,diag,"div","");

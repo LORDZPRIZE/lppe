@@ -1,6 +1,7 @@
 import {sourceCoverage} from "./research-quality.js";
 import {funnel,leaders} from "./prop-audit.js";
 import {relationships} from "./board-review.js";
+import {coverageInventory} from "./prop-coverage-inventory.js";
 import {prizePicksLeague,commonPrizePicksLeagues} from "../prizepicks-leagues.js";
 
 const key = "prop-research-feed/v1";
@@ -19,9 +20,10 @@ export function normalizeResearchFeed(payload,now) {
     const player = text(input?.player,120), market = text(input?.market,120);
     const side = text(input?.side,40).toUpperCase();
     const period = text(input?.period,60), tier = text(input?.tier,40);
-    const identity=JSON.stringify([league,player,market,period,tier,input?.eventStart,side,input?.line]);
+    const eventTime=time(input?.eventStart);
+    const identity=JSON.stringify([league,player.toLowerCase(),market,period,tier,eventTime,side,input?.line]);
     if (input?.suspended || input?.started || input?.available===false || input?.status==="suspended") blocked.add(identity);
-    if (input?.suspended || input?.started || (input?.status!=null && !["active","eligible"].includes(input.status)) || !league || !player || !market || !period || !Number.isFinite(input.line) ||
+    if (input?.suspended || input?.started || input?.available===false || (input?.status!=null && !["active","eligible"].includes(input.status)) || !league || !player || !market || !period || !Number.isFinite(input.line) ||
         !["MORE","LESS"].includes(side) || !fresh(input,now)) {
       skipped++;
       continue;
@@ -159,15 +161,16 @@ export function publishPicks(feed,now=Date.now()) {
   // ranking input. Preserve the existing verified/lean publication tracker.
   // A live, priced side is still required; no synthetic probabilities.
   const hardHolds=new Set(["availability_hold","player_id_conflict","ambiguous_player"]);
-  const hardKeys=new Set(offers.filter(o=>o.blockers?.some(b=>hardHolds.has(b)))
-    .map(o=>JSON.stringify([o.league,o.eventStart,o.playerId??o.player])));
+  const personKeys=o=>[JSON.stringify([prizePicksLeague(o.league),time(o.eventStart),String(o.player).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"")]),
+    ...(o.playerId==null?[]:[JSON.stringify([prizePicksLeague(o.league),time(o.eventStart),"id:"+o.playerId])])];
+  const hardKeys=new Set(offers.filter(o=>o.blockers?.some(b=>hardHolds.has(b))).flatMap(personKeys));
   const topTen=[];
   const seenTop=new Set();
   const ordered=offers.filter(o=>{
     const {probability:p,n}=o.consensus??{};
     return Number.isFinite(p)&&p>0&&p<1&&Number.isInteger(n)&&n>0&&o.quoteExpiry>now&&
       Number.isFinite(o.line)&&["MORE","LESS"].includes(o.side)&&
-      !hardKeys.has(JSON.stringify([o.league,o.eventStart,o.playerId??o.player]));
+      !personKeys(o).some(key=>hardKeys.has(key));
   }).sort((a,b)=>b.consensus.probability-a.consensus.probability||
     b.consensus.n-a.consensus.n||b.observedAt.localeCompare(a.observedAt));
   for(const o of ordered){
@@ -201,5 +204,5 @@ export function publishPicks(feed,now=Date.now()) {
     latestObservation:offers.map(o=>o.observedAt).sort().at(-1)??null,
     missing:commonPrizePicksLeagues.filter(s=>!sports.includes(s)),
     unranked:sports.filter(s=>!ranked.some(o=>o.league===s)),
-    coverage,bookCoverage:sourceCoverage(offers,now),models:feed.models,focus:feed.focus,audit:feed.audit,historyStats:feed.historyStats,results:feed.results,research,exclusions,picks,topTen};
+    coverage,coverageInventory:coverageInventory(offers,feed.reports,now,eligible,topTen),bookCoverage:sourceCoverage(offers,now),models:feed.models,focus:feed.focus,audit:feed.audit,historyStats:feed.historyStats,results:feed.results,research,exclusions,picks,topTen};
 }
