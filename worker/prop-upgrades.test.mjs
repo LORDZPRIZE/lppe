@@ -116,3 +116,10 @@ test("non-NBA research chains only overlapping same-club finals without new call
   assert.deepEqual(run(1),{n:30,hits:30,pushes:0});
   assert.equal(run(50),undefined);
 });
+
+test("cached book expands exact market coverage without mixing sources within a pair",()=>{
+  const other=cached.map(q=>({...q,eventId:l.eventId,player:"Other Player",bookmakerKey:"bovada",period:"Full game"}));
+  assert.equal(supplementNBA([l],other,cached,now).length,2);
+  const partial={...cached[0],eventId:l.eventId,period:"Full game"};
+  assert.equal(supplementNBA([l],[partial],cached,now).length,0);
+});

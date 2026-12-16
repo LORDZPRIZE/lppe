@@ -103,3 +103,11 @@ test("research gives current multi-book clearance priority and shows stale roste
   renderVerified({getElementById:id=>nodes[id]??=make(),createElement:make},data,now);
   assert.match(nodes.verifiedList.children[1].children[1].textContent,/lineup timestamp stale/);
 });
+
+test("canonical books cannot manufacture independent consensus from aliases",()=>{
+  const duplicate=quotes.slice(0,2).map(q=>({...q,bookmakerKey:"fanduelus"}));
+  const single=consensus(line,priceIndex([...quotes.slice(0,2),...duplicate],now),now);
+  assert.equal(single.prices.length,1);
+  const conflict={...duplicate[0],americanOdds:-300};
+  assert.equal(consensus(line,priceIndex([...quotes.slice(0,2),...duplicate,conflict],now),now).prices.length,0);
+});

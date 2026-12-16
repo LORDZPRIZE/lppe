@@ -23,3 +23,6 @@ Baseline main: 119ec2f68571d2415015c0783ff18a7000486588. Latest baseline optimiz
 ## 15 December 2026 · Paired research quality
 
 Additive cache-only comparison of each retained sportsbook against the median of other books on identical lines, and two fixed market/scenario blend trials by league, market and model version. Adds source coverage and research dashboard. Historical observations are not rewritten, model weights are not promoted, and no sports API calls are added. Local release regression and percentage tests passed; see CI for deployment evidence.
+
+## 15 December 2026 · Exact-consensus and calibration isolation
+Baseline main b74968ae2aac77ec165ba23b28bc595544c68fc2. Recovered full source and icon assets via GitHub. Fixed canonical book deduplication, cache supplement granularity by exact line, consistent NBA approval probability, and version/period-safe calibration. Model version pregame-v4; historical versions remain descriptive. Local release plus percentage suite: 328/328 passed (including three new targeted adversarial regressions). No additional sports API requests, paid credits, or schema modifications. Production checks and actual future outcome validation are separate gates.

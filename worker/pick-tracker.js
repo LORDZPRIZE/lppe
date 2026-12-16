@@ -1,7 +1,7 @@
 import {measurements,firstPublications,pairedScores} from "./prop-performance.js";
 import {researchQuality} from "./research-quality.js";
 import {wilsonInterval} from "../fanduel-contest-metrics.js";
-import {validateHistory,attachValidation} from "./prop-validation.js";
+import {validateHistory,attachValidation,propModelVersion} from "./prop-validation.js";
 // Keep pregame observations distinct from final box scores. Only track a
 // selection's first publication. Never reconstruct past lines from results.
 import {lastLines,compareModels} from "./board-review.js";
@@ -29,7 +29,7 @@ export function capture(state,snapshot,now) {
     if(parent && (parent.eventStart!==eventStart || parent.playerId && String(parent.playerId)!==String(playerId))) continue;
     const chance=o.consensus?.probability??o.reference??snapshot.offers.find(x=>id(x)===id(o)&&x.line===line&&x.side===side&&x.observedAt===observedAt)?.reference;
     const scenarios=o.simulation??o.empirical;
-    const meta={modelVersion:"pregame-v3",tier:o.tier,books:o.books,confirmedUntil:o.confirmedUntil,
+    const meta={modelVersion:propModelVersion,tier:o.tier,books:o.books,confirmedUntil:o.confirmedUntil,
       availability:o.confirmedUntil>now?o.clearance??"confirmed":"unconfirmed",
       issues:o.blockers??[],quoteExpiry:o.quoteExpiry,modelGap:o.modelGap,disagreement:o.consensus?.spread,
       projection:o.context?.estimate??o.history?.forecast??scenarios?.mean,

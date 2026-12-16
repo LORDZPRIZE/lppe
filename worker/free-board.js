@@ -72,7 +72,11 @@ export function supplementNBA(lines,quotes,cached,now) {
     if(!games.has(k)) games.set(k,new Map());
     games.get(k).set(String(l.eventId),l);
   }
-  const seen=new Set(quotes.map(q=>JSON.stringify([String(q.eventId),canonicalPropBook(q)])));
+  // An existing book on another player/market must not suppress cached
+  // coverage. Never fill one half of a pair from another feed.
+  const exact=q=>JSON.stringify([String(q.eventId),canonicalPropBook(q),normal(q.player),q.market,q.line,q.period??"Full game"]);
+  const seen=new Set(quotes.filter(q=>q.player&&q.market&&Number.isFinite(q.line)).map(exact));
+  const unknown=new Set(quotes.filter(q=>!q.player||!q.market||!Number.isFinite(q.line)).map(q=>JSON.stringify([String(q.eventId),canonicalPropBook(q)])));
   const extra=[];
   for(const q of cached??[]) {
     if(q.source!=="sportsbook"||!q.eventId||!q.homeTeam||!q.awayTeam||!fresh(q.updatedAt,now)||
@@ -83,8 +87,9 @@ export function supplementNBA(lines,quotes,cached,now) {
     if(!providers.has(k)) providers.set(k,new Set());
     providers.get(k).add(String(q.eventId));
     const [l]=games.get(k).values(),book=canonicalPropBook(q);
-    if(seen.has(JSON.stringify([String(l.eventId),book]))) continue;
-    extra.push([k,{...q,league:"NBA",period:"Full game",bookmakerKey:book,eventId:l.eventId,eventStart:l.eventStart}]);
+    const joined={...q,league:"NBA",period:"Full game",bookmakerKey:book,eventId:l.eventId,eventStart:l.eventStart};
+    if(unknown.has(JSON.stringify([String(l.eventId),book])) || seen.has(exact(joined))) continue;
+    extra.push([k,joined]);
   }
   return extra.filter(([k])=>providers.get(k).size===1).map(([,q])=>q);
 }
@@ -286,13 +291,17 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
           }
           if(availability.reason==="availability_hold"||availability.reason==="player_id_conflict") extraHolds.push(availability.reason);
           if(Number.isFinite(offer.score) && !(price.score>=.60)) extraHolds.push("market_below_threshold");
+          // The publication score must match the displayed independent exact-price
+          // consensus, and the history agreement must hold for that same consensus.
+          if(Number.isFinite(offer.score) && Number.isFinite(model) && Math.abs(model-price.score)>.15)
+            extraHolds.push("models_disagree");
           if(price.prices.length>=2 && price.score>.5 && offer.consensus.agree*2<=price.prices.length) extraHolds.push("books_disagree");
           if(price.spread>.10) extraHolds.push("books_disagree");
           if(price.prices.length<2) extraHolds.push("need_two_exact_books");
           if(offer.tier!=="standard") extraHolds.push("alternate_tier");
           if(Number.isFinite(offer.score)) {
             if(!(offer.confirmedUntil>Date.now())) extraHolds.push("availability_unverified");
-            else offer.expiresAt=Math.min(offer.expiresAt,offer.confirmedUntil,price.until);
+            else {offer.expiresAt=Math.min(offer.expiresAt,offer.confirmedUntil,price.until);offer.score=price.score;}
           }
           if(extraHolds.some(x=>["availability_hold","player_id_conflict","ambiguous_player"].includes(x)) ||
              offer.blockers?.includes("availability_hold")) delete offer.confirmedUntil;
