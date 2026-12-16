@@ -271,6 +271,7 @@ export function renderVerified(doc,data,now) {
       data.later+" later-date sides · first game "+clock.format(Date.parse(data.nextEvent)):"";
     message.textContent=[Number.isFinite(stamp)?"Last board check "+clock.format(stamp):"",
       current?(data.offerCount||0)+" fresh sides today":reason,later,
+      Date.parse(data.nextScheduledCheckAt)>now?"Next scheduled scan "+clock.format(Date.parse(data.nextScheduledCheckAt)):"",
       current&&!data.offerCount&&later?"Later games stay off today’s list.":"",data.partial?"Partial coverage":""].filter(Boolean).join(" · ");
   }
   doc.getElementById("verifiedCoverage").textContent=current ? [
@@ -288,7 +289,7 @@ export async function readBoard(player=null) {
   const urls=["/api/board-review"+query,"https://lppe-api.lord-joseph.workers.dev/api/prizepicks/"+(player===null?"picks?cached=1":"check"+query)];
   for(const url of urls) {
     try {
-      const response=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(5000)});
+      const response=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(12000)});
       if(!response.ok) continue;
       const payload=await response.json();
       if(typeof payload.status==="string" && (player===null?Array.isArray(payload.picks):Array.isArray(payload.rows))) return payload;
@@ -367,6 +368,18 @@ if (typeof document!=="undefined") {
         if(shiftLabel(r)) p.append(document.createElement("br"),shiftLabel(r));
         for(const w of r.history?.rates??[]) if(w.n>0)
           p.append(document.createElement("br"),"Last "+w.n+" · "+w.hits+"/"+w.n+" ("+(100*w.hits/w.n).toFixed(1)+"%) · "+w.pushes+" ties");
+        if(r.quoteExpiry>now&&r.quotes?.length) {
+          const details=document.createElement("details"),summary=document.createElement("summary");
+          summary.textContent="Compare exact line · "+r.quotes.length+" independent books";
+          details.append(summary);
+          for(const price of r.quotes) {
+            const item=document.createElement("small");
+            const odds=n=>n>0?"+"+n:String(n);
+            item.textContent=price.book+" · Over "+odds(price.over)+" / Under "+odds(price.under)+" · "+clock.format(Date.parse(price.at));
+            details.append(item);
+          }
+          p.append(details);
+        }
         for(const line of evidenceLines(r,now)) p.append(document.createElement("br"),line);
         output.append(p);
       }

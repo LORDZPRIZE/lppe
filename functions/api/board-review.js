@@ -9,7 +9,7 @@ export async function onRequestGet({request}) {
   const path=player===null?"picks?cached=1":"check?player="+encodeURIComponent(player.trim());
   try {
     const res=await fetch("https://lppe-api.lord-joseph.workers.dev/api/prizepicks/"+path,
-      {headers:{Accept:"application/json"},redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(5000)});
+      {headers:{Accept:"application/json"},redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(10000)});
     if(res.ok&&res.headers.get("content-type")?.includes("application/json"))
       return new Response(res.body,{headers});
   } catch {}

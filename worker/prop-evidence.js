@@ -67,6 +67,19 @@ export function canonicalPropBook(quote) {
   return ["fanduel","draftkings","penn"].includes(label) ? label : normalized || label;
 }
 
+// Conservatively count shared-price platforms once. Select a complete fresh
+// pair; never assemble an Over and Under from different sportsbook brands.
+export function independentBookPairs(rows,bookOf=r=>r.book,timeOf=r=>Date.parse(r.at)) {
+  const groups=new Map();
+  const family=book=>["unibet","ballybet","betparx"].includes(book)?"kambi":book;
+  for(const row of rows) {
+    const book=bookOf(row),key=family(book),previous=groups.get(key);
+    if(!previous || timeOf(row)>timeOf(previous) ||
+      timeOf(row)===timeOf(previous)&&book.localeCompare(bookOf(previous))<0) groups.set(key,row);
+  }
+  return [...groups.values()];
+}
+
 const confirmsAvailability = status => /^(?:available|active|confirmed available)$/i.test(String(status).trim());
 
 export function propAvailabilityExpiry(availability,player,club,gameStart,now) {
@@ -125,7 +138,7 @@ function consensus(quotes,offer,game,now) {
     const more=implied(moreOdds), less=implied(lessOdds);
     return {bookmaker,moreOdds,lessOdds,more:more/(more+less),time:book.time,total:more+less};
   });
-  const validEstimates=estimates.filter(book=>book.total>=.98&&book.total<=1.25);
+  const validEstimates=independentBookPairs(estimates.filter(book=>book.total>=.98&&book.total<=1.25),r=>r.bookmaker,r=>r.time);
   if (validEstimates.length<2) return {reason:"too_few_two_sided_books"};
   const ordered=validEstimates.map(item=>item.more).sort((a,b)=>a-b);
   const more=(ordered[(ordered.length-1)>>1]+ordered[ordered.length>>1])/2;
