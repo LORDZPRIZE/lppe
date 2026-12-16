@@ -58,7 +58,7 @@ const fresh = (value,now) => {
 };
 const riskyAvailabilityStatus = status =>
   /^(?:out|inactive|suspended|doubtful|questionable|gtd|day[\s-]+to[\s-]+day|game[\s-]+time decision)\b/i.test(String(status ?? "").trim());
-const bookAliases = new Map([["thescorebet","penn"],["scorebet","penn"],["espnbet","penn"],["barstool","penn"],["fanduelus","fanduel"],["draftkingsus","draftkings"]]);
+const bookAliases = new Map([["thescorebet","penn"],["scorebet","penn"],["espnbet","penn"],["barstool","penn"],["fanduelus","fanduel"],["draftkingsus","draftkings"],["hardrock","hardrockbet"],["hardrocksportsbook","hardrockbet"]]);
 export function canonicalPropBook(quote) {
   const key = name(quote?.bookmakerKey).replace(/sportsbook$/,"");
   const display = name(quote?.bookmaker).replace(/sportsbook$/,"");
@@ -112,7 +112,7 @@ function consensus(quotes,offer,game,now) {
   const books = new Map();
   for (const quote of matching) {
     const key = canonicalPropBook(quote);
-    if (!key || !["MORE","LESS"].includes(quote.side) || !Number.isFinite(quote.americanOdds) ||
+    if (!key || key==="prizepicks" || !["MORE","LESS"].includes(quote.side) || !Number.isFinite(quote.americanOdds) ||
         Math.abs(quote.americanOdds)<100) continue;
     const time = Date.parse(quote.updatedAt);
     if (!books.has(key) || time>books.get(key).time) books.set(key,{time,MORE:new Set(),LESS:new Set()});
@@ -123,13 +123,14 @@ function consensus(quotes,offer,game,now) {
   const estimates = [...books.entries()].filter(([,book])=>book.MORE.size===1 && book.LESS.size===1).map(([bookmaker,book])=>{
     const [moreOdds]=book.MORE, [lessOdds]=book.LESS;
     const more=implied(moreOdds), less=implied(lessOdds);
-    return {bookmaker,moreOdds,lessOdds,more:more/(more+less),time:book.time};
+    return {bookmaker,moreOdds,lessOdds,more:more/(more+less),time:book.time,total:more+less};
   });
-  if (estimates.length<2) return {reason:"too_few_two_sided_books"};
-  const ordered=estimates.map(item=>item.more).sort((a,b)=>a-b);
+  const validEstimates=estimates.filter(book=>book.total>=.98&&book.total<=1.25);
+  if (validEstimates.length<2) return {reason:"too_few_two_sided_books"};
+  const ordered=validEstimates.map(item=>item.more).sort((a,b)=>a-b);
   const more=(ordered[(ordered.length-1)>>1]+ordered[ordered.length>>1])/2;
-  return {forecast:{more,less:1-more,push:0,books:estimates.length,estimates,
-    expiresAt:Math.min(...estimates.map(item=>item.time+ageLimit))}};
+  return {forecast:{more,less:1-more,push:0,books:validEstimates.length,estimates:validEstimates,
+    expiresAt:Math.min(...validEstimates.map(item=>item.time+ageLimit))}};
 }
 
 export function assessOffers(lines,context,now) {

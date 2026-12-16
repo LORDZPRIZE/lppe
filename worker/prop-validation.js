@@ -54,7 +54,8 @@ export function roleScenarios(games,indices,offer) {
     floor:Math.min(...values),ceiling:Math.max(...values),baseline:avg(baseline),mean:avg(values)};
 }
 
-const group=r=>JSON.stringify([r.league,r.market,r.side,r.kind]);
+export const propModelVersion="pregame-v4";
+const group=r=>JSON.stringify([r.league,r.market,r.period??"legacy",r.side,r.kind,r.modelVersion??"legacy"]);
 const valid=(r,now)=>["win","loss"].includes(r.result)&&r.eventId&&r.gradedAt<=now&&
   Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart)&&
   Date.parse(r.eventStart)<r.gradedAt&&Number.isFinite(r.consensus)&&r.consensus>0&&r.consensus<1;
@@ -66,7 +67,7 @@ const adjusted=(p,delta)=>clamp(p+clamp(delta,-.05,.05),.01,.99);
 // One observation per event in each league/market/side/kind to limit correlation.
 export function validateHistory(rows,now) {
   const sets=new Map();
-  for(const r of rows.filter(r=>valid(r,now)).sort((a,b)=>a.capturedAt-b.capturedAt)) {
+  for(const r of rows.filter(r=>valid(r,now)&&r.playerId&&r.tier==="standard"&&Number.isFinite(r.line)&&r.line%1===.5&&r.period).sort((a,b)=>a.capturedAt-b.capturedAt)) {
     const k=group(r);
     if(!sets.has(k)) sets.set(k,new Map());
     const events=sets.get(k);
@@ -98,8 +99,8 @@ export function validateHistory(rows,now) {
       b.n++;b.wins+=Number(r.result==="win");b.sum+=r.consensus;
     }
     const reliability=bins.filter(b=>b.n).map(({sum,...b})=>({...b,expected:sum/b.n,observed:b.wins/b.n}));
-    const eligible=n>=50&&model<base&&logModel<logBase;
-    summary.push({league:first.league,market:first.market,side:first.side,kind:first.kind,
+    const eligible=first.modelVersion===propModelVersion&&n>=50&&model<base&&logModel<logBase;
+    summary.push({league:first.league,market:first.market,period:first.period,modelVersion:first.modelVersion,side:first.side,kind:first.kind,
       size,wins,brier:brier/size,expected:expected/size,n,eligible,reliability,
       ...(n?{bookBrier:base/n,trialBrier:model/n,bookLogLoss:logBase/n,trialLogLoss:logModel/n}:{}),
       ...(eligible?{delta:clamp(train(sample),-.05,.05)}:{})});
@@ -110,7 +111,7 @@ export function attachValidation(offers,summary){
   const lookup=new Map(summary.map(r=>[group(r),r]));
   for(const o of offers) {
     delete o.calibrated;
-    const row=lookup.get(group({...o,kind:Number.isFinite(o.score)?"verified":"lean"}));
-    if(row?.eligible && Number.isFinite(o.reference)) o.calibrated={estimate:adjusted(o.reference,row.delta),n:row.n};
+    const row=lookup.get(group({...o,modelVersion:propModelVersion,kind:Number.isFinite(o.score)?"verified":"lean"}));
+    if(row?.eligible && o.tier==="standard" && o.line%1===.5 && o.playerId && Number.isFinite(o.reference)) o.calibrated={estimate:adjusted(o.reference,row.delta),n:row.n};
   }
 }

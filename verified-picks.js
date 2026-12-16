@@ -180,7 +180,7 @@ export function renderVerified(doc,data,now) {
     validation.replaceChildren();
     for(const g of data.validation??[]){
       const line=doc.createElement("p");
-      line.textContent=[g.kind,g.league,g.market,g.side,g.wins+"/"+g.size+" distinct events won",
+      line.textContent=[g.kind,g.league,g.market,g.period,g.modelVersion??"legacy",g.side,g.wins+"/"+g.size+" distinct events won",
         "market "+(g.expected*100).toFixed(1)+"%","Brier "+g.brier.toFixed(3),
         g.n?g.n+" held out · Brier "+g.bookBrier.toFixed(3)+" → "+g.trialBrier.toFixed(3)+" · log loss "+g.bookLogLoss.toFixed(3)+" → "+g.trialLogLoss.toFixed(3):"Collecting prior outcomes",
         g.eligible?"Research adjustment active":"No adjustment"].join(" · ");

@@ -32,7 +32,7 @@ test("known player cannot be graded using a name-only row, and contradictory DNP
 });
 test("edition outcomes are derived against original edition line even on archive replay",()=>{
   const row={...offer,capturedAt:now,result:"win",actual:12,kind:"lean",consensus:.62,gradedAt:now+7200000,
-    editions:[{kind:"verified",side:"MORE",line:13.5,observedAt:iso(100),capturedAt:now+100,probability:.64}]};
+    editions:[{kind:"verified",tier:"standard",side:"MORE",line:13.5,observedAt:iso(100),capturedAt:now+100,probability:.64}]};
   const [original,edition]=firstPublications([row]);
   assert.equal(original.result,"win");assert.equal(edition.result,"loss");
   const grouped=validateHistory([original,edition],now+7300000);

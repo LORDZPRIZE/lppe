@@ -1,4 +1,5 @@
 // Exact market keys include the provider event and period. No synthetic DFS prices.
+import {canonicalPropBook} from "./prop-evidence.js";
 import {gameFeatures,matchup} from "./prop-matchups.js";
 import {splits,assists,distribution} from "./prop-insights.js";
 export const normal=x=>String(x??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
@@ -10,12 +11,12 @@ const implied=n=>n>0?100/(100+n):-n/(100-n);
 export function priceIndex(quotes,now) {
   const index=new Map();
   for(const q of quotes) {
-    const t=when(q.updatedAt);
+    const t=when(q.updatedAt),book=canonicalPropBook(q);
     if(!q.eventId || !normal(q.player) || !(t<=now&&now-t<age) || !Number.isFinite(q.americanOdds) ||
-      Math.abs(q.americanOdds)<100 || !["MORE","LESS"].includes(q.side) || !q.bookmakerKey || q.bookmakerKey==="prizepicks") continue;
+      Math.abs(q.americanOdds)<100 || !["MORE","LESS"].includes(q.side) || !book || book==="prizepicks") continue;
     const key=identity(q);
     if(!index.has(key)) index.set(key,new Map());
-    const group=index.get(key),book=q.bookmakerKey;
+    const group=index.get(key);
     if(!group.has(book)||group.get(book).t<t) group.set(book,{t,ids:new Set(),MORE:new Set(),LESS:new Set()});
     const pair=group.get(book);
     if(pair.t===t) {

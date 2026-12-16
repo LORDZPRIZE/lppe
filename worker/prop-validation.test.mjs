@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {roleScenarios,marketStrength,validateHistory,attachValidation} from "./prop-validation.js";
+import {roleScenarios,marketStrength,validateHistory,attachValidation,propModelVersion} from "./prop-validation.js";
 import {publishPicks} from "./prop-research-feed.js";
 import {combinedFeed} from "./free-board.js";
 import {eveningDue,PrizePicksRefresh} from "./lppe-api.js";
 import {renderVerified,readBoard} from "../verified-picks.js";
 const now=Date.parse("2026-12-14T03:15Z"),iso=t=>new Date(now+t).toISOString();
-const offer={league:"NBA",player:"Player",market:"Points",side:"MORE",tier:"standard",eventId:"ev",line:15.5,
+const offer={league:"NBA",player:"Player",playerId:"player",period:"Full game",modelVersion:propModelVersion,market:"Points",side:"MORE",tier:"standard",eventId:"ev",line:15.5,
   eventStart:iso(3600000),observedAt:iso(-2000),reference:.62,score:.62,confirmedUntil:now+2000,quoteExpiry:now+5000,books:2};
 test("evening polls share recovery allowance and never repeat a slot",async t=>{
   const storage=new Map();storage.put=storage.set;
@@ -70,4 +70,22 @@ test("walk-forward learning ignores delayed grades, repeated events, pushes and 
   assert.equal(validateHistory(rows.slice(0,40),now)[0].eligible,false);
   const trial={...offer,score:undefined};
   attachValidation([trial],[g]);assert.ok(trial.calibrated.estimate<trial.reference);assert.equal(trial.score,undefined);
+});
+
+test("calibration isolates period and model version and excludes unverified historical identity and push lines",()=>{
+  const rows=Array.from({length:80},(_,i)=>{
+    const t=now-100000+i*1000;
+    return {...offer,eventId:String(i),observedAt:new Date(t-10).toISOString(),kind:"lean",
+      capturedAt:t,eventStart:new Date(t+100).toISOString(),gradedAt:t+500,result:"loss",consensus:.60};
+  });
+  const mixed=[...rows,...rows.map(r=>({...r,modelVersion:"pregame-v3"})),
+    ...rows.map(r=>({...r,period:"First half"})),...rows.map(r=>({...r,playerId:null})),
+    ...rows.map(r=>({...r,line:15})),...rows.map(r=>({...r,tier:"demon"}))];
+  const groups=validateHistory(mixed,now);
+  assert.equal(groups.length,3);
+  assert.ok(groups.every(r=>r.size===80));
+  assert.equal(groups.find(r=>r.modelVersion==="pregame-v3").eligible,false);
+  const current={...offer,score:undefined},alternate={...current,tier:"demon"};
+  attachValidation([current,alternate],groups.filter(g=>g.period==="Full game"));
+  assert.ok(current.calibrated);assert.equal(alternate.calibrated,undefined);
 });
