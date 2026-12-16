@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {blockedPlayerIds,playerHeld,importPlayers,availabilityHold,availabilityHoldIds,useCurrentNBAProjection} from "../fanduel-optimizer.js";
+import {blockedPlayerIds,playerHeld,importPlayers,availabilityHold,availabilityHoldIds,useCurrentNBAProjection,profiles,csvRecords} from "../fanduel-optimizer.js";
+
+import {readFanDuelEntries,fillFanDuelEntries,checkPriorExports,readFanDuelExportHistory,saveFanDuelExport} from "../fanduel-entry-export.js";
 
 for (const status of ["D - ankle","SUSP (league)","Not Active (coach)","not_playing: injury","Unavailable (illness)","Practice Squad"]) {
   assert.equal(availabilityHold(status),true,status);
@@ -31,27 +33,73 @@ assert.match(riskFor("NBA")([row,row]),/2\/2.*unverified/);
 row.picks[0].player.projectionUpdatedAt=new Date(0).toISOString();
 assert.throws(()=>riskFor("NBA")([row]),/expired/);
 assert.equal(riskFor("NFL")([row]),"");
-async function run(age,sport="NBA",historicalPoints=22) {
-  let click,downloads=0;
-  const player={id:"1",name:"Test",source:"Daily Fantasy Fuel",historicalPoints,
-    projectionUpdatedAt:age===null?null:new Date(Date.now()-age).toISOString()};
-  const lineups=[{picks:[{player}]}];
-  const noop=()=>{};
+// Use the real CSV and export-history functions, with only browser and network
+// boundaries stubbed. Fresh templates represent a subsequent CSV Edit download.
+const contestId="123-456";
+const fixture=(sport,filled=[])=>{
+  const roster=profiles[sport].roster;
+  const header=["Entry ID","Contest ID","Contest Name","Entry Fee",...roster.map(r=>r[0]),"","Instructions"].join(",");
+  const entry=(id,ids=[])=>[id,contestId,"Test Contest","1",...roster.map((_,i)=>ids[i]??""),"","Keep these instructions"].join(",");
+  const catalog=",".repeat(header.split(",").length-1)+"123-999:Catalog player";
+  return readFanDuelEntries([header,entry(100,filled),entry(101),catalog].join("\r\n")+"\r\n",sport);
+};
+const makeLineup=(sport,age,offset=0,historicalPoints=22)=>({
+  picks:profiles[sport].roster.map(([,positions],slot)=>({slot,player:{
+    id:"123-"+(offset+slot+1),name:"Test "+slot,positions:[positions[0]],
+    source:"Daily Fantasy Fuel",points:25,historicalPoints,
+    projectionUpdatedAt:age===null?null:new Date(Date.now()-age).toISOString()
+  }}))
+});
+const memoryStorage=()=>{
+  const data=new Map();
+  return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)};
+};
+async function run(lineups,bulkTemplate,localStorage=memoryStorage(),lockAt=Date.now()+3600000) {
+  let click;
+  const downloads=[],noop=()=>{};
+  const sport=bulkTemplate.sport;
   const env={checkedRisk:riskFor(sport),bulkButton:{addEventListener:(_,fn)=>click=fn},lineups,checkedLineups:new Set(lineups),
-    bulkTemplate:{sport},bulkContest:{value:"1"},updateBulkExport:noop,slateLockAt:Infinity,
-    fillFanDuelEntries:()=>({count:1}),availabilityLeagueForSport:{NBA:"nba",NFL:"nfl"},
-    verifyCurrentAvailability:async()=>{},poolForBuild:()=>[useCurrentNBAProjection(player)],
-    useCurrentNBAProjection,downloadCSV:()=>downloads++,updateExactExportHistory:noop,
-    removeIneligibleLineups:noop,bulkUpcoming:{},bulkStatus:{}};
+    bulkTemplate,bulkContest:{value:contestId},updateBulkExport:noop,slateLockAt:lockAt,
+    fillFanDuelEntries,availabilityLeagueForSport:{NBA:"nba",NFL:"nfl"},
+    verifyCurrentAvailability:async()=>{},poolForBuild:()=>lineups.flatMap(l=>l.picks.map(({player})=>useCurrentNBAProjection(player))),
+    useCurrentNBAProjection,downloadCSV:(csv,filename)=>downloads.push({csv,filename}),updateExactExportHistory:noop,
+    readFanDuelExportHistory,checkPriorExports,saveFanDuelExport,localStorage,
+    window:{open:()=>null},removeIneligibleLineups:noop,bulkUpcoming:{},bulkStatus:{}};
   Function(...Object.keys(env),'"use strict";let bulkBusy;'+handler)(...Object.values(env));
   await click();
-  if (!downloads) assert.match(env.bulkStatus.textContent,/Projection expired|held out/);
-  return downloads;
+  return {downloads,message:env.bulkStatus.textContent,history:readFanDuelExportHistory(localStorage)};
 }
-assert.equal(await run(60000),1);
-for (const age of [7200001,null,-180000]) assert.equal(await run(age),0);
-assert.equal(await run(7300000,"NBA",null),0);
-assert.equal(await run(7300000,"NFL"),1);
+const assertBlocked=(result,reason)=>{
+  assert.equal(result.downloads.length,0,result.message);
+  assert.match(result.message,reason);
+};
+const storage=memoryStorage(), first=makeLineup("NBA",60000), second=makeLineup("NBA",60000,20);
+const initial=await run([first],fixture("NBA"),storage);
+assert.equal(initial.downloads.length,1,initial.message);
+assert.equal(initial.history.length,1);
+assert.equal(initial.history[0].status,"exported_not_confirmed");
+assert.equal(initial.downloads[0].filename,"UPLOAD-TO-FANDUEL-123-456.csv");
+const firstIds=first.picks.map(({player})=>player.id);
+const refreshed=fixture("NBA",firstIds);
+assertBlocked(await run([first],refreshed,storage),/duplicates an existing roster|already exported/);
+const next=await run([second],refreshed,storage);
+assert.equal(next.downloads.length,1,next.message);
+assert.equal(next.history.length,2);
+const [header,...rows]=csvRecords(next.downloads[0].csv);
+assert.deepEqual(header,csvRecords(refreshed.source)[0]);
+const submitted=rows.filter(r=>r[0]);
+assert.deepEqual(submitted.map(r=>r[0]),["100","101"]);
+assert.deepEqual(submitted[0].slice(4,13),firstIds);
+assert.deepEqual(submitted[1].slice(4,13),second.picks.map(({player})=>player.id));
+assert.ok(rows.some(r=>r.includes("123-999:Catalog player")));
+assert.deepEqual(rows.map(r=>r.at(-1)).filter(Boolean),csvRecords(refreshed.source).slice(1).map(r=>r.at(-1)).filter(Boolean));
+const priorOnly=memoryStorage();
+saveFanDuelExport(priorOnly,refreshed,contestId,fillFanDuelEntries(refreshed,contestId,[second]),Date.now(),Infinity);
+assertBlocked(await run([second],fixture("NBA"),priorOnly),/already exported/);
+for (const age of [7200001,null,-180000]) assertBlocked(await run([makeLineup("NBA",age)],fixture("NBA")),/Projection expired|held out/);
+assertBlocked(await run([makeLineup("NBA",7300000,0,null)],fixture("NBA")),/Projection expired|held out/);
+assertBlocked(await run([first],fixture("NBA"),memoryStorage(),Date.now()-1),/slate has locked/);
+assert.equal((await run([makeLineup("NFL",7300000)],fixture("NFL"))).downloads.length,1);
 
 const refreshSource=ui.slice(ui.indexOf("async function refreshSavedProjections("),ui.indexOf("async function loadPublicPool("));
 const refreshWith=fetch=>Function("fetch",refreshSource+";return refreshSavedProjections")(fetch);
@@ -68,3 +116,5 @@ assert.equal(await unavailable(current,"123",signal,now),current);
 assert.equal(calls,0);
 assert.equal(await unavailable(saved,"123",signal,now),saved);
 assert.equal(calls,1);
+
+console.log("FanDuel export click recheck passed (offline, real CSV and history helpers).");
