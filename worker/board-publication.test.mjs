@@ -13,7 +13,7 @@ const row={player:"Example Player",playerId:"p",league:"NBA",eventId:"g",market:
   quotes:[{book:"unibet",over:-120,under:105,at:iso(-60000)},{book:"fanduel",over:-125,under:110,at:iso(-60000)}],
   blockers:["history_unverified"]};
 
-test("large cached board materializes once per refresh coordinator, cache reads never fetch a provider",async t=>{
+test("large cached board is isolated from collection, cache reads never fetch a provider",async t=>{
   let now=start,reads=0;
   t.mock.method(Date,"now",()=>now);
   const network=t.mock.method(globalThis,"fetch",async()=>{throw Error("no live provider calls")});
@@ -23,7 +23,13 @@ test("large cached board materializes once per refresh coordinator, cache reads 
     if(key==="free-board/v1"){reads++;return snapshot;}return null;
   }}};
   const coordinator=new PrizePicksRefresh({storage:new Map()},env);
-  env.PRIZEPICKS_REFRESH={getByName:()=>({fetch:(url,init)=>coordinator.fetch(new Request(url,init))})};
+  const writer=new PrizePicksRefresh({storage:new Map()},env);
+  const routes=[];
+  env.PRIZEPICKS_REFRESH={getByName:name=>({fetch:(url,init)=>{
+    routes.push([name,new URL(url).pathname]);
+    const target=name==="board-publication-v1"?coordinator:writer;
+    return target.fetch(new Request(url,init));
+  }})};
   const read=()=>worker.fetch(new Request("https://api.test/api/prizepicks/picks?cached=1"),env);
   const responses=await Promise.all([read(),read(),read()]);
   const bodies=await Promise.all(responses.map(r=>r.json()));
@@ -36,7 +42,11 @@ test("large cached board materializes once per refresh coordinator, cache reads 
   now+=20000;
   assert.deepEqual((await (await read()).json()).topTen,[]);
   snapshot={checkedAt:new Date(now).toISOString(),offers:[{...row,quoteExpiry:now+60000}]};
-  coordinator.invalidateBoard();
+  assert.equal(writer.feedCache,null);
+  assert.ok(routes.every(([name])=>name==="board-publication-v1"));
+  await writer.invalidatePublication();
+  assert.deepEqual(routes.at(-1),["board-publication-v1","/invalidate"]);
+  assert.equal(coordinator.feedCache,null);
   assert.equal((await (await read()).json()).topTen.length,1);
   assert.equal(reads,2); assert.equal(network.mock.callCount(),0);
 });

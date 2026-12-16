@@ -547,6 +547,11 @@ function refreshCoordinator(env) {
   return env.PRIZEPICKS_REFRESH.getByName("nba-board");
 }
 
+// Keep collection state and the large publication cache in different Durable Objects.
+function publicationCoordinator(env) {
+  return env.PRIZEPICKS_REFRESH.getByName("board-publication-v1");
+}
+
 async function runPrizePicksRefresh(env,scheduledTime,{
   recoveryTime,reserve = scheduledAt => claimPregameRefresh(env,scheduledAt)
 } = {}) {
@@ -643,10 +648,18 @@ export class PrizePicksRefresh {
     this.feedCache = this.feedPending = this.publication = null;
   }
 
+  async invalidatePublication() {
+    this.invalidateBoard();
+    // Cache invalidation is best effort; readers also expire within one minute.
+    try { await publicationCoordinator(this.env).fetch("https://refresh.internal/invalidate",{method:"POST"}); }
+    catch { console.log("Publication invalidation deferred to cache expiry"); }
+  }
+
   async cachedFeed() {
     const now=Date.now();
     if(this.feedCache?.until>now) return this.feedCache.feed;
     if(this.feedPending) return this.feedPending;
+    this.feedCache=null;
     const generation=this.generation;
     const pending=(async()=>{
       const feed=await deliveryFeed(this.env);
@@ -678,8 +691,9 @@ export class PrizePicksRefresh {
   }
 
   async refreshFreeBoard(...args) {
+    this.invalidateBoard();
     try {return await collectFreeBoard(...args);}
-    finally {this.invalidateBoard();}
+    finally {await this.invalidatePublication();}
   }
 
   async reserve(scheduledAt,recoveryTime,protectedSlots=0) {
@@ -708,6 +722,10 @@ export class PrizePicksRefresh {
 
   async fetch(request) {
     const url=new URL(request.url);
+    if(url.pathname==="/invalidate" && request.method==="POST") {
+      this.invalidateBoard();
+      return new Response(null,{status:204});
+    }
     if(url.pathname==="/published") {
       // Public reads perform no live sports-provider request. Serialize once
       // inside the coordinator rather than rebuilding a large board per poll.
@@ -768,7 +786,7 @@ export class PrizePicksRefresh {
       const retryAt=await this.storage.get("researchRetryAt");
       if (retryAt>Date.now()) return new Response(null,{status:204});
       const resume=await refreshPropResearchFeed(this.env);
-      this.invalidateBoard();
+      await this.invalidatePublication();
       if (resume) await this.storage.put("researchRetryAt",resume);
       return new Response(null,{status:204});
     }
@@ -787,7 +805,7 @@ export class PrizePicksRefresh {
       return new Response(null,{status:204});
     } finally {
       this.pending = null;
-      this.invalidateBoard();
+      await this.invalidatePublication();
     }
   }
 }
@@ -860,7 +878,7 @@ export default {
       if (["06:00","06:30","07:00","09:00"].includes(pacificClock.format(propSlot))) {
         // Cache-only observability; do not obtain extra provider quotes.
         const {picks,topTen,topTenByTier,status,checkedAt,offerCount,later}=env.PRIZEPICKS_REFRESH
-          ? await (await refreshCoordinator(env).fetch("https://refresh.internal/published")).json()
+          ? await (await publicationCoordinator(env).fetch("https://refresh.internal/published")).json()
           : publishPicks(await deliveryFeed(env));
         console.log("Pacific delivery check",JSON.stringify({at:pacificClock.format(propSlot),
           status,checkedAt,offerCount,later,topTen:topTen.length,goblins:topTenByTier.goblin.length,demons:topTenByTier.demon.length,verified:picks.length}));
@@ -934,7 +952,7 @@ export default {
       const query=new URL(request.url).searchParams.get("player")??"";
       if(env.PRIZEPICKS_REFRESH) {
         try {
-          const res=await refreshCoordinator(env).fetch("https://refresh.internal/lookup?player="+encodeURIComponent(query.slice(0,100)));
+          const res=await publicationCoordinator(env).fetch("https://refresh.internal/lookup?player="+encodeURIComponent(query.slice(0,100)));
           return new Response(res.body,{status:res.status,headers:{"Content-Type":"application/json","Access-Control-Allow-Origin":ORIGIN,"Cache-Control":"no-store"}});
         } catch {return json({status:"unavailable",rows:[]},503);}
       }
@@ -944,11 +962,10 @@ export default {
     if (path === "/api/prizepicks/picks") {
       try {
         if(env.PRIZEPICKS_REFRESH) {
-          const coordinator=refreshCoordinator(env);
-          const res=await coordinator.fetch("https://refresh.internal/published");
+          const res=await publicationCoordinator(env).fetch("https://refresh.internal/published");
           const retry=Number(res.headers.get("X-LPPE-Retry-Slot"));
           if(!new URL(request.url).searchParams.has("cached")&&retry>0&&Date.now()-retry>=60000&&ctx)
-            ctx.waitUntil(coordinator.fetch("https://refresh.internal/retry-free-board",{method:"POST",body:String(retry)}));
+            ctx.waitUntil(refreshCoordinator(env).fetch("https://refresh.internal/retry-free-board",{method:"POST",body:String(retry)}));
           return new Response(res.body,{status:res.status,headers:{"Content-Type":"application/json","Access-Control-Allow-Origin":ORIGIN,"Cache-Control":"no-store"}});
         }
         const feed=await deliveryFeed(env);
