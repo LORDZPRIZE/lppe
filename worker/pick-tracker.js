@@ -1,3 +1,4 @@
+import {captureTopTen,topTenPerformance} from "./top-ten-performance.js";
 import {measurements,firstPublications,pairedScores} from "./prop-performance.js";
 import {researchQuality} from "./research-quality.js";
 import {wilsonInterval} from "../fanduel-contest-metrics.js";
@@ -15,6 +16,7 @@ const id=o=>JSON.stringify([o.sport,String(o.eventId),o.period,o.playerId?["id",
 export function capture(state,snapshot,now) {
   const board=publishPicks({status:"current",...snapshot},now);
 
+  captureTopTen(state,board,now);
   const byKey=new Map(state.rows.map(row=>[id(row),row]));
   const keyFor=o=>JSON.stringify([o.league,o.eventId,o.playerId,o.player,o.market,o.period,o.side,o.line,o.eventStart,o.observedAt]);
   const sections=new Set(Object.values(board.leaders??{}).flat().map(keyFor));
@@ -124,10 +126,12 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
   const state=await kv.get(key,"json")??{rows:[]};
   // Preserve old segments separately before rolling the current sample.
   const archived=state.rows.filter(r=>now-r.capturedAt>=30*24*hour);
-  if(archived.length) {
+  const archivedTop=(state.topTenRows??[]).filter(r=>now-r.capturedAt>=30*24*hour);
+  if(archived.length||archivedTop.length) {
     state.archivedTotals??={};
     for(const r of archived) state.archivedTotals[r.result]=(state.archivedTotals[r.result]??0)+1;
-    await kv.put(key+"/archive/"+archived[0].capturedAt,JSON.stringify(archived));
+    await kv.put(key+"/archive/"+(archived[0]??archivedTop[0]).capturedAt,JSON.stringify([...archived,...archivedTop]));
+    state.topTenRows=(state.topTenRows??[]).filter(r=>now-r.capturedAt<30*24*hour);
     state.rows=state.rows.filter(r=>now-r.capturedAt<30*24*hour);
   }
   capture(state,snapshot,now);
@@ -137,6 +141,19 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
   const first=due[0];
   if(grade && first) {
     const box=await lookup(first.sport+"/events/"+first.eventId+"/stats");
+    // Reuse the exact final already requested for the original tracker.
+    for(const row of state.topTenRows??[]) {
+      if(row.sport!==first.sport||String(row.eventId)!==String(first.eventId)||row.eventStart!==first.eventStart) continue;
+      const updated={...row,result:"pending"};
+      settle(updated,box,now);
+      if(updated.result==="pending") continue;
+      if(row.result==="pending"||row.result==="unresolved"||
+         (Number.isFinite(updated.actual)&&Number.isFinite(row.actual)&&updated.actual!==row.actual)) {
+        if(Number.isFinite(row.actual)&&row.actual!==updated.actual)
+          (row.corrections??=[]).push({actual:row.actual,result:row.result,gradedAt:row.gradedAt});
+        Object.assign(row,updated);
+      }
+    }
     // A single final can settle multiple rows, including ones on cooldown.
     for(const row of state.rows) if(row.sport===first.sport &&
         String(row.eventId)===String(first.eventId) && row.eventStart===first.eventStart &&
@@ -156,6 +173,7 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
       if(row.result==="pending" && now-Date.parse(row.eventStart)>72*hour) row.result="unresolved";
     }
   }
+  for(const row of state.topTenRows??[]) if(row.result==="pending"&&now-Date.parse(row.eventStart)>72*hour) row.result="unresolved";
   const lifetime={...state.archivedTotals};
   for(const row of state.rows) {
     lifetime[row.result]=(lifetime[row.result]??0)+1;
@@ -173,6 +191,7 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
   await kv.put(key,JSON.stringify(state));
   snapshot.models=compareModels(state.rows,now);
   snapshot.models.lifetime=lifetime;
+  snapshot.models.topTenPerformance=topTenPerformance(state.topTenRows??[],now);
   snapshot.models.byPublication=summarize(versions);
   snapshot.models.probabilityScores=pairedScores(published,now);
   snapshot.models.study=measurements(published,now);
