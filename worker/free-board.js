@@ -128,7 +128,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
   const checkedAt=new Date().toISOString();
   const candidates=[],coverageChecks=[];
   let headroom=false;
-  const previous=focus?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
+  let previous=focus?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
   if(focus && (!previous||previous.slot!==slot-900000||!Object.values(feeds).includes(focus))) return;
   async function extra(path,root=false) {
     if(Date.now()<Number(await storage.get("propLineResume")??0)) return null;
@@ -162,16 +162,19 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
       }
       if(!response.ok) {reports[league]="HTTP "+response.status;continue;}
       stage="response";
-      const body=await response.json();
-      const rows=[body,body?.events,body?.data,body?.data?.events,body?.odds,body?.data?.odds,body?.results].find(Array.isArray);
+      let body=await response.json();
+      let rows=[body,body?.events,body?.data,body?.data?.events,body?.odds,body?.data?.odds,body?.results].find(Array.isArray);
       if(!rows) {reports[league]="unexpected odds format";continue;}
       stage="parse";
       const {lines,quotes}=parseSport(rows,league,Date.now());
+      const rowCount=rows.length;
+      const starts=new Map(rows.map(g=>[String(g.id),g.commence_time]));
+      // Release the full provider payload before building indexes and history.
+      rows=null;body=null;
       let prices=priceIndex(quotes,Date.now()),compare=comparisons(quotes,Date.now());
       const roster=lines.length && ["nba","nhl","nfl"].includes(league) ? await extra(sport+"/lineups"):null;
       // Keep explicit inactive declarations separate from injury report timestamps.
       if(roster?.games) {
-        const starts=new Map(rows.map(g=>[String(g.id),g.commence_time]));
         holds[league]=[];
         for(const game of roster.games) for(const club of game.teams??[]) {
           const start=starts.get(String(game.event_id));
@@ -184,10 +187,11 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
           }
         }
       }
+      stage="evidence";
       const injuries=lines.length && league!=="esports" ? await latestLiveAvailability(env,league):null;
       const checks=lines.map(line=>confirmed(line,roster,injuries,Date.now()));
       const participants=new Map();
-      let profiles=[],assessed=[],defense=[],outs=[],gameHolds=[];
+      let profiles=[],defense=[],outs=[],gameHolds=[],assess=()=>null;
       if(league==="nba" && lines.length && quotes.length) {
         try {
           const context=await loadContext({lines},{cachedQuotesOnly:true,rotate:true});
@@ -239,13 +243,17 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
             if(!byPlayer.has(k)) byPlayer.set(k,[]);
             byPlayer.get(k).push(q);
           }
-          assessed=lines.map(line=>line.sides[0].tier==="standard"&&!line.expanded?
-            assessOffers([line],{...context,availability,quotes:(byPlayer.get(normal(line.player))??[]).filter(q=>String(q.eventId)===String(line.eventId)&&(!line.playerId||!q.playerId||String(line.playerId)===String(q.playerId)))},Date.now())[0]:null);
+          assess=line=>line.sides[0].tier==="standard"&&!line.expanded?
+            assessOffers([line],{...context,availability,quotes:(byPlayer.get(normal(line.player))??[]).filter(q=>String(q.eventId)===String(line.eventId)&&(!line.playerId||!q.playerId||String(line.playerId)===String(q.playerId)))},Date.now())[0]:null;
         } catch {reports[league]="evidence unavailable";}
       }
+      stage="assemble";
       const alternateQuotes=[];
       for(const [i,line] of lines.entries()) {
-        const [offer]=flatten([line],[assessed[i]],Date.now());
+        // Only keep one full NBA assessment (including its history) at a time.
+        let assessment=null;
+        try {assessment=assess(line);} catch {reports[league]="evidence unavailable";}
+        const [offer]=flatten([line],[assessment],Date.now());
         if(!offer) continue;
         const price=consensus(line,prices,Date.now()),availability=checks[i];
         if(availability.until && availability.until<=Date.now()) availability.reason="availability_unverified";
@@ -263,11 +271,11 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
         if(league==="nba"&&!line.expanded) {
           const extraHolds=[];
           if(contextHold(line,gameHolds)) extraHolds.push("availability_hold");
-          const model=assessed[i]?.forecasts?.stats?.[line.sides[0].side];
+          const model=assessment?.forecasts?.stats?.[line.sides[0].side];
           if(Number.isFinite(model)&&Number.isFinite(price.score)) offer.modelGap=Math.abs(model-price.score);
-          if(assessed[i]?.availableUntil>Date.now()) {
-            offer.confirmedUntil=assessed[i].availableUntil;
-            offer.clearance??=assessed[i].starter?"Confirmed starter":"Game report available";
+          if(assessment?.availableUntil>Date.now()) {
+            offer.confirmedUntil=assessment.availableUntil;
+            offer.clearance??=assessment.starter?"Confirmed starter":"Game report available";
             delete offer.rosterIssue;
           }
           if(availability.until && line.team && team(availability.club)!==line.team) extraHolds.push("player_id_conflict");
@@ -277,8 +285,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
           if(line.line%1!==.5) extraHolds.push("push_possible");
           if(!line.id) extraHolds.push("missing_projection_id");
           if(availability.reason==="ambiguous_player") extraHolds.push(availability.reason);
-          if(assessed[i]?.history?.length>=4) {
-            const h=assessed[i];
+          if(assessment?.history?.length>=4) {
+            const h=assessment;
             const indices={"points":[0],"rebounds":[1],"assists":[2],"three-pointers":[3],"points + rebounds + assists":[0,1,2]}[h.stat];
             if(indices) {
               const values=h.history.map(g=>indices.reduce((sum,j)=>sum+g.values[j],0)).filter(Number.isFinite);
@@ -338,8 +346,9 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
           days.set(day,count+1);entry.offer.quotes=entry.prices;
         }
       }
-      reports[league]??=lines.length?"current":rows.length?"no fresh matching lines":"no events";
+      reports[league]??=lines.length?"current":rowCount?"no fresh matching lines":"no events";
     } catch (err) {reports[league]=stage+" "+(err?.name==="TimeoutError"?"timeout":"failed");}
+    console.log("Free board sport",JSON.stringify({league,report:reports[league],sides:offers.length}));
   }
   for(const [league,sport] of Object.entries(feeds))if(reports[league])
     coverageChecks.push(oddsObservation(sport,offers,reports[league],Date.now()));
@@ -391,6 +400,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
   }
   const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),focus?0:reserved?1:3-exploration);
   historyStats.exploration=exploration;
+  candidates.length=0;
   if(focus) {
     const league=Object.keys(feeds).find(k=>feeds[k]===focus);
     if(!["current","no events","no fresh matching lines"].includes(reports[league])) return;
@@ -403,13 +413,18 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
     const prior=previous??await env.PRIZEPICKS_BOARD.get(key,"json");
     if(Array.isArray(prior?.offers)) {movement(offers,prior.offers);openingLines(offers,prior.offers);}
   } catch { console.log("Prior board unavailable"); }
+  previous=null;
   const snapshot={checkedAt,offers,reports,slot,historyStats,focus,coverageChecks,version:4};
-  try {snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now(),!focus);}
-  catch { console.log("Pregame tracker unavailable"); }
   try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
   catch {console.log("Roster supplement unavailable");}
+  // Make current lines durable before potentially expensive archive grading.
+  // If the isolate resets afterwards, the public reader still has the board.
   await env.PRIZEPICKS_BOARD.put(key,JSON.stringify(snapshot),{expirationTtl:7200});
   console.log("Free board",JSON.stringify({checkedAt,reports,sides:offers.length}));
+  try {
+    snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now(),!focus);
+    await env.PRIZEPICKS_BOARD.put(key,JSON.stringify(snapshot),{expirationTtl:7200});
+  } catch {console.log("Pregame tracker unavailable; current board retained");}
 }
 
 export async function combinedFeed(env,readBoard,now=Date.now()) {
