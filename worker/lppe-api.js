@@ -690,10 +690,48 @@ export class PrizePicksRefresh {
     return body;
   }
 
-  async refreshFreeBoard(...args) {
+  async refreshFreeBoard(env,slot,context,storage,focus=null) {
     this.invalidateBoard();
-    try {return await collectFreeBoard(...args);}
+    // Isolate sport-specific provider payloads and indexes from the
+    // accumulated cross-sport board, retaining the central slot/quota ledger.
+    const collectSport=env.PRIZEPICKS_REFRESH?async input=>{
+      const res=await env.PRIZEPICKS_REFRESH.getByName("free-sport-v1/"+input.league).fetch("https://refresh.internal/collect-sport",{
+        method:"POST",body:JSON.stringify(input)});
+      if(!res.ok) throw Error("Sport collector "+res.status);
+      return res.json();
+    }:null;
+    try {return await collectFreeBoard(env,slot,context,storage,focus,{collectSport});}
     finally {await this.invalidatePublication();}
+  }
+
+  async retryFreeBoard(slot,now=Date.now()) {
+    const day=new Date(now).toISOString().slice(0,10);
+    const state=await this.storage.get("boardRecovery");
+    const count=state?.day===day?state.count:0;
+    if (this.env.PROPLINE_API_KEY && !this.env.PROP_RESEARCH_FEED_URL &&
+        slot===await this.storage.get("researchSlot") && freeBoardDue(slot) &&
+        now-slot>=60000 && now-slot<1800000 && count<2 && state?.slot!==slot &&
+        now>=Number(await this.storage.get("propLineResume")??0)) {
+      // The two previously reserved recovery slots are shared with evening
+      // collection and public recovery. Claim before making any requests.
+      await this.storage.put("boardRecovery",{day,count:count+1,slot});
+      await this.refreshFreeBoard(this.env,slot,(board,options)=>loadPropContext(this.env,board,options),this.storage);
+      return true;
+    }
+    return false;
+  }
+
+  async publishedFreeSlot(slot) {
+    if(Number(await this.storage.get("freeBoardPublishedSlot")??0)>=slot) return true;
+    // Deployment migration: older releases did not persist a slot marker.
+    // An already-saved full OR partial board is sufficient to avoid extra calls.
+    try {
+      for(const key of ["free-board/v1","free-board/partial-v1"]) {
+        const snapshot=await this.env.PRIZEPICKS_BOARD.get(key,"json");
+        if(Number(snapshot?.slot)>=slot) return true;
+      }
+      return false;
+    } catch {return true;} // Unknown storage state: fail closed on extra provider use.
   }
 
   async reserve(scheduledAt,recoveryTime,protectedSlots=0) {
@@ -743,26 +781,37 @@ export class PrizePicksRefresh {
         return json({status:feed.status,rows:diagnose(feed,url.searchParams.get("player")??"",Date.now())});
       } catch {return json({status:"unavailable",rows:[]},503);}
     }
+    if(url.pathname==="/collect-sport" && request.method==="POST") {
+      const {league,slot,resumeAt,headroom}=await request.json();
+      if(!this.env.PROPLINE_API_KEY||!Number.isFinite(slot)||!["nfl","cfb","nba","wnba","ncaam","ncaaw","mlb","nhl","esports"].includes(league))
+        return new Response(null,{status:400});
+      // All entitlement and retry decisions remain with the writer. The
+      // shard inherits its cooldown; it never schedules an independent poll.
+      const local=new Map([["propLineResume",Number(resumeAt)||0]]);
+      local.put=local.set;
+      const result=await collectFreeBoard(this.env,slot,(b,opt)=>loadPropContext(this.env,b,opt),local,null,
+        {only:league,initialHeadroom:headroom===true});
+      return json(result);
+    }
     if (url.pathname==="/retry-free-board") {
-      const slot=Number(await request.text());
-      const now=Date.now();
-      const day=new Date(now).toISOString().slice(0,10);
-      const state=await this.storage.get("boardRecovery");
-      const count=state?.day===day?state.count:0;
-      if (this.env.PROPLINE_API_KEY && !this.env.PROP_RESEARCH_FEED_URL &&
-          slot===await this.storage.get("researchSlot") && freeBoardDue(slot) &&
-          now-slot>=60000 && now-slot<1800000 && count<2 && state?.slot!==slot) {
-        await this.storage.put("boardRecovery",{day,count:count+1,slot});
-        await this.refreshFreeBoard(this.env,slot,(board,options)=>loadPropContext(this.env,board,options),this.storage);
-      }
+      await this.retryFreeBoard(Number(await request.text()));
       return new Response(null,{status:204});
     }
     if (new URL(request.url).pathname==="/close-review") {
       const slot=Number(await request.text()),plan=await this.storage.get("closeReview");
-      if(this.env.PROPLINE_API_KEY && !this.env.PROP_RESEARCH_FEED_URL && plan?.slot===slot && plan.sport &&
-         Date.now()>=slot && Date.now()-slot<600000 && await this.storage.get("researchSlot")===slot-900000) {
-        await this.storage.put("closeReview",{slot,sport:null});
-        await this.refreshFreeBoard(this.env,slot,(b,opt)=>loadPropContext(this.env,b,opt),this.storage,plan.sport);
+      const now=Date.now(),previous=slot-900000;
+      if(this.env.PROPLINE_API_KEY && !this.env.PROP_RESEARCH_FEED_URL &&
+         now>=slot && now-slot<600000 && await this.storage.get("researchSlot")===previous) {
+        const published=await this.publishedFreeSlot(previous);
+        if(plan?.slot===slot && plan.sport && published) {
+          await this.storage.put("closeReview",{slot,sport:null});
+          await this.refreshFreeBoard(this.env,slot,(b,opt)=>loadPropContext(this.env,b,opt),this.storage,plan.sport);
+        } else if(!published && new Date(previous).getUTCDate()===new Date(slot).getUTCDate()) {
+          // Recover a failed full scan on an existing quarter-hour invocation.
+          // Do not add a cron, cross the UTC budget boundary, or use a paid feed.
+          console.log("Recovering unpublished free-board slot",new Date(previous).toISOString());
+          await this.retryFreeBoard(previous,now);
+        }
       }
       return new Response(null,{status:204});
     }

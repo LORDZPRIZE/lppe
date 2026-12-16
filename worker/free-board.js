@@ -15,7 +15,7 @@ import {latestLiveAvailability,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team,canonicalPropBook} from "./prop-evidence.js";
 import {readPropResearchFeed} from "./prop-research-feed.js";
 
-const key="free-board/v1";
+const key="free-board/v1",checkpointKey="free-board/partial-v1";
 const feeds={...PROPLINE_SPORTS,esports:"esports"};
 const fresh=(at,now)=>typeof at==="string" && /(?:Z|[+-]\d\d:\d\d)$/.test(at) && Date.parse(at)<=now && now-Date.parse(at)<1800000;
 const active=o=>o && !o.suspended_at && !o.suspended && !o.is_suspended && !o.restricted && !o.is_restricted &&
@@ -25,17 +25,23 @@ function contextHold(line,holds) {
   return holds.some(r=>normal(r.player)===normal(line.player)&&Date.parse(r.eventStart)===Date.parse(line.eventStart));
 }
 
-export function parseSport(rows,leagueKey,now) {
+export function parseSport(rows,leagueKey,now,relevantOnly=false) {
   const sport=explorationRotation.includes(leagueKey)?leagueKey:feeds[leagueKey];
   if(!sport)return {lines:[],quotes:[]};
   const sportCode=({ncaam:"CBB",ncaaw:"WCBB"})[leagueKey]??leagueKey.toUpperCase();
   const map=markets[sport.split("_")[0]];
   const lines=[],quotes=[],books=new Set(propLineBooksFor(sport));
+  if(relevantOnly && new Set(rows.map(g=>String(g?.id))).size!==rows.length) relevantOnly=false;
   for(const game of rows) {
     if(!active(game) || game.sport_key!==sport || !game.id || !(Date.parse(game.commence_time)>now)) continue;
     const league=sport==="esports"?prizePicksLeague(game.tour):sport.startsWith("soccer_")?"SOCCER":sport==="mma_ufc"?"MMA":sportCode;
     if(!league) continue;
-    for(const book of game.bookmakers??[]) {
+    // In live collection, only retain quotes that can contribute to a PP
+    // exact-line comparison or same-market standard line comparison.
+    const relevant=new Set(),standardMarkets=new Set();
+    const booksForGame=game.bookmakers??[];
+    const ordered=relevantOnly?[...booksForGame.filter(b=>b.key==="prizepicks"),...booksForGame.filter(b=>b.key!=="prizepicks")]:booksForGame;
+    for(const book of ordered) {
       if(!active(book) || book.same_prices_as || (book.key!=="prizepicks" && !books.has(book.key))) continue;
       for(const m of book.markets??[]) {
         if(!active(m) || !Object.hasOwn(map,m.key) || !fresh(m.last_update,now) ||
@@ -51,11 +57,16 @@ export function parseSport(rows,leagueKey,now) {
           const side=o.name==="Over"?"more":"less";
           const row={league,eventId:game.id,playerId:o.player_id,player:o.description.trim(),market:map[m.key].label,line:o.point,
             eventStart:game.commence_time,period:sport==="esports"?"Map 1":"Full game"};
+          const marketKey=normal(row.player)+"|"+row.market+"|"+row.period;
+          const exactKey=marketKey+"|"+row.line;
           if(book.key==="prizepicks") {
             const tier=o.dfs_odds_type??m.dfs_odds_type;
             if(!["standard","goblin","demon"].includes(tier) || (tier!=="standard" && side==="less" && o.dfs_odds_type!==tier)) continue;
+            relevant.add(exactKey);
+            if(tier==="standard") standardMarkets.add(marketKey);
             lines.push({...row,...(map[m.key].expanded?{expanded:true}:{}),homeName:game.home_team,awayName:game.away_team,team:team(game.home_team),opponent:team(game.away_team),id:o.book_outcome_id,observedAt:m.last_update,sides:[{side,tier}]});
-          } else if(Number.isFinite(o.price) && Math.abs(o.price)>=100) {
+          } else if(Number.isFinite(o.price) && Math.abs(o.price)>=100 &&
+            (!relevantOnly||relevant.has(exactKey)||standardMarkets.has(marketKey))) {
             quotes.push({...row,eventId:game.id,homeTeam:game.home_team,awayTeam:game.away_team,
               bookmakerKey:book.key==="hardrock"?"hardrockbet":book.key,bookmaker:book.title,americanOdds:o.price,updatedAt:m.last_update,side:side.toUpperCase()});
           }
@@ -123,13 +134,13 @@ export function flatten(lines,assessments,now) {
 
 // One coordinated poll per selected slot. Never use the synthetic DFS price
 // as independent evidence. Store only the selections, not the book payload.
-export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) {
+export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,initialHeadroom=false}={}) {
   const reports={},offers=[],holds={};
   const checkedAt=new Date().toISOString();
   const candidates=[],coverageChecks=[];
-  let headroom=false;
-  let previous=focus?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
-  if(focus && (!previous||previous.slot!==slot-900000||!Object.values(feeds).includes(focus))) return;
+  let headroom=initialHeadroom,shardFailure=false;
+  let previous=focus&&!only?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
+  if(focus && !only && (!previous||previous.slot!==slot-900000||!Object.values(feeds).includes(focus))) return;
   async function extra(path,root=false) {
     if(Date.now()<Number(await storage.get("propLineResume")??0)) return null;
     try {
@@ -145,7 +156,39 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
     } catch {return null;}
   }
   for(const [league,sport] of Object.entries(feeds)) {
-    if(focus&&sport!==focus) continue;
+    if((only&&league!==only)||(focus&&sport!==focus)) continue;
+    if(collectSport) {
+      try {
+        const resumeAt=Number(await storage.get("propLineResume")??0);
+        const result=await collectSport({league,slot,resumeAt,headroom});
+        if(result.resumeAt>resumeAt) await storage.put("propLineResume",result.resumeAt);
+        headroom=result.headroom;
+        reports[league]=result.report;
+        if(result.holds) holds[league]=result.holds;
+        for(const c of result.candidates) {
+          const offer=result.offers[c.index];
+          if(offer) candidates.push({offer,line:c.line,sport,price:{...c.price,prices:offer.quotes??[]},availability:c.availability});
+        }
+        // Avoid spread argument limits on large slates.
+        for(const offer of result.offers) offers.push(offer);
+      } catch {
+        reports[league]="collector failed";
+        // Unknown headroom after a crashed shard: suppress speculative exploration.
+        headroom=false;shardFailure=true;
+      }
+      console.log("Free board sport",JSON.stringify({league,report:reports[league],sides:offers.length}));
+      // Keep a partial same-slot recovery snapshot once the first major
+      // sports have published. Do not replace the previous full board or
+      // its movement history until the entire collection completes.
+      if(!focus&&league==="nba"&&offers.length) {
+        try {
+          const checks=Object.entries(feeds).filter(([l])=>reports[l]).map(([l,s])=>oddsObservation(s,offers,reports[l],Date.now()));
+          await env.PRIZEPICKS_BOARD.put(checkpointKey,JSON.stringify({checkedAt,offers,reports,slot,coverageChecks:checks,version:4,incomplete:true}),{expirationTtl:7200});
+          console.log("Free board checkpoint",JSON.stringify({slot,sides:offers.length}));
+        } catch {console.log("Partial free board checkpoint unavailable");}
+      }
+      continue;
+    }
     const map=markets[sport.split("_")[0]];
     if(Date.now()<Number(await storage.get("propLineResume")??0)) {reports[league]="cooldown";continue;}
     let stage="request";
@@ -166,7 +209,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
       let rows=[body,body?.events,body?.data,body?.data?.events,body?.odds,body?.data?.odds,body?.results].find(Array.isArray);
       if(!rows) {reports[league]="unexpected odds format";continue;}
       stage="parse";
-      const {lines,quotes}=parseSport(rows,league,Date.now());
+      const {lines,quotes}=parseSport(rows,league,Date.now(),true);
       const rowCount=rows.length;
       const starts=new Map(rows.map(g=>[String(g.id),g.commence_time]));
       // Release the full provider payload before building indexes and history.
@@ -350,6 +393,15 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
     } catch (err) {reports[league]=stage+" "+(err?.name==="TimeoutError"?"timeout":"failed");}
     console.log("Free board sport",JSON.stringify({league,report:reports[league],sides:offers.length}));
   }
+  if(only) {
+    const index=new Map(offers.map((o,i)=>[o,i]));
+    return {offers,report:reports[only]??"unavailable",holds:holds[only],headroom,
+      resumeAt:Number(await storage.get("propLineResume")??0),
+      candidates:candidates.map(({offer,line,price,availability})=>{
+        const {rolling,...compactLine}=line,{prices,...compactPrice}=price;
+        return {index:index.get(offer),line:compactLine,price:compactPrice,availability};
+      })};
+  }
   for(const [league,sport] of Object.entries(feeds))if(reports[league])
     coverageChecks.push(oddsObservation(sport,offers,reports[league],Date.now()));
   const reserved=focus?null:target(offers.filter(o=>!o.marketResearch),slot);
@@ -362,7 +414,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
     reports.soccer=reports.tennis=reports.mma=reports.pga=reports.motorsport=reports.cricket="not selected in current rotation";
     const reportKey=sport==="golf"?"pga":family;
     reports[reportKey]=headroom?"rotation waiting":"rotation skipped: free quota not confirmed";
-    if(headroom&&Date.now()>=Number(await storage.get("propLineResume")??0)) {
+    if(!shardFailure&&headroom&&Date.now()>=Number(await storage.get("propLineResume")??0)) {
       exploration=1;
       if(discoverySports.includes(sport)){
         // Free, aggregate market inventory, not the paid graded-results API.
@@ -378,7 +430,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
         const rows=[body,body?.events,body?.data?.events,body?.odds,body?.results].find(Array.isArray);
         let status="unavailable";
         if(rows) {
-          const {lines,quotes}=parseSport(rows,sport,Date.now());
+          const {lines,quotes}=parseSport(rows,sport,Date.now(),true);
           const prices=priceIndex(quotes,Date.now());
           for(const line of lines) {
             const [offer]=flatten([line],[],Date.now());
@@ -421,6 +473,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
   // If the isolate resets afterwards, the public reader still has the board.
   await env.PRIZEPICKS_BOARD.put(key,JSON.stringify(snapshot),{expirationTtl:7200});
   console.log("Free board",JSON.stringify({checkedAt,reports,sides:offers.length}));
+  try {await storage.put("freeBoardPublishedSlot",slot);}
+  catch {console.log("Free board publication marker unavailable");}
   try {
     snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now(),!focus);
     await env.PRIZEPICKS_BOARD.put(key,JSON.stringify(snapshot),{expirationTtl:7200});
@@ -431,8 +485,21 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const external=await readPropResearchFeed(env,now);
   if(external.status!=="not_connected" || !env.PRIZEPICKS_BOARD || !env.PRIZEPICKS_API_KEY && !env.PROPLINE_API_KEY) return external;
   const kv=env.PRIZEPICKS_BOARD;
-  let snapshot;
-  try {snapshot=await kv.get(key,"json");} catch { if(!env.PRIZEPICKS_API_KEY) return {status:"unavailable",offers:[]}; }
+  let snapshot,primaryFailed=false;
+  try {snapshot=await kv.get(key,"json");} catch {primaryFailed=true;}
+  // Avoid retaining two large fresh boards at once. The checkpoint is
+  // considered only after the full board expires or is missing.
+  if(!fresh(snapshot?.checkedAt,now)) {
+    const staleStamp=snapshot?.checkedAt;
+    // Expired offers cannot become current again. Keep diagnostic metadata
+    // but release the obsolete large offer array before loading a fallback.
+    if(snapshot?.offers) snapshot={...snapshot,receivedCount:snapshot.offers.length,offers:null};
+    try {
+      const partial=await kv.get(checkpointKey,"json");
+      if(fresh(partial?.checkedAt,now) && (!staleStamp||partial.checkedAt>staleStamp)) snapshot=partial;
+    } catch { /* A checkpoint must never create a provider read. */ }
+  }
+  if(primaryFailed&&!snapshot&&!env.PRIZEPICKS_API_KEY) return {status:"unavailable",offers:[]};
   let board=null;
   if(env.PRIZEPICKS_API_KEY) {
     try {board=await readBoard();} catch { /* Independent free snapshot remains usable. */ }
@@ -467,10 +534,10 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const checkedAt=[native.length?board.lastSuccessfulCheckAt:null,snapshot?.checkedAt].filter(Boolean).sort().at(-1);
   const coreReports=Object.entries(snapshot?.reports??{}).filter(([k])=>!["soccer","tennis","mma","pga","motorsport","cricket"].includes(k)).map(([,v])=>v);
   const failed=live && coreReports.length>=8 &&
-    coreReports.every(v=>["unavailable","request failed","request timeout","response failed","parse failed"].includes(v));
+    coreReports.every(v=>["unavailable","request failed","request timeout","response failed","parse failed","evidence failed","assemble failed","collector failed"].includes(v));
   // Migrate a pre-upgrade snapshot through the same single-slot recovery
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
-  return {received:native.length+(snapshot?.offers?.length??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
+  return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
     checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
