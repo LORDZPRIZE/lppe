@@ -65,3 +65,25 @@ test("free scan starts after current availability cache publication even when ar
   assert.ok(events.includes("availability"));
   assert.ok(events.indexOf("/research")>events.indexOf("availability"));
 });
+
+test("fresh board is persisted even when the historical tracker fails",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const writes=[],kv=new Map(),storage=new Map();
+  storage.put=storage.set;
+  const event={id:"nhl-game",sport_key:"hockey_nhl",commence_time:new Date(now+3600000).toISOString(),home_team:"BOS",away_team:"NYR",
+    bookmakers:[{key:"prizepicks",markets:[{key:"player_shots_on_goal",last_update:new Date(now-1000).toISOString(),
+      outcomes:[{name:"Over",description:"Fixture Player",point:2.5,dfs_odds_type:"standard",player_id:"p"}]}]}]};
+  const provider=t.mock.method(globalThis,"fetch",async url=>Response.json(url.includes("hockey_nhl/odds")?[event]:[]));
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{
+    get:async key=>{if(key==="prop-tracker/v1") {assert.ok(kv.has("free-board/v1"));throw Error("archive unavailable");}return kv.get(key);},
+    put:async(key,v)=>{writes.push(key);kv.set(key,JSON.parse(v));}
+  }};
+  await collectFreeBoard(env,now,()=>assert.fail(),storage);
+  const calls=provider.mock.callCount();
+  const data=await combinedFeed(env,()=>assert.fail(),now);
+  assert.equal(data.status,"current");
+  assert.equal(data.offers[0].player,"Fixture Player");
+  assert.equal(provider.mock.callCount(),calls);
+  assert.equal(writes.filter(k=>k==="free-board/v1").length,1);
+  assert.equal((await combinedFeed(env,()=>assert.fail(),now+1800000)).status,"stale");
+});

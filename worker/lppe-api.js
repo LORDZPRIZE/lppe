@@ -874,7 +874,11 @@ export default {
         catch {console.log("PrizePicks evidence settlement unavailable");}
       }
     };
+    // Do not overlap the two large collectors in the same Durable Object.
+    // Grading and availability remain independent.
+    const nativeRefresh=refresh();
     const research = (async()=>{
+      await nativeRefresh.catch(()=>{});
       if (["06:00","06:30","07:00","09:00"].includes(pacificClock.format(propSlot))) {
         // Cache-only observability; do not obtain extra provider quotes.
         const {picks,topTen,topTenByTier,status,checkedAt,offerCount,later}=env.PRIZEPICKS_REFRESH
@@ -896,7 +900,7 @@ export default {
       } else await refreshPropResearchFeed(env);
     })()
       .catch(() => console.log("Prop research snapshot could not be saved"));
-    await Promise.all([refresh(),extras(),research]);
+    await Promise.all([nativeRefresh,extras(),research]);
   },
   async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") return new Response(null, {status:204,
