@@ -110,3 +110,13 @@ Master cross-reference: items 2, 4, 24, 39, 43, 65–70, 74 remain incomplete pe
 - Existing model scores, approval rules, selection ranking, schedules, and FanDuel functionality unchanged. Native/external-only boards are not covered by this scheduled study. No reconstructed historical predictions or claim of accuracy; missing results may bias the observed sample.
 - Local offline regression: 14/14 targeted tests passed, four new tests for first-capture immutability, exact grading using existing lookups, independent-game calibration, and archive retention. Full CI and production verification required before closing implementation evidence.
 - Checklist priorities for outcome tracking/calibration remain partial until sufficient prospective graded observations exist. Additional authorized league/market and sportsbook feeds are still unverified; no unsupported source was enabled.
+
+## December 15 · PropLine coverage and model validation phase
+
+1. Expanded explicit registry: 40 additional research-only market mappings (31 in existing sport families, five soccer, four tennis), documented goalie-saves alias. One bounded rotating exploratory read uses the existing non-focus history allowance only with free-tier quota headers. No additional paid-tier endpoints, provider keys or quota expansion. Live board availability and all-sport coverage still need confirmation.
+2. Added two independent comparison-book keys (Bovada, BetOnline) to the existing odds request. Preserve exact no-vig matched pairs; reject provider-declared copy books, partial periods and milestone/non-player inputs. Actual returned book coverage varies.
+3. Added sport/market-specific shadow distribution trials (normal yardage and Poisson/overdispersed counts), chronological current-line Brier against empirical baseline and small-sample shrinkage. Do not change the approval threshold or promote a new model on retrospective results.
+4. Extend prospective Top 10 paper grading to explicitly mapped full-game stats; correct signed football yardage and exclude explicit nonparticipants from player history. Piggyback existing final-box reads only, unmatched outcomes remain unresolved.
+5. Record prospective shadow forecasts before start and compare paired model/market Brier on independent games. Real prospective samples, participation evidence and full settlement mapping remain incomplete; no accuracy claim.
+
+Offline regression: six new market/rotation/model tests plus existing coverage, grading and end-to-end mocked cycle tests. Full CI and deployment evidence required before marking implementation complete; no actual sports-provider requests made in tests.

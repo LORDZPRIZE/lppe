@@ -3,7 +3,7 @@ import {commonPrizePicksLeagues,prizePicksLeague} from "../prizepicks-leagues.js
 
 const scheduled = Object.freeze({
   NBA:"nba",NFL:"nfl",MLB:"mlb",NHL:"nhl",WNBA:"wnba",CFB:"cfb",CBB:"ncaam",WCBB:"ncaaw",
-  CS2:"esports",LOL:"esports",VALORANT:"esports",DOTA2:"esports",COD:"esports"
+  SOCCER:"soccer",TENNIS:"tennis",CS2:"esports",LOL:"esports",VALORANT:"esports",DOTA2:"esports",COD:"esports"
 });
 const priceReady=(o,now)=>Number.isFinite(o.consensus?.probability)&&o.consensus.probability>0&&
   o.consensus.probability<1&&Number.isInteger(o.consensus.n)&&o.consensus.n>0&&o.quoteExpiry>now;

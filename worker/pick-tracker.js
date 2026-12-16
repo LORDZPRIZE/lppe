@@ -1,3 +1,4 @@
+import {signedStat} from "./propline-markets.js";
 import {captureTopTen,topTenPerformance} from "./top-ten-performance.js";
 import {measurements,firstPublications,pairedScores} from "./prop-performance.js";
 import {researchQuality} from "./research-quality.js";
@@ -85,7 +86,7 @@ export function settle(row,box,now) {
     if(parts.every(a=>a.length===1 && Number.isSafeInteger(a[0].stat_value) && a[0].stat_value>=0))
       actual=parts.reduce((n,a)=>n+a[0].stat_value,0);
   }
-  if(!Number.isFinite(actual)||actual<0) return;
+  if(!Number.isFinite(actual)||actual<0&&!signedStat(row.sport,row.market)) return;
   row.actual=actual;
   row.result=actual===row.line?"push":(actual>row.line)===(row.side==="MORE")?"win":"loss";
   row.gradedAt=now;

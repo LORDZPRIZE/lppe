@@ -20,3 +20,13 @@
 
 Soccer, tennis, golf, MMA/UFC and unlisted sports lack an established complete free board, market, participant and result mapping here. Do not represent them as verified coverage. No new scraping, subscription or paid odds refresh. An empty slate cannot establish that a sport is unsupported year-round.
 
+
+## December 15 · Expanded PropLine integration
+
+Provider documentation: [market / official stat keys and period semantics](https://prop-line.com/docs), [tennis player markets](https://prop-line.com/tennis-odds-api), [soccer player markets](https://prop-line.com/soccer-odds-api), [shots on target](https://prop-line.com/odds-api/epl/shots-on-target), [pricing](https://prop-line.com/pricing).
+
+- The existing bulk odds request now includes 31 additional research-only market keys across basketball, football, hockey and baseball, plus the documented goalie-saves alias. This does not add separate core odds requests.
+- One exploratory read can replace one of three normal history reads, rotating EPL, La Liga and tennis. Skip during near-lock focus or reserved close review, missing quota headers, paid-plan quota, cooldown or fewer than 25 remaining requests. Read only the existing provider's documented odds endpoint; no paid resolution, historical odds or new API keys.
+- Soccer adds shots, shots on target, fouls committed/drawn, and goalkeeper saves. Tennis adds per-player aces, double faults, games won and break points won. Exclude match totals and period/milestone markets from full-game player grading. These are prospective research integrations, not evidence that PrizePicks posts those sides.
+- Bovada and BetOnline comparison quotes join the seven existing requested books. Reject source-declared copies, gated Caesars/bet365/Circa, DFS synthetic odds, stale prices, unmatched lines and one-sided markets. All comparisons retain existing freshness, exact event/player/line/period and no-vig checks.
+- Free tier advertised at 1,000 daily requests; the actual account entitlement and returned data are not inferred from the documentation. No live paid-provider probe. Golf, combat sports, and additional leagues/markets remain unvalidated.

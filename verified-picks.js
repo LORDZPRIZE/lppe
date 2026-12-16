@@ -1,4 +1,4 @@
-import {panels,evidenceLines} from "./prop-panels.js?v=top-ten-results-20261215";
+import {panels,evidenceLines} from "./prop-panels.js?v=propline-expansion-20261215";
 const clock=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",
   month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
 const readable=s=>s.replaceAll("_"," ");
