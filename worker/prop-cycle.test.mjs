@@ -87,3 +87,96 @@ test("fresh board is persisted even when the historical tracker fails",async t=>
   assert.equal(writes.filter(k=>k==="free-board/v1").length,1);
   assert.equal((await combinedFeed(env,()=>assert.fail(),now+1800000)).status,"stale");
 });
+
+import {PrizePicksRefresh} from "./lppe-api.js";
+import {parseSport} from "./free-board.js";
+import {priceIndex,consensus} from "./sport-checks.js";
+import {comparisons} from "./board-review.js";
+
+test("per-sport isolated collectors preserve cross-sport board despite one crashed shard",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const iso=dt=>new Date(now+dt).toISOString(),mem=new Map(),storage=new Map(),routes=[],calls=[];
+  storage.put=storage.set;
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>mem.get(k),put:async(k,v)=>mem.set(k,JSON.parse(v))}};
+  const shards=new Map();
+  env.PRIZEPICKS_REFRESH={getByName:name=>({fetch:async(url,init)=>{
+    routes.push([name,new URL(url).pathname]);
+    if(name==="board-publication-v1") return new Response(null,{status:204});
+    if(name==="free-sport-v1/ncaam") {
+      assert.ok(mem.get("free-board/partial-v1")?.offers.length);
+      // A reset after the first large sports cannot block the remaining sports.
+      throw Error("simulated isolate memory reset");
+    }
+    if(!shards.has(name)) shards.set(name,new PrizePicksRefresh({storage:new Map()},env));
+    return shards.get(name).fetch(new Request(url,init));
+  }})};
+  const games={
+    basketball_nba:"player_points",hockey_nhl:"player_shots_on_goal",football_nfl:"player_receptions"
+  };
+  t.mock.method(globalThis,"fetch",async url=>{
+    const {pathname}=new URL(url);calls.push(pathname);
+    const sport=pathname.split("/")[3],market=games[sport];
+    if(!market||!pathname.endsWith("/odds")) return Response.json([]);
+    return Response.json([{id:sport,sport_key:sport,commence_time:iso(4*3600000),home_team:"BOS",away_team:"MIA",bookmakers:[
+      {key:"prizepicks",markets:[{key:market,last_update:iso(-1000),outcomes:[{name:"Over",description:"Player "+sport,player_id:sport,point:2.5,dfs_odds_type:"standard"}]}]}
+    ]}]);
+  });
+  const writer=new PrizePicksRefresh({storage},env);
+  await writer.fetch(new Request("https://refresh.internal/research",{method:"POST",body:String(now)}));
+  const data=mem.get("free-board/v1");
+  assert.equal(data.reports.ncaam,"collector failed");
+  assert.ok(data.offers.some(o=>o.league==="NHL"));
+  assert.ok(data.offers.some(o=>o.league==="NBA"));
+  assert.equal(routes.filter(([,path])=>path==="/collect-sport").length,9);
+  assert.equal(calls.filter(p=>p.endsWith("/odds")).length,8);
+  const before=calls.length;
+  // Prefer intact full publication; use same-slot partial recovery when it
+  // is missing, without pretending coverage or expiry was extended.
+  assert.equal((await combinedFeed(env,()=>assert.fail(),now)).offers.length,3);
+  mem.delete("free-board/v1");
+  const partial=await combinedFeed(env,()=>assert.fail(),now);
+  assert.equal(partial.status,"current");
+  assert.ok(partial.offers.some(o=>o.league==="NBA"));
+  assert.ok(!partial.offers.some(o=>o.league==="NHL"));
+  assert.equal((await combinedFeed(env,()=>assert.fail(),now+1800000)).offers.length,0);
+  assert.equal(calls.length,before);
+});
+
+test("compacted live quotes preserve exact pairs, conflicts and standard line comparisons",()=>{
+  const iso=dt=>new Date(now+dt).toISOString(),out=(description,point,name,more=-125)=>({description,point,name,price:name==="Over"?more:105,player_id:description});
+  const market=(outcomes)=>({key:"player_points",last_update:iso(-1000),outcomes});
+  const game={id:"g",sport_key:"basketball_nba",commence_time:iso(3600000),home_team:"BOS",away_team:"MIA",bookmakers:[
+    {key:"fanduel",markets:[market([out("Player One",12.5,"Over"),out("Player One",12.5,"Under"),out("Unrelated",1.5,"Over"),out("Unrelated",1.5,"Under"),out("Player Two",2.5,"Over"),out("Player Two",2.5,"Under"),out("Player Two",3.5,"Over"),out("Player Two",3.5,"Under")])]},
+    {key:"draftkings",markets:[market([out("Player One",12.5,"Over"),out("Player One",12.5,"Under")])]},
+    {key:"prizepicks",markets:[market([{...out("Player One",10.5,"Over"),dfs_odds_type:"standard"},{...out("Player Two",2.5,"Over"),dfs_odds_type:"goblin"}])]}
+  ]};
+  const full=parseSport([game],"nba",now),small=parseSport([game],"nba",now,true);
+  assert.deepEqual(small.lines,full.lines);
+  assert.ok(small.quotes.length<full.quotes.length);
+  assert.equal(small.quotes.length,6);
+  for(const line of small.lines){
+    assert.deepEqual(consensus(line,priceIndex(small.quotes,now),now),consensus(line,priceIndex(full.quotes,now),now));
+    if(line.sides[0].tier==="standard") assert.deepEqual(comparisons(small.quotes,now)(line),comparisons(full.quotes,now)(line));
+  }
+});
+
+test("quarter-hour recovery is limited to the existing shared free allowance",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:now+900000});
+  const storage=new Map([["researchSlot",now]]);storage.put=storage.set;
+  const mem=new Map(),env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>mem.get(k),put:async(k,v)=>mem.set(k,JSON.parse(v))}};
+  const provider=t.mock.method(globalThis,"fetch",async()=>Response.json([]));
+  const writer=new PrizePicksRefresh({storage},env);
+  const close=()=>writer.fetch(new Request("https://refresh.internal/close-review",{method:"POST",body:String(now+900000)}));
+  await close();
+  assert.equal(mem.get("free-board/v1").slot,now);
+  assert.equal(storage.get("freeBoardPublishedSlot"),now);
+  assert.equal(storage.get("boardRecovery").count,1);
+  assert.equal(provider.mock.callCount(),9);
+  await close();
+  assert.equal(provider.mock.callCount(),9);
+  // A failed publication with the daily allowance already used stays closed.
+  mem.clear();storage.delete("freeBoardPublishedSlot");
+  storage.set("boardRecovery",{day:new Date(now).toISOString().slice(0,10),count:2,slot:now-1800000});
+  await close();
+  assert.equal(provider.mock.callCount(),9);
+});
