@@ -76,3 +76,6 @@ The earlier conversation confirms these original numbered objectives. No complet
 | 74 | Compare LPPE against independent projection benchmarks | 🟡 Existing model research; stronger source independence tested. |
 
 Only these exact numbers were recovered. The full 94-item list and cumulative count remain unverified; do not invent either.
+
+## December 15 · Probability-first daily Top 10
+Owner requested a separate main dashboard leaderboard ordered strictly by fresh exact-line no-vig market probability regardless of verification status, threshold, book count, or history/model agreement. The original verified-first picks/research publication and historical tracking remain unchanged. The new cache-only API field returns up to ten distinct exact lines, including unverified and sub-threshold estimates; excludes expired/started offers and hard identity or availability holds. Whole-number lines are explicitly conditional on no tie. No invented probabilities, provider calls, schema changes, or approval-rule changes. Local regression: 329/329 passed with a cross-sport fixture, unverified high estimate, conflicting-book and sub-threshold inclusion, hard holds, stale prices, and UI expiry checks. Production verification and real outcome evidence remain separate.

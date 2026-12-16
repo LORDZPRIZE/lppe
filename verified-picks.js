@@ -78,6 +78,38 @@ function explain(doc,li,row,now) {
   } else if(Number.isFinite(row.history?.forecast)) note("History forecast "+row.history.forecast.toFixed(1));
   li.append(details);
 }
+// Highest market estimates, irrespective of the verification threshold.
+export function renderTopTen(doc,data,now,current) {
+  const list=doc.getElementById("probabilityTopTen"),status=doc.getElementById("probabilityTopTenStatus");
+  if(!list||!status) return Infinity;
+  list.replaceChildren();
+  let next=Infinity,verified=0;
+  if(current) for(const row of (data.topTen??[]).slice(0,10)){
+    if(sideEstimate(row,now)==="Market estimate unavailable") continue;
+    const end=Date.parse(row.eventStart),seen=Date.parse(row.observedAt);
+    next=Math.min(next,end,seen+1800000,row.quoteExpiry);
+    const isVerified=row.verified===true&&[row.expiresAt,row.confirmedUntil].every(t=>t===undefined||t>now);
+    if(isVerified) {
+      verified++;
+      next=Math.min(next,row.expiresAt??Infinity,row.confirmedUntil??Infinity);
+    }
+    const li=doc.createElement("li"),estimate=doc.createElement("strong"),detail=doc.createElement("small"),badge=doc.createElement("small");
+    li.textContent=[row.league,row.player,row.market,row.side+" "+row.line,row.period,row.tier].filter(Boolean).join(" · ");
+    estimate.textContent=sideEstimate(row,now);li.append(estimate);
+    detail.textContent="Starts "+clock.format(end)+" · Observed "+clock.format(seen);
+    li.append(detail);
+    badge.textContent=isVerified?"Verified · Passed LPPE checks":"Unverified · Research only · "+
+      (row.blockers?.length?row.blockers.map(readable).join(", "):"verification expired");
+    li.append(badge);
+    explain(doc,li,row,now);
+    list.append(li);
+  }
+  status.textContent=current?list.children.length+" of 10 · "+verified+" verified · "+(list.children.length-verified)+" unverified"+
+    (list.children.length<10?" · Fewer current priced selections available.":""):
+    "Waiting for a fresh board. No stale estimates shown.";
+  return next;
+}
+
 export function renderVerified(doc,data,now) {
   const list=doc.getElementById("verifiedList");
   list.replaceChildren();
@@ -85,6 +117,7 @@ export function renderVerified(doc,data,now) {
   let next=now+60000;
   const until=Date.parse(data.checkedAt)+1800000;
   const current=data.status==="current" && until>now && until<=now+1800000;
+  next=Math.min(next,renderTopTen(doc,data,now,current));
   if (current) {
     next=Math.min(next,until);
     for (const row of [...data.picks,...(data.research??[])].slice(0,10)) {

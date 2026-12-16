@@ -42,3 +42,35 @@ test("automatically loads authorized research without provider calls or approval
   assert.equal((await readPropResearchFeed(env)).status,"unavailable");
   assert.equal(fetchMock.mock.callCount(),1);
 });
+
+import {publishPicks} from "./prop-research-feed.js";
+import {renderTopTen} from "../verified-picks.js";
+test("daily top ten ranks probability rather than verification and keeps genuine exclusions",()=>{
+  const make=(player,p,patch={})=>({...offer,league:"NBA",player,playerId:player,
+    reference:p,quoteExpiry:now+600000,books:2,consensus:{probability:p,n:2,agree:2,spread:.01},...patch});
+  const verified=make("Verified",.63,{score:.63,expiresAt:now+1000,confirmedUntil:now+1000});
+  const unverified=make("Higher",.81,{league:"NHL",side:"LESS",books:1,consensus:{probability:.81,n:1,agree:1,spread:0},blockers:["need_two_exact_books","models_disagree"]});
+  const weak=make("Weak",.48,{blockers:["below_market_threshold"]});
+  const rows=[verified,unverified,weak,...Array.from({length:7},(_,i)=>make("Player "+i,.62-i*.01,{blockers:["books_disagree"]})),
+    make("Out",.99,{blockers:["availability_hold"]}),make("Out",.98,{market:"Assists"}),
+    make("Stale",.95,{quoteExpiry:now}),make("Future",.95,{observedAt:new Date(now+1).toISOString()}),
+    make("Started",.94,{eventStart:new Date(now-1).toISOString()}),make("No quote",.96,{consensus:undefined})];
+  const data=publishPicks({status:"current",checkedAt:new Date(now).toISOString(),offers:rows},now);
+  assert.equal(data.topTen.length,10);
+  assert.equal(data.topTen[0].player,"Higher");
+  assert.equal(data.topTen[0].verified,false);
+  assert.equal(data.topTen[1].player,"Verified");
+  assert.equal(data.topTen[1].verified,true);
+  assert.equal(data.topTen.at(-1).player,"Weak");
+  assert.equal(data.picks.length,1);
+  const nodes={},node=()=>({children:[],append(el){this.children.push(el)},replaceChildren(){this.children=[]}});
+  const doc={getElementById:id=>nodes[id]??=node(),createElement:node};
+  renderTopTen(doc,data,now,true);
+  assert.equal(nodes.probabilityTopTen.children.length,10);
+  assert.match(JSON.stringify(nodes.probabilityTopTen.children[0]),/81.0%/);
+  assert.match(JSON.stringify(nodes.probabilityTopTen.children[0]),/Unverified/);
+  renderTopTen(doc,data,now+1001,true);
+  assert.match(JSON.stringify(nodes.probabilityTopTen.children[1]),/Unverified/);
+  renderTopTen(doc,data,now+600000,true);
+  assert.equal(nodes.probabilityTopTen.children.length,0);
+});
