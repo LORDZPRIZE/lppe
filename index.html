@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<link rel="modulepreload" href="/verified-picks.js?v=walk-forward-20261215">
+<link rel="modulepreload" href="/verified-picks.js?v=tier-board-20261216">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#171528">
 <title>Lord's PrizePicks Prop Engine</title>
@@ -118,6 +118,9 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 .daily-picks details{margin-top:4px}
 .daily-picks summary{cursor:pointer;color:var(--blue)}
 .daily-picks button{margin:6px 6px 0 0}
+#dailyPayoutChoices label{display:flex;align-items:flex-start;gap:8px;padding:8px 0;cursor:pointer}
+#dailyPayoutChoices input{flex:none;margin-top:4px}
+#dailyTierView{width:100%}
 .pick-evidence{margin:10px 0;display:grid;gap:8px;min-width:0}
 .pick-evidence p{margin:0;overflow-wrap:anywhere}
 .pick-evidence .tablewrap{margin:0}
@@ -264,10 +267,9 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 
 <div data-view="today">
  <section class="section" id="today" aria-labelledby="verifiedHeading">
-  <h2 id="verifiedHeading">Today’s Top 10 Props by Probability</h2>
-  <p role="status" id="probabilityTopTenStatus">Checking all sports…</p>
+  <h2 id="verifiedHeading">Today’s Top 10 Standard Props</h2>
   <p id="boardSnapshot" class="sub"></p>
-  <p class="sub">Ranked highest to lowest by the current exact-line sportsbook estimate across sports, even if a prop fails LPPE verification. Percentages remove the sportsbook margin; whole-number lines show the chance conditional on no tie. These are estimates, not proven hit rates. Known unavailable players, ambiguous identities and stale prices are excluded. Tap for available prices and missing checks.</p>
+  <p class="sub">Standard lines only in the main Top 10. Each tier is ranked separately by the current exact-line sportsbook estimate across available sports, even if a prop fails LPPE verification. Percentages remove the sportsbook margin; whole-number lines show the chance conditional on no tie. These are estimates, not proven hit rates. Known unavailable players, ambiguous identities and stale prices are excluded. Tap for available prices and missing checks.</p>
   <details class="disclosure"><summary>How research tiers work</summary>
    <p class="sub">Elite 65% and above · Strong 60% to under 65% · Promising 55% to under 60% · Lean 52% to under 55% · Pass below 52%. Tiers use unrounded market estimates. Only the Verified badge means LPPE’s checks passed. A high tier can still have missing availability or conflicting evidence.</p>
   </details>
@@ -279,7 +281,33 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
        document.getElementById("slowSports").hidden=false;
    },10000);
   </script>
-  <ol class="daily-picks" id="probabilityTopTen"></ol>
+  <label class="board-search">Projection tier <select id="dailyTierView">
+   <option value="all">Standard + separate Goblin and Demon lists</option>
+   <option value="standard">Standard only</option>
+   <option value="goblin">Goblins only</option>
+   <option value="demon">Demons only</option>
+  </select></label>
+  <div id="dailyStandardPanel">
+   <p role="status" id="probabilityTopTenStatus">Checking all sports…</p>
+   <ol class="daily-picks" id="probabilityTopTen"></ol>
+  </div>
+  <details id="dailyGoblinPanel" class="disclosure">
+   <summary>Goblins · Top 10 (reduced payouts)</summary>
+   <p role="status" id="probabilityGoblinStatus">Checking all sports…</p>
+   <ol class="daily-picks" id="probabilityGoblin"></ol>
+  </details>
+  <details id="dailyDemonPanel" class="disclosure">
+   <summary>Demons · Top 10 (increased payouts)</summary>
+   <p role="status" id="probabilityDemonStatus">Checking all sports…</p>
+   <ol class="daily-picks" id="probabilityDemon"></ol>
+  </details>
+  <details class="disclosure" id="dailyPayoutPanel">
+   <summary>Compare actual entry payout</summary>
+   <p class="sub">Higher hit probability is not necessarily higher expected return. Select 2–6 priced half-point lines from different identified events and enter the exact total all-hit payout multiplier shown by PrizePicks for that entry (including the stake). Estimates assume independence, no ties or voids, and zero payout if any selection misses. Not a Flex calculation or a proven edge.</p>
+   <div id="dailyPayoutChoices"></div>
+   <label>Actual total payout multiplier <input type="number" min="1" step="any" id="dailyPayoutMultiplier" placeholder="Enter the displayed multiplier"></label>
+   <p id="dailyPayoutResult" role="status" class="sub">Waiting for fresh selections.</p>
+  </details>
   <details class="disclosure"><summary>Verified-first picks and research leans</summary>
    <p role="status" id="verifiedStatus">Checking all sports…</p>
    <p class="sub">The original filtered verification view and tracked research leans.</p>
@@ -4233,6 +4261,6 @@ import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
 });
 
 </script>
-<script type="module" src="/verified-picks.js?v=walk-forward-20261215"></script>
+<script type="module" src="/verified-picks.js?v=tier-board-20261216"></script>
 </body>
 </html>

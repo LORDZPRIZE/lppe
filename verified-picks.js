@@ -78,13 +78,23 @@ function explain(doc,li,row,now) {
   } else if(Number.isFinite(row.history?.forecast)) note("History forecast "+row.history.forecast.toFixed(1));
   li.append(details);
 }
-// Highest market estimates, irrespective of the verification threshold.
-export function renderTopTen(doc,data,now,current) {
-  const list=doc.getElementById("probabilityTopTen"),status=doc.getElementById("probabilityTopTenStatus");
+const tierPanels=[
+  ["standard","probabilityTopTen","probabilityTopTenStatus","dailyStandardPanel"],
+  ["goblin","probabilityGoblin","probabilityGoblinStatus","dailyGoblinPanel"],
+  ["demon","probabilityDemon","probabilityDemonStatus","dailyDemonPanel"]
+];
+// Defensive filter also protects a new Pages client while the old Worker is still deploying.
+export function tierRows(data,tier) {
+  const rows=data.topTenByTier?.[tier]??data.topTen??[];
+  return Array.isArray(rows)?rows.filter(row=>row.tier===tier).slice(0,10):[];
+}
+// Highest market estimates within each projection tier, irrespective of the verification threshold.
+function renderTier(doc,data,now,current,tier,listId,statusId) {
+  const list=doc.getElementById(listId),status=doc.getElementById(statusId);
   if(!list||!status) return Infinity;
   list.replaceChildren();
   let next=Infinity,verified=0;
-  if(current) for(const row of (data.topTen??[]).slice(0,10)){
+  if(current) for(const row of tierRows(data,tier)){
     if(sideEstimate(row,now)==="Market estimate unavailable") continue;
     const end=Date.parse(row.eventStart),seen=Date.parse(row.observedAt);
     next=Math.min(next,end,seen+1800000,row.quoteExpiry);
@@ -105,9 +115,34 @@ export function renderTopTen(doc,data,now,current) {
     list.append(li);
   }
   status.textContent=current?list.children.length+" of 10 · "+verified+" verified · "+(list.children.length-verified)+" unverified"+
-    (list.children.length<10?" · Fewer current priced selections available.":""):
+    (list.children.length<10?" · Fewer current priced "+tier+" selections available.":"")+
+    (!data.topTenByTier?" · Tier-separated feed pending; showing matching cached rows only.":""):
     "Waiting for a fresh board. No stale estimates shown.";
   return next;
+}
+export function renderTopTen(doc,data,now,current) {
+  return Math.min(...tierPanels.map(([tier,list,status])=>renderTier(doc,data,now,current,tier,list,status)));
+}
+
+// All-hit entry math, not individual PrizePicks payout odds. Never invent a payout.
+export function entryPayoutEstimate(rows,multiplier,now) {
+  if(!Array.isArray(rows)||rows.length<2||rows.length>6) return {error:"Select 2–6 current lines."};
+  const events=new Set();
+  for(const row of rows) {
+    if(!row.eventId||Math.abs(row.line%1)!==.5||sideEstimate(row,now)==="Market estimate unavailable")
+      return {error:"A selection is expired or is missing an exact event or half-point line."};
+    const key=JSON.stringify([row.league,String(row.eventId)]);
+    if(events.has(key)) return {error:"Select different events; same-event probabilities cannot be multiplied."};
+    events.add(key);
+  }
+  const probability=rows.reduce((p,row)=>p*row.consensus.probability,1);
+  if(!Number.isFinite(probability)||probability<=0) return {error:"Unable to calculate this probability."};
+  const breakEven=1/probability;
+  if(!Number.isFinite(breakEven)) return {error:"Unable to calculate a finite break-even payout."};
+  const result={probability,breakEven};
+  if(!Number.isFinite(multiplier)||multiplier<1) return result;
+  const net=probability*multiplier-1;
+  return {...result,net:Number.isFinite(net)?net:null};
 }
 
 export function renderVerified(doc,data,now) {
@@ -263,7 +298,51 @@ export async function readBoard(player=null) {
 }
 
 if (typeof document!=="undefined") {
-  let timer,sequence=0,search=0;
+  let timer,sequence=0,search=0,payoutSignature="",payoutRows=[];
+  const tierView=document.getElementById("dailyTierView");
+  tierView?.addEventListener("change",()=>{
+    const value=tierView.value;
+    for(const [tier,,,panelId] of tierPanels){
+      const panel=document.getElementById(panelId);
+      panel.hidden=value!=="all"&&value!==tier;
+      if(tier!=="standard"&&value===tier) panel.open=true;
+    }
+    document.getElementById("verifiedHeading").textContent=value==="goblin"?"Today’s Top 10 Goblins":
+      value==="demon"?"Today’s Top 10 Demons":"Today’s Top 10 Standard Props";
+  });
+  const payoutChoices=document.getElementById("dailyPayoutChoices"),
+    payoutInput=document.getElementById("dailyPayoutMultiplier"),payoutOutput=document.getElementById("dailyPayoutResult");
+  function updatePayout() {
+    if(!payoutChoices||!payoutInput||!payoutOutput) return;
+    const rows=[...payoutChoices.querySelectorAll("input:checked")].map(el=>payoutRows[Number(el.value)]);
+    const result=entryPayoutEstimate(rows,payoutInput.valueAsNumber,Date.now());
+    if(result.error){payoutOutput.textContent=result.error;return;}
+    const money=x=>x.toFixed(2),pct=x=>(100*x).toFixed(1)+"%";
+    payoutOutput.textContent="Estimated all-hit chance "+pct(result.probability)+
+      " · Break-even total payout "+money(Math.ceil(result.breakEven*100)/100)+"×"+
+      (Number.isFinite(result.net)?" · Estimated net return "+pct(result.net)+" of stake (not validated)":
+        " · Enter the exact displayed payout to compare estimated net return.");
+  }
+  function syncPayout(data,now) {
+    if(!payoutChoices||!payoutInput||!payoutOutput) return;
+    const stamp=Date.parse(data.checkedAt),current=data.status==="current"&&stamp<=now&&stamp+1800000>now;
+    const rows=current?tierPanels.flatMap(([tier])=>tierRows(data,tier)).filter(row=>
+      row.eventId&&Math.abs(row.line%1)===.5&&sideEstimate(row,now)!=="Market estimate unavailable"):[];
+    const signature=JSON.stringify(rows.map(r=>[r.league,r.eventId,r.eventStart,r.playerId??r.player,r.market,r.side,r.line,r.period,r.tier,r.consensus.probability,r.quoteExpiry,r.observedAt]));
+    if(signature!==payoutSignature) {
+      payoutSignature=signature;payoutRows=rows;payoutChoices.replaceChildren();payoutInput.value="";
+      rows.forEach((row,i)=>{
+        const label=document.createElement("label"),input=document.createElement("input");
+        input.type="checkbox";input.value=String(i);
+        label.append(input," "+[row.league,row.player,row.market,row.side+" "+row.line,row.tier].join(" · "));
+        payoutChoices.append(label);
+      });
+    }
+    if(rows.length<2) payoutOutput.textContent="Fewer than two eligible current selections; payout analysis unavailable.";
+    else updatePayout();
+  }
+  payoutChoices?.addEventListener("change",()=>{payoutInput.value="";updatePayout();});
+  payoutInput?.addEventListener("input",updatePayout);
   document.getElementById("checkProp")?.addEventListener("submit",async e=>{
     e.preventDefault();
     const id=++search,output=document.getElementById("checkOutput");
@@ -302,7 +381,7 @@ if (typeof document!=="undefined") {
     button.textContent="Refreshing…";
     clearTimeout(timer);
     const empty={status:"unavailable"};
-    if(document.hidden) { renderVerified(document,empty,Date.now()); return; }
+    if(document.hidden) { renderVerified(document,empty,Date.now()); syncPayout(empty,Date.now()); return; }
     let data=empty;
     try {
       data=await readBoard();
@@ -310,10 +389,11 @@ if (typeof document!=="undefined") {
     if(id!==sequence) return;
     button.textContent="Refresh picks";
     let delay=60000;
-    try { delay=renderVerified(document,data,Date.now()); }
-    catch { renderVerified(document,empty,Date.now()); }
+    try { delay=renderVerified(document,data,Date.now()); syncPayout(data,Date.now()); }
+    catch { renderVerified(document,empty,Date.now()); syncPayout(empty,Date.now()); }
     timer=setTimeout(()=>{
       renderVerified(document,data,Date.now());
+      syncPayout(data,Date.now());
       refresh();
     },delay+1);
   }
