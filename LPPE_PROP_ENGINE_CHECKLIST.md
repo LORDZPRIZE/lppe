@@ -102,3 +102,11 @@ Scope follows the owner's ten recommendations; this does not establish full Priz
 | 10 Monitor gaps | Add cached league/market/side/price/history/confirmation/verification counts to existing dashboard. Missing rows are not proof of no props. |
 
 Master cross-reference: items 2, 4, 24, 39, 43, 65–70, 74 remain incomplete pending real data, production and prospective evidence. No additional green claims or changes to the unrecovered 94-item numbering. CI is the release gate; record results after verification.
+
+## December 15 · Prospective Top 10 accuracy follow-up
+
+- Implemented a separate prospective paper tracker for the scheduled free-board Top 10. Freeze the first displayed standard full-game half-line per exact provider game/player/market/side/line. Keep verification status and rank at capture. Separate raw hit rate from independent-game calibration samples by sport, probability band, and verification status.
+- Grading piggybacks only on existing final-box lookups, with no new network requests or free/paid quota changes. Unsupported tiers/periods/markets and offers without exact player IDs are excluded from this study. An unmatched final remains unresolved, not a loss or a win. Preserve the 30-day active window and archive expired records without mixing counts into the existing tracker.
+- Existing model scores, approval rules, selection ranking, schedules, and FanDuel functionality unchanged. Native/external-only boards are not covered by this scheduled study. No reconstructed historical predictions or claim of accuracy; missing results may bias the observed sample.
+- Local offline regression: 14/14 targeted tests passed, four new tests for first-capture immutability, exact grading using existing lookups, independent-game calibration, and archive retention. Full CI and production verification required before closing implementation evidence.
+- Checklist priorities for outcome tracking/calibration remain partial until sufficient prospective graded observations exist. Additional authorized league/market and sportsbook feeds are still unverified; no unsupported source was enabled.

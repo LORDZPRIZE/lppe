@@ -1,3 +1,4 @@
+import {topTenPerformance} from "./top-ten-performance.js";
 import {marketStrength,roleScenarios} from "./prop-validation.js";
 import {openingLines,target,comparisons,environment,workload} from "./board-review.js";
 import {distribution,roleSplits,splits,movement,contextEstimate,rollingNBA} from "./prop-insights.js";
@@ -373,6 +374,8 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
     const recent=firstPublications(archive.rows).filter(r=>r.kind!=="research");
     models={...models,quality:researchQuality(recent,now)};
   }
+  if(Array.isArray(archive?.topTenRows)&&!models?.topTenPerformance)
+    models={...models,topTenPerformance:topTenPerformance(archive.topTenRows,now)};
   const checkedAt=[native.length?board.lastSuccessfulCheckAt:null,live?snapshot.checkedAt:null].filter(Boolean).sort().at(-1);
   const failed=live && Object.values(snapshot.reports??{}).length>=8 &&
     Object.values(snapshot.reports).every(v=>["unavailable","request failed","request timeout","response failed","parse failed"].includes(v));
