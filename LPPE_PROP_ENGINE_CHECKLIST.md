@@ -56,3 +56,23 @@ Local regression: 320 passed, including four new integrity tests and the prop pe
 - Tasks 4/9: walk-forward reliability excludes nonstandard and push-capable lines and records with missing player IDs; period and model-version isolation prevents historical cohorts from being pooled across incompatible forecasts. Existing records remain unchanged. Research-only calibration must improve both proper scores on 50 held-out events of the current model before it is displayed separately; approval thresholds are unchanged.
 - Task 10: calibration rows identify period and model version.
 - Evidence: 328/328 release and percentage regression tests passed locally. No added provider requests, provider subscriptions, polling slots, schema changes, or DFS changes. Production deployment and actual out-of-sample accuracy still require verification. All-sport support remains limited to authorized existing data. No new green parent tasks and no changes to the unavailable 94-item numbering.
+
+### Recovered master checklist cross-reference (original numbers)
+The earlier conversation confirms these original numbered objectives. No completion credit is awarded until production and prospective outcomes support the relevant claim.
+
+| Master item | Original wording | This release evidence / status |
+|---|---|---|
+| 2 | Expand projection coverage to all supported sports | 🟡 Existing cached coverage improved; unsupported sports still require authorized data. |
+| 4 | Compare sportsbook lines against PrizePicks lines | 🟡 Exact-line alias deduplication and cache supplementation tested. |
+| 24 | All other sports currently offered by PrizePicks | 🔴 Complete coverage not established. |
+| 39 | Historically calibrated confidence scores | 🟡 Version/period-safe prospective trial, no proven calibration for v4 yet. |
+| 43 | Match predictions against actual outcomes | 🟡 Existing grading and identity safeguards preserved. |
+| 65 | Verify historical prediction accuracy | 🟡 Await real settled v4 outcomes. |
+| 66 | Measure accuracy separately for every sport | 🟡 Existing league separation; no cross-sport pooling. |
+| 67 | Measure accuracy separately for every prop category | 🟡 Existing market separation plus period/version. |
+| 68 | Compare predicted probabilities against actual outcomes | 🟡 Versioned reliability study; actual v4 results pending. |
+| 69 | Calculate Brier scores and probability calibration | 🟡 Local regression validates paired scoring and isolation. |
+| 70 | Perform out-of-sample historical backtesting | 🟡 Walk-forward evaluation with 50 held-out current-model events required before trial adjustment. |
+| 74 | Compare LPPE against independent projection benchmarks | 🟡 Existing model research; stronger source independence tested. |
+
+Only these exact numbers were recovered. The full 94-item list and cumulative count remain unverified; do not invent either.
