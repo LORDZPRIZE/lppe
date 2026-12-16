@@ -1,3 +1,4 @@
+import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
 import {oddsObservation,providerObservation,mergeCoverage} from "./provider-coverage.js";
 import {propLineMarkets as markets,propLineBooks as books,explorationSlot,explorationRotation,discoverySports,freeHeadroom} from "./propline-markets.js";
 import {topTenPerformance} from "./top-ten-performance.js";
@@ -417,7 +418,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const offers=[...native,...supplemental];
   // Keep the independent paper record readable after the overnight board expires.
   let archive;
-  if(!snapshot?.results || !snapshot?.models?.study || !snapshot?.models?.quality || !snapshot?.coverageLedger) {
+  if(!snapshot?.results || !snapshot?.models?.study || !snapshot?.models?.quality || !snapshot?.coverageLedger || !snapshot?.models?.walkForward || !snapshot?.historicalCoverage) {
     try {archive=await kv.get("prop-tracker/v1","json");} catch {}
   }
   let models=snapshot?.models;
@@ -431,6 +432,11 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   }
   if(Array.isArray(archive?.topTenRows)&&!models?.topTenPerformance)
     models={...models,topTenPerformance:topTenPerformance(archive.topTenRows,now)};
+  if(Array.isArray(archive?.rows)&&!models?.walkForward){
+    const recent=firstPublications(archive.rows).filter(r=>r.kind!=="research");
+    models={...models,walkForward:walkForwardResearch(recent,now)};
+  }
+  const retainedCoverage=Array.isArray(archive?.rows)?historicalCoverage([...firstPublications(archive.rows),...(archive.topTenRows??[])],now):snapshot?.historicalCoverage??[];
   const checkedAt=[native.length?board.lastSuccessfulCheckAt:null,live?snapshot.checkedAt:null].filter(Boolean).sort().at(-1);
   const coreReports=Object.entries(snapshot?.reports??{}).filter(([k])=>!["soccer","tennis","mma","pga","motorsport","cricket"].includes(k)).map(([,v])=>v);
   const failed=live && coreReports.length>=8 &&
@@ -439,5 +445,5 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
   return {received:native.length+(snapshot?.offers?.length??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
-    checkedAt,offers,reports:snapshot?.reports,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
+    checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
