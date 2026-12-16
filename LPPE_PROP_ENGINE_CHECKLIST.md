@@ -19,3 +19,27 @@ Updated 14 December 2026. Status applies to the entire task. A working component
 
 Next, sample a scheduled near-lock refresh, trace exact clearance and price expiries, then compare versioned scores after independent outcomes settle. Never force a minimum number of selections.
 
+
+## December 15 · Verification integrity audit (branch evidence, not production completion)
+
+Scope: 15 proposed improvements, distinct from the owner's 94-item master list (exact numbering not located in repository/Library). No parent task is upgraded to green before production checks and real outcomes.
+
+| Proposed item | Evidence / remaining gate |
+|---|---|
+| 1 Rejection diagnostics | New independent per-league exact-price, history, confirmation and threshold counts; pending live review. |
+| 2 Live board | Existing scheduled cache reader; previous production report had 5,784 fresh sides. Current feed freshness not yet reverified. |
+| 3 All sports | Existing eight-league synthetic cycle; unsupported leagues still lack authorized inputs. |
+| 4 Independent comparisons | Existing two-sided exact-price and identity checks; real validation pending. |
+| 5 Participation | Independent counts exclude holds and expired confirmations; real confirmations still required. |
+| 6 Stale lines | Existing freshness guards; capture additionally rejects future observations. |
+| 7 Identity | Tracker keys use provider athlete IDs; known-ID settlement rejects name-only rows. |
+| 8 Rolling history | Existing history windows through 30 games; incomplete coverage persists. |
+| 9 Matchups | Existing contextual research; prospective holdout incomplete. |
+| 10 Minutes and usage | Existing role scenarios and absence splits; prospective holdout incomplete. |
+| 11 Both directions | Existing directional market research and tests; no ranking change. |
+| 12 Calibration | New independent-event reliability bins; no model promotion or approval weight change. |
+| 13 Outcomes | Corrected edition replay and contradictory/DNP grading; no historical overwrite. All unsampled offers are not yet captured. |
+| 14 Segmented backtest | Existing chronological per-market holdout; edition replay now includes publications in fallback. More real outcomes needed. |
+| 15 Underperforming models | Existing paired scores and promotion rules; automatic demotion remains incomplete. |
+
+Local regression: 320 passed, including four new integrity tests and the prop percentage tests. The separate legacy tests/fd-export-recheck.mjs script fails on the unmodified baseline; no DFS source was changed in this patch. No paid requests, provider polling, or changes to schedule, thresholds, D1 or KV schema. Historical records are retained; existing name-only legacy records remain separate when an exact ID appears later. Confirm current deployment and independent real near-lock evidence before marking complete.

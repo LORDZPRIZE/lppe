@@ -57,6 +57,12 @@ export function panels(doc,data,now,current) {
       add(doc,diag,"p","Independent checks among "+f.matched+" matched sides · "+f.withHistory+" with history · "+f.cleared+
         " confirmed · "+f.above+" at 60% or higher");
       if(f.gaps.length) add(doc,diag,"p","Missing clearance · "+f.gaps.map(([k,n])=>words(k)+" ("+n+")").join(" · "));
+      for(const g of f.byLeague??[]) {
+        const row=add(doc,diag,"div","");
+        add(doc,row,"b",g.league+" · "+g.matched+" two-book sides");
+        add(doc,row,"small",g.history+" history · "+g.confirmed+" confirmed · "+g.aboveThreshold+" at 60% or higher (independent checks)");
+        if(g.missingConfirmation.length) add(doc,row,"small",g.missingConfirmation.map(([k,n])=>words(k)+" ("+n+")").join(" · "));
+      }
       for(const s of f.stages) {
         const row=add(doc,diag,"div","");
         add(doc,row,"b",s.name+" · "+s.passed+" / "+s.input+" · "+pct(s.input?s.passed/s.input:null));

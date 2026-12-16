@@ -1,7 +1,7 @@
 import {marketStrength,roleScenarios} from "./prop-validation.js";
 import {openingLines,target,comparisons,environment,workload} from "./board-review.js";
 import {distribution,roleSplits,splits,movement,contextEstimate,rollingNBA} from "./prop-insights.js";
-import {measurements} from "./prop-performance.js";
+import {measurements,firstPublications} from "./prop-performance.js";
 import {track,replayThresholds} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
 import {normal,priceIndex,consensus,confirmed,evaluate} from "./sport-checks.js";
@@ -356,7 +356,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   }
   let models=snapshot?.models;
   if(!models?.study && Array.isArray(archive?.rows)) {
-    const recent=archive.rows.filter(r=>r.kind!=="research"&&r.capturedAt>=now-30*86400000);
+    const recent=firstPublications(archive.rows).filter(r=>r.kind!=="research"&&r.capturedAt>=now-30*86400000);
     models={paired:[],late:0,better:0,same:0,...models,cutoffs:replayThresholds(recent,now),study:measurements(recent,now)};
   }
   const checkedAt=[native.length?board.lastSuccessfulCheckAt:null,live?snapshot.checkedAt:null].filter(Boolean).sort().at(-1);

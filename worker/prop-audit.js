@@ -4,6 +4,32 @@ const counts=items=>{
   for(const s of items) m.set(s,(m.get(s)??0)+1);
   return [...m].sort((a,b)=>b[1]-a[1]);
 };
+// Independent gate counts: unlike the sequential funnel these cannot be
+// inflated by an upstream approval or hidden behind an earlier failed gate.
+export function coverageDiagnostics(offers,now) {
+  const groups=new Map();
+  for(const o of offers) {
+    const k=o.league||"Unknown";
+    if(!groups.has(k)) groups.set(k,[]);
+    groups.get(k).push(o);
+  }
+  return [...groups].map(([league,rows])=>{
+    const standard=rows.filter(o=>o.tier==="standard");
+    const exact=standard.filter(o=>Number.isInteger(o.books)&&o.books>=1&&o.quoteExpiry>now);
+    const matched=exact.filter(o=>o.books>=2);
+    const confirmed=o=>o.confirmedUntil>now&&!o.blockers?.some(b=>
+      /availability_hold|player_id_conflict|ambiguous_player|injury_report_unavailable/.test(b));
+    const probability=o=>o.consensus?.probability??o.reference;
+    return {league,standard:standard.length,exact:exact.length,matched:matched.length,
+      history:matched.filter(o=>o.history?.games>=4).length,
+      confirmed:matched.filter(confirmed).length,
+      aboveThreshold:matched.filter(o=>Number.isFinite(probability(o))&&probability(o)>=.60&&probability(o)<=1).length,
+      missingConfirmation:counts(matched.filter(o=>!confirmed(o)).map(o=>
+        o.blockers?.includes("availability_hold")?"availability_hold":
+        Number.isFinite(o.confirmedUntil)&&o.confirmedUntil<=now?"confirmation_expired":
+        o.rosterIssue??o.blockers?.find(b=>/availability|injury|conflict|ambiguous/.test(b))??"no_explicit_clearance"))};
+  }).sort((a,b)=>a.league.localeCompare(b.league));
+}
 export function funnel(received,offers,later,ranked,unique,now) {
   const verified=new Set(ranked);
   const standard=o=>o.tier==="standard";
@@ -43,7 +69,7 @@ export function funnel(received,offers,later,ranked,unique,now) {
   const gaps=counts(pairs.filter(o=>!confirmed(o)).map(reason));
   return {stages,gaps,matched:pairs.length,cleared:pairs.filter(confirmed).length,
     above:pairs.filter(probability).length,withHistory:pairs.filter(history).length,
-    priority:stages.slice(4,-1).filter(s=>s.rejected).sort((a,b)=>b.rejected-a.rejected)[0]?.name};
+    byLeague:coverageDiagnostics(offers,now),priority:stages.slice(4,-1).filter(s=>s.rejected).sort((a,b)=>b.rejected-a.rejected)[0]?.name};
 }
 
 export function leaders(ranked,candidates,now) {
@@ -55,9 +81,9 @@ export function leaders(ranked,candidates,now) {
     b.books-a.books||a.consensus.spread-b.consensus.spread;
   const byMove=(a,b)=>Math.abs(b.priceMove.delta)-Math.abs(a.priceMove.delta);
   const select=(filter,sort=byPrice)=>rows.filter(filter).sort(sort).slice(0,5).map(o=>{
-    const {league,team,opponent,player,market,eventStart,observedAt,side,line,period,consensus,books,
+    const {league,team,opponent,player,playerId,eventId,market,eventStart,observedAt,side,line,period,consensus,books,
       quoteExpiry,confirmedUntil,expiresAt,rosterIssue,clearance,priceMove,blockers}=o;
-    return {league,team,opponent,player,market,eventStart,observedAt,side,line,period,consensus,books,
+    return {league,team,opponent,player,playerId,eventId,market,eventStart,observedAt,side,line,period,consensus,books,
       quoteExpiry,confirmedUntil,expiresAt,rosterIssue,clearance,priceMove,blockers};
   });
   return {more:select(o=>o.side==="MORE"),less:select(o=>o.side==="LESS"),

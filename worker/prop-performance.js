@@ -51,12 +51,13 @@ export function firstPublications(rows) {
   const out=[];
   for(const parent of rows) {
     const seen=new Set();
-    for(const e of [parent,...(parent.editions??[])]) {
+    for(const e of [parent,...(parent.editions??[])].sort((a,b)=>a.capturedAt-b.capturedAt)) {
       if(seen.has(e.kind)||!(Date.parse(e.observedAt)<=e.capturedAt&&e.capturedAt<Date.parse(parent.eventStart))) continue;
       seen.add(e.kind);
       if(e===parent) out.push(parent);
       else out.push({...e,league:parent.league,market:parent.market,player:parent.player,eventId:parent.eventId,
-        eventStart:parent.eventStart,gradedAt:parent.gradedAt,consensus:e.probability});
+        eventStart:parent.eventStart,gradedAt:parent.gradedAt,consensus:e.probability,
+        result:Number.isFinite(parent.actual)?parent.actual===e.line?"push":(parent.actual>e.line)===(e.side==="MORE")?"win":"loss":parent.result});
     }
   }
   return out;
