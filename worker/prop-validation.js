@@ -90,9 +90,17 @@ export function validateHistory(rows,now) {
       base+=(p-y)**2;model+=(q-y)**2;logBase+=loss(p,y);logModel+=loss(q,y);n++;
     }
     const size=sample.length;
+    // Reliability bins use the same independent event observations as the
+    // walk-forward study, not duplicated sides from one game.
+    const bins=Array.from({length:10},(_,i)=>({lower:i/10,upper:(i+1)/10,n:0,wins:0,sum:0}));
+    for(const r of sample){
+      const b=bins[Math.min(9,Math.floor(r.consensus*10))];
+      b.n++;b.wins+=Number(r.result==="win");b.sum+=r.consensus;
+    }
+    const reliability=bins.filter(b=>b.n).map(({sum,...b})=>({...b,expected:sum/b.n,observed:b.wins/b.n}));
     const eligible=n>=50&&model<base&&logModel<logBase;
     summary.push({league:first.league,market:first.market,side:first.side,kind:first.kind,
-      size,wins,brier:brier/size,expected:expected/size,n,eligible,
+      size,wins,brier:brier/size,expected:expected/size,n,eligible,reliability,
       ...(n?{bookBrier:base/n,trialBrier:model/n,bookLogLoss:logBase/n,trialLogLoss:logModel/n}:{}),
       ...(eligible?{delta:clamp(train(sample),-.05,.05)}:{})});
   }

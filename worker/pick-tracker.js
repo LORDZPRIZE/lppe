@@ -8,18 +8,20 @@ import {audit,assists} from "./prop-insights.js";
 import {normal,statFor} from "./sport-checks.js";
 import {publishPicks} from "./prop-research-feed.js";
 const key="prop-tracker/v1",hour=3600000;
-const id=o=>JSON.stringify([o.sport,String(o.eventId),o.period,normal(o.player),o.market]);
+// Stable provider identity prevents homonyms from collapsing into a single
+// track. Legacy name-only records remain isolated rather than coalescing.
+const id=o=>JSON.stringify([o.sport,String(o.eventId),o.period,o.playerId?["id",String(o.playerId)]:["name",normal(o.player)],o.market]);
 export function capture(state,snapshot,now) {
   const board=publishPicks({status:"current",...snapshot},now);
 
   const byKey=new Map(state.rows.map(row=>[id(row),row]));
-  const keyFor=o=>JSON.stringify([o.league,o.player,o.market,o.period,o.side,o.line,o.eventStart,o.observedAt]);
+  const keyFor=o=>JSON.stringify([o.league,o.eventId,o.playerId,o.player,o.market,o.period,o.side,o.line,o.eventStart,o.observedAt]);
   const sections=new Set(Object.values(board.leaders??{}).flat().map(keyFor));
   for(const o of [...board.picks,...board.research]) sections.delete(keyFor(o));
   const extra=snapshot.offers.filter(o=>sections.has(keyFor(o))
     && o.quoteExpiry>now && o.tier==="standard" && o.reference>.5 && !o.blockers?.includes("availability_hold"));
   for(const [kind,list] of [["verified",board.picks],["lean",board.research],["research",extra]]) for(const o of list) {
-    if(!o.sport||!o.eventId||!o.player||!Number.isFinite(o.line)||!(now<Date.parse(o.eventStart))||
+    if(!o.sport||!o.eventId||!o.player||!Number.isFinite(o.line)||!["MORE","LESS"].includes(o.side)||!(Date.parse(o.observedAt)<=now&&now<Date.parse(o.eventStart))||
        !/^[a-z0-9_]+$/.test(o.sport)||!/^[a-z0-9_-]+$/i.test(o.eventId)) continue;
     const {sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market}=o;
     const parent=byKey.get(id(o));
@@ -57,9 +59,12 @@ export function settle(row,box,now) {
      box?.status!=="final" || box.sport_key!==row.sport || String(box.id)!==String(row.eventId) ||
      Date.parse(box.commence_time)!==Date.parse(row.eventStart) || !Array.isArray(box.stats)) return;
   const matches=box.stats.filter(s=>s.stat_type===statFor(row) && normal(s.player_name)===normal(row.player) &&
-    (!row.playerId || !s.player_id || String(s.player_id)===String(row.playerId)));
-  if(row.playerId && matches.length===1 && String(matches[0].player_id)===String(row.playerId) &&
-     matches[0].did_not_play===true) {
+    (!row.playerId || String(s.player_id)===String(row.playerId)));
+  const playerStats=row.playerId?box.stats.filter(s=>String(s.player_id)===String(row.playerId)&&normal(s.player_name)===normal(row.player)):[];
+  // DNP can be itemized on another stat. Conflicting participation data
+  // is unresolved, not a win, loss or automatic void.
+  if(playerStats.some(s=>s.did_not_play===true)) {
+    if(playerStats.some(s=>s.did_not_play===false||Number.isFinite(s.stat_value)&&s.stat_value>0)) return;
     row.result="void";row.gradedAt=now;row.reason="did_not_play";return;
   }
   let actual=matches.length===1?matches[0].stat_value:undefined;

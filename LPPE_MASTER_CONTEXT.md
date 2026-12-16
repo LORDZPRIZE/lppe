@@ -149,3 +149,7 @@ Start with [production evidence](LPPE_PRODUCTION_STATUS.md) and the [task ledger
 
 See the [source registry](LPPE_DATA_SOURCE_REGISTRY.md), [validation protocol](LPPE_MODEL_VALIDATION.md) and [development log](LPPE_DEVELOPMENT_LOG.md). Recheck the deployed Worker revision and snapshot time after every rollout.
 
+
+## Prop integrity audit · 15 December 2026
+
+See [the 15-item evidence addendum](LPPE_PROP_ENGINE_CHECKLIST.md) and [development log](LPPE_DEVELOPMENT_LOG.md). Independent per-league gate counts, identity-safe outcome grading, edition replay and descriptive reliability bins preserve the existing approval threshold. Await real near-lock evidence and production checks.
