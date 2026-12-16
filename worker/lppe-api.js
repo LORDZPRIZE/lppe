@@ -490,7 +490,10 @@ export const eveningDue=slot=>["19:15","19:45"].includes(pacificClock.format(slo
 const boardSlot=slot=>freeBoardDue(slot)||eveningDue(slot);
 export function freeBoardDue(slot) {
   const t=pacificClock.format(slot);
-  return t>="08:45" && t<="18:45" && (t.endsWith(":15") || t.endsWith(":45"));
+  // Redistribute the same 21 normal Pacific-day scans: early availability,
+  // hourly morning updates, then half-hourly afternoon updates.
+  return t==="06:15" || (t>="05:45" && t<="11:45" && t.endsWith(":45")) ||
+    (t>="12:45" && t<="18:45" && (t.endsWith(":15") || t.endsWith(":45")));
 }
 
 async function prizePicksLines(env) {
@@ -777,9 +780,11 @@ export default {
       }
     };
     const research = (async()=>{
-      if (pacificClock.format(propSlot)==="09:00") {
-        const {picks,research,...report}=publishPicks(await deliveryFeed(env));
-        console.log("Pacific delivery check",JSON.stringify({...report,count:picks.length}));
+      if (["06:00","06:30","07:00","09:00"].includes(pacificClock.format(propSlot))) {
+        // Cache-only observability; do not obtain extra provider quotes.
+        const {picks,topTen,status,checkedAt,offerCount,later}=publishPicks(await deliveryFeed(env));
+        console.log("Pacific delivery check",JSON.stringify({at:pacificClock.format(propSlot),
+          status,checkedAt,offerCount,later,topTen:topTen.length,verified:picks.length}));
       }
       if(!env.PROP_RESEARCH_FEED_URL && env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH)
         await availabilityReady;

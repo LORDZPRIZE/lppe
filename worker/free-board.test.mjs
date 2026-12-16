@@ -14,6 +14,15 @@ test("At most 23 UTC-day free polls and 768 injury calls stay under 1000 even on
     assert.ok(count*8+768<1000);
   }
 });
+test("Pacific board begins 05:45 year-round, then preserves 21 regular slots and afternoon cadence",()=>{
+  const expected=["05:45","06:15","06:45","07:45","08:45","09:45","10:45","11:45",
+    "12:45","13:15","13:45","14:15","14:45","15:15","15:45","16:15","16:45","17:15","17:45","18:15","18:45"];
+  const formatter=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Los_Angeles",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+  for(const localMidnight of ["2026-12-16T08:00Z","2026-07-16T07:00Z"]) {
+    const slots=Array.from({length:96},(_,i)=>Date.parse(localMidnight)+i*900000);
+    assert.deepEqual(slots.filter(freeBoardDue).map(t=>formatter.format(t)),expected);
+  }
+});
 test("NHL verified board sides are research only and synthetic DFS odds are never quotes",async()=>{
   const over={description:"Example",point:2.5,name:"Over",price:100,dfs_odds_type:"standard"};
   const market={key:"player_shots_on_goal",last_update:iso(-20000),outcomes:[over,{...over,name:"Under",restricted:true}]};
