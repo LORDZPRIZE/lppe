@@ -60,3 +60,9 @@ test("expired Top 10 records are archived without altering original tracker coun
   assert.equal(state.archivedTotals.pending,1);
   assert.ok([...mem.entries()].some(([k,v])=>k.includes("/archive/")&&v.some(r=>r.kind==="top_ten")));
 });
+test("first forecast per game stays fixed even if only a later side settles",()=>{
+  const state={};captureTopTen(state,{topTen:[offer,{...offer,line:3.5}]},now);
+  Object.assign(state.topTenRows[1],{result:"loss",actual:3,gradedAt:now+21600000});
+  const all=topTenPerformance(state.topTenRows,now+21600000)[0];
+  assert.equal(all.losses,1);assert.equal(all.n,0);assert.equal(all.eventCount,1);
+});

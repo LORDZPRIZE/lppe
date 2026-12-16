@@ -120,3 +120,10 @@ Master cross-reference: items 2, 4, 24, 39, 43, 65–70, 74 remain incomplete pe
 5. Record prospective shadow forecasts before start and compare paired model/market Brier on independent games. Real prospective samples, participation evidence and full settlement mapping remain incomplete; no accuracy claim.
 
 Offline regression: six new market/rotation/model tests plus existing coverage, grading and end-to-end mocked cycle tests. Full CI and deployment evidence required before marking implementation complete; no actual sports-provider requests made in tests.
+
+## December 15 · Remaining sports and evidence quality
+
+- Integrate documented full-fight MMA research mappings; add free provider coverage discovery for golf, motorsports and cricket. One rotating slot, existing quota gate and request ceiling; do not conflate provider aggregate inventory with current valid player props.
+- Retain actual scheduled response evidence separately from missing/unavailable checks. Expose a cache-only endpoint and dashboard evidence; no paid probes, unsupported market guesses or fabricated picks.
+- Reject explicitly suspended and withdrawn outcomes. Freeze the earliest independent-game forecast even if it remains unresolved to avoid retrospective sample selection; show graded/recorded event counts. Do not promote model probabilities without sufficient prospective validation.
+- Real golf round, racing and cricket exact player props and result mappings still require evidence; MMA without exact IDs remains ungraded. Actual delivered coverage and model accuracy remain incomplete. Checklist priorities 2, 4, 24, 39, 43, 65–70, 74 remain partial pending real observations and production validation.

@@ -40,24 +40,25 @@ export function topTenPerformance(rows,now) {
       g.recorded++;
       const final=["win","loss"].includes(r.result)&&Number.isFinite(r.actual)&&
         Date.parse(r.eventStart)<r.gradedAt&&r.gradedAt<=now;
-      if(final){
-        const hit=Number(r.result==="win");
-        if(hit) g.wins++;else g.losses++;
-        const id=JSON.stringify([r.sport,String(r.eventId)]);
-        if(!g.events.has(id)) g.events.set(id,{p:r.consensus,hit});
-        if(!g.paired.has(id)&&r.trialVersion==="sport-distribution-v1"&&Number.isFinite(r.trialEstimate)&&r.trialEstimate>=0&&r.trialEstimate<=1)
-          g.paired.set(id,{p:r.consensus,q:r.trialEstimate,hit});
-      } else if(["void","push","unresolved"].includes(r.result)) g[r.result]++;
+      const id=JSON.stringify([r.sport,String(r.eventId)]);
+      const hit=Number(r.result==="win");
+      // Freeze the first observed side, including unresolved or void first
+      // sides; never replace it with a more convenient later graded pick.
+      if(!g.events.has(id)) g.events.set(id,final?{p:r.consensus,hit}:null);
+      if(!g.paired.has(id)&&r.trialVersion==="sport-distribution-v1"&&Number.isFinite(r.trialEstimate)&&r.trialEstimate>=0&&r.trialEstimate<=1)
+        g.paired.set(id,final?{p:r.consensus,q:r.trialEstimate,hit}:null);
+      if(final){if(hit) g.wins++;else g.losses++;}
+      else if(["void","push","unresolved"].includes(r.result)) g[r.result]++;
       else g.pending++;
       sets.set(label,g);
     }
   }
   return [...sets.values()].map(({events,paired,...g})=>{
-    const n=events.size,sample=[...events.values()],wins=sample.reduce((s,r)=>s+r.hit,0);
-    const trials=[...paired.values()];
+    const sample=[...events.values()].filter(Boolean),n=sample.length,wins=sample.reduce((s,r)=>s+r.hit,0);
+    const trials=[...paired.values()].filter(Boolean);
     const trialScores=trials.length?{n:trials.length,marketBrier:trials.reduce((s,r)=>s+(r.p-r.hit)**2,0)/trials.length,
       modelBrier:trials.reduce((s,r)=>s+(r.q-r.hit)**2,0)/trials.length}:null;
-    return {...g,n,eventWins:wins,trialScores,expected:n?sample.reduce((s,r)=>s+r.p,0)/n:null,
+    return {...g,eventCount:events.size,trialEventCount:paired.size,n,eventWins:wins,trialScores,expected:n?sample.reduce((s,r)=>s+r.p,0)/n:null,
       brier:n?sample.reduce((s,r)=>s+(r.p-r.hit)**2,0)/n:null,interval:n?wilsonInterval(wins,n):null};
   });
 }

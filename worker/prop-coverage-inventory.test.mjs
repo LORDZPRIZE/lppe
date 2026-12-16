@@ -20,7 +20,7 @@ test("coverage counts exact sides once and distinguishes missing data from unsup
   assert.equal(get("NFL").history,1);assert.equal(get("NFL").verified,1);assert.equal(get("NFL").topTen,1);
   assert.equal(get("NFL").markets.length,2);
   assert.equal(get("NBA").status,"no_current_rows");assert.equal(get("NBA").report,"no events");
-  assert.equal(get("TENNIS").status,"not_observed");assert.equal(get("PGA").status,"not_configured");assert.equal(get("NEW LEAGUE").status,"observed");
+  assert.equal(get("TENNIS").status,"not_observed");assert.equal(get("PGA").status,"not_observed");assert.equal(get("NEW LEAGUE").status,"observed");
 });
 test("current-line probability research uses earlier samples only and never invents results",()=>{
   const a=historicalLineResearch([1,1,1,1,1,9,9,9],4.5,"more");

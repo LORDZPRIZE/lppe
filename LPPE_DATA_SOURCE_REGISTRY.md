@@ -30,3 +30,10 @@ Provider documentation: [market / official stat keys and period semantics](https
 - Soccer adds shots, shots on target, fouls committed/drawn, and goalkeeper saves. Tennis adds per-player aces, double faults, games won and break points won. Exclude match totals and period/milestone markets from full-game player grading. These are prospective research integrations, not evidence that PrizePicks posts those sides.
 - Bovada and BetOnline comparison quotes join the seven existing requested books. Reject source-declared copies, gated Caesars/bet365/Circa, DFS synthetic odds, stale prices, unmatched lines and one-sided markets. All comparisons retain existing freshness, exact event/player/line/period and no-vig checks.
 - Free tier advertised at 1,000 daily requests; the actual account entitlement and returned data are not inferred from the documentation. No live paid-provider probe. Golf, combat sports, and additional leagues/markets remain unvalidated.
+
+## December 15 · Remaining sport coverage discovery
+
+- MMA/UFC: documented PropLine fighter significant strikes and takedowns, full-fight only, exact bout participant matching. Research-only; missing athlete IDs prevent paper grading. No MMA probabilities without fresh exact comparison quotes.
+- Golf, cricket and motorsports: documented sport keys rotate through the free aggregate market coverage endpoint (three-day window, periods separated), replacing one existing exploratory history read. The inventory is not a live PrizePicks board or a recommendation. Unknown golf round-specific identifiers, tournament totals, racing and cricket stat/participant mappings are not guessed.
+- Retain aggregate counts and latest/last-positive timestamps in the existing tracker write. Cache-only `/api/prizepicks/coverage` cannot initiate a provider request. No added quota, refresh slots, subscriptions or paid endpoint calls.
+- UFC, golf, cricket and other non-team sports can have null athlete IDs in provider odds. Do not infer identity or grade unmatched records. Live delivered market coverage and settlement evidence remain to be observed.
