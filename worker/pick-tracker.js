@@ -1,3 +1,4 @@
+import {mergeCoverage} from "./provider-coverage.js";
 import {signedStat} from "./propline-markets.js";
 import {captureTopTen,topTenPerformance} from "./top-ten-performance.js";
 import {measurements,firstPublications,pairedScores} from "./prop-performance.js";
@@ -62,6 +63,8 @@ export function settle(row,box,now) {
   if(row.result!=="pending" || !(row.capturedAt<Date.parse(row.eventStart) && Date.parse(row.eventStart)<now) ||
      box?.status!=="final" || box.sport_key!==row.sport || String(box.id)!==String(row.eventId) ||
      Date.parse(box.commence_time)!==Date.parse(row.eventStart) || !Array.isArray(box.stats)) return;
+  // Fighter odds often omit stable athlete IDs. Do not settle name-only MMA records.
+  if(row.sport==="mma_ufc"&&!row.playerId) return;
   const matches=box.stats.filter(s=>s.stat_type===statFor(row) && normal(s.player_name)===normal(row.player) &&
     (!row.playerId || String(s.player_id)===String(row.playerId)));
   const playerStats=row.playerId?box.stats.filter(s=>String(s.player_id)===String(row.playerId)&&normal(s.player_name)===normal(row.player)):[];
@@ -135,6 +138,7 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
     state.topTenRows=(state.topTenRows??[]).filter(r=>now-r.capturedAt<30*24*hour);
     state.rows=state.rows.filter(r=>now-r.capturedAt<30*24*hour);
   }
+  state.coverageLedger=snapshot.coverageLedger=mergeCoverage(state.coverageLedger,snapshot.coverageChecks);
   capture(state,snapshot,now);
   lastLines(state.rows,snapshot.offers,now);
   const due=state.rows.filter(r=>r.result==="pending" && Date.parse(r.eventStart)+5*hour<now &&

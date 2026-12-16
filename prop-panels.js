@@ -139,6 +139,17 @@ export function panels(doc,data,now,current) {
       add(doc,quality,"b",g.league+" · "+g.withRetainedPrices+"/"+g.lines+" exact lines with retained prices");
       if(g.books.length) add(doc,quality,"p",g.books.map(b=>words(b.book)+" ("+b.lines+")").join(" · "));
     }
+    add(doc,quality,"b","Scheduled provider coverage · retained evidence");
+    add(doc,quality,"small","Last actual observation is not a live board. Provider inventory counts reported markets, not eligible picks. Unknown or unavailable is not zero.");
+    const checks=Object.values(data.coverageLedger??{}).sort((a,b)=>a.latest.sport.localeCompare(b.latest.sport));
+    if(!checks.length) add(doc,quality,"p","No retained coverage observations yet.");
+    for(const {latest,lastObserved} of checks) {
+      add(doc,quality,"b",words(latest.sport)+" · "+words(latest.status));
+      add(doc,quality,"small","Checked "+latest.checkedAt);
+      if(latest.kind==="odds"&&Number.isFinite(latest.sides)) add(doc,quality,"small",latest.sides+" exact sides · "+latest.priced+" priced · "+latest.multiBook+" two-book · "+latest.playerIds+" athlete IDs");
+      else if(Number.isFinite(latest.events)) add(doc,quality,"small",latest.events+" provider events · "+latest.markets.map(m=>words(m.key)+(m.period?" ("+m.period+")":"")+" ×"+m.markets).join(" · "));
+      if(lastObserved&&lastObserved.checkedAt!==latest.checkedAt) add(doc,quality,"small","Last positive observation "+lastObserved.checkedAt);
+    }
     add(doc,quality,"b","Scheduled free-board Top 10 · paper results (30 days)");
     add(doc,quality,"small","First recorded standard full-game half-line per exact side. Results use existing final-box lookups only; unmatched games remain unresolved. Independent game sample is separate from raw picks.");
     const top=data.models?.topTenPerformance??[];
@@ -147,7 +158,8 @@ export function panels(doc,data,now,current) {
       add(doc,quality,"b",g.label+" · "+g.recorded+" recorded");
       add(doc,quality,"small",g.wins+" won / "+g.losses+" lost · "+g.pending+" pending · "+g.unresolved+" unresolved · "+g.void+" void · "+g.push+" ties");
       if(g.trialScores) add(doc,quality,"small",g.trialScores.n+" paired shadow forecasts · Brier model "+num(g.trialScores.modelBrier)+" vs market "+num(g.trialScores.marketBrier));
-      if(g.n) add(doc,quality,"small",g.n+" independent games · observed "+pct(g.eventWins/g.n)+" vs expected "+pct(g.expected)+" · 95% interval "+g.interval.map(pct).join("–")+" · Brier "+num(g.brier));
+      if(!g.n&&g.eventCount) add(doc,quality,"small","0/"+g.eventCount+" independent first forecasts graded");
+      if(g.n) add(doc,quality,"small",g.n+"/"+(g.eventCount??g.n)+" independent games graded · observed "+pct(g.eventWins/g.n)+" vs expected "+pct(g.expected)+" · 95% interval "+g.interval.map(pct).join("–")+" · Brier "+num(g.brier));
     }
     const q=data.models?.quality;
     if(!q?.bookScores?.length&&!q?.modelTrials?.length) add(doc,quality,"p","Waiting for paired graded observations.");

@@ -44,17 +44,28 @@ export const propLineMarkets=Object.freeze({
     player_aces:["Aces","aces"],player_double_faults:["Double faults","dblfaults"],
     player_games_won:["Games won","games_w"],player_break_points_won:["Break points won","breakpts_w"]
   }),
+  mma:group({},{
+    player_significant_strikes:["Significant strikes","significant_strikes"],
+    player_takedowns:["Takedowns","takedowns"]
+  }),
   esports:group({player_kills:["Map 1 kills","kills_map_1"]},{})
 });
 export const propLineBooks=Object.freeze(["draftkings","fanduel","betmgm","fanatics","betrivers","pinnacle","hardrock","bovada","betonlineag"]);
-export const explorationRotation=Object.freeze(["soccer_epl","soccer_la_liga","tennis"]);
+export const explorationRotation=Object.freeze(["soccer_epl","soccer_la_liga","tennis","mma_ufc"]);
 export function mappedStat(sport,market) {
   const family=typeof sport==="string"?sport.split("_")[0]:"";
   return Object.hasOwn(propLineMarkets,family)?Object.values(propLineMarkets[family]).find(x=>x.label===market)?.stat:undefined;
 }
 export const signedStat=(sport,market)=>typeof sport==="string"&&sport.startsWith("football_")&&
   ["Passing yards","Rushing yards","Receiving yards","Passing + rushing yards","Rushing + receiving yards"].includes(market);
-export const explorationSlot=slot=>explorationRotation[Math.floor(slot/3600000)%explorationRotation.length];
+// The remaining established PrizePicks categories do not yet have a
+// confirmed exact player-over/under market contract. Discover coverage,
+// including period-specific keys, without assigning a probability.
+export const discoverySports=Object.freeze(["golf","motorsport_racing","cricket"]);
+export const explorationPlan=Object.freeze([...explorationRotation,...discoverySports]);
+// Rotate on UTC hours to avoid repeatedly selecting the same sport at :45.
+// Each uses the same single discretionary slot; never call both endpoints.
+export const explorationSlot=slot=>explorationPlan[Math.floor(slot/3600000)%explorationPlan.length];
 // The normal schedule retains its existing cap; one exploration read replaces
 // one of its history reads, only with positive evidence of free-tier headroom.
 export function freeHeadroom(headers) {

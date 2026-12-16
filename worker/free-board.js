@@ -1,4 +1,5 @@
-import {propLineMarkets as markets,propLineBooks as books,explorationSlot,explorationRotation,freeHeadroom} from "./propline-markets.js";
+import {oddsObservation,providerObservation,mergeCoverage} from "./provider-coverage.js";
+import {propLineMarkets as markets,propLineBooks as books,explorationSlot,explorationRotation,discoverySports,freeHeadroom} from "./propline-markets.js";
 import {topTenPerformance} from "./top-ten-performance.js";
 import {marketStrength,roleScenarios} from "./prop-validation.js";
 import {openingLines,target,comparisons,environment,workload} from "./board-review.js";
@@ -16,7 +17,7 @@ import {readPropResearchFeed} from "./prop-research-feed.js";
 const key="free-board/v1";
 const feeds={...PROPLINE_SPORTS,esports:"esports"};
 const fresh=(at,now)=>typeof at==="string" && /(?:Z|[+-]\d\d:\d\d)$/.test(at) && Date.parse(at)<=now && now-Date.parse(at)<1800000;
-const active=o=>o && !o.suspended && !o.is_suspended && !o.restricted && !o.is_restricted &&
+const active=o=>o && !o.suspended_at && !o.suspended && !o.is_suspended && !o.restricted && !o.is_restricted &&
   o.available!==false && !o.is_live && !o.started && (!o.status || ["active","scheduled","open","upcoming","pre"].includes(o.status));
 
 function contextHold(line,holds) {
@@ -31,7 +32,7 @@ export function parseSport(rows,leagueKey,now) {
   const lines=[],quotes=[];
   for(const game of rows) {
     if(!active(game) || game.sport_key!==sport || !game.id || !(Date.parse(game.commence_time)>now)) continue;
-    const league=sport==="esports"?prizePicksLeague(game.tour):sport.startsWith("soccer_")?"SOCCER":sportCode;
+    const league=sport==="esports"?prizePicksLeague(game.tour):sport.startsWith("soccer_")?"SOCCER":sport==="mma_ufc"?"MMA":sportCode;
     if(!league) continue;
     for(const book of game.bookmakers??[]) {
       if(!active(book) || book.same_prices_as || (book.key!=="prizepicks" && !books.includes(book.key))) continue;
@@ -41,6 +42,11 @@ export function parseSport(rows,leagueKey,now) {
         for(const o of m.outcomes??[]) {
           if(!active(o) || !["Over","Under"].includes(o.name) || !Number.isFinite(o.point) ||
             typeof o.description!=="string" || !o.description.trim()) continue;
+          if(o.last_seen_at!=null && (!fresh(o.last_seen_at,now)||Date.parse(o.last_seen_at)<Date.parse(m.last_update)))continue;
+          if(sport==="mma_ufc"){
+            const fighters=[normal(game.home_team),normal(game.away_team)];
+            if(fighters.some(x=>!x)||fighters[0]===fighters[1]||!fighters.includes(normal(o.description)))continue;
+          }
           const side=o.name==="Over"?"more":"less";
           const row={league,eventId:game.id,playerId:o.player_id,player:o.description.trim(),market:map[m.key].label,line:o.point,
             eventStart:game.commence_time,period:sport==="esports"?"Map 1":"Full game"};
@@ -119,14 +125,14 @@ export function flatten(lines,assessments,now) {
 export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) {
   const reports={},offers=[],holds={};
   const checkedAt=new Date().toISOString();
-  const candidates=[];
+  const candidates=[],coverageChecks=[];
   let headroom=false;
   const previous=focus?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
   if(focus && (!previous||previous.slot!==slot-900000||!Object.values(feeds).includes(focus))) return;
-  async function extra(path) {
+  async function extra(path,root=false) {
     if(Date.now()<Number(await storage.get("propLineResume")??0)) return null;
     try {
-      const r=await fetch("https://api.prop-line.com/v1/sports/"+path,{headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(6000)});
+      const r=await fetch("https://api.prop-line.com/v1/"+(root?"":"sports/")+path,{headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(6000)});
       headroom=freeHeadroom(r.headers);
       if([429,503].includes(r.status)) {
         const wait=r.headers.get("Retry-After");
@@ -322,6 +328,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
       reports[league]??=lines.length?"current":rows.length?"no fresh matching lines":"no events";
     } catch (err) {reports[league]=stage+" "+(err?.name==="TimeoutError"?"timeout":"failed");}
   }
+  for(const [league,sport] of Object.entries(feeds))if(reports[league])
+    coverageChecks.push(oddsObservation(sport,offers,reports[league],Date.now()));
   const reserved=focus?null:target(offers.filter(o=>!o.marketResearch),slot);
   if(reserved) await storage.put("closeReview",{slot:slot+900000,sport:reserved});
   // One exploratory sport replaces one history lookup, never a core poll.
@@ -329,29 +337,42 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
   let exploration=0;
   if(!focus&&!reserved) {
     const sport=explorationSlot(slot),family=sport.split("_")[0];
-    reports.soccer=reports.tennis="not selected in current rotation";
-    reports[family]=headroom?"rotation waiting":"rotation skipped: free quota not confirmed";
+    reports.soccer=reports.tennis=reports.mma=reports.pga=reports.motorsport=reports.cricket="not selected in current rotation";
+    const reportKey=sport==="golf"?"pga":family;
+    reports[reportKey]=headroom?"rotation waiting":"rotation skipped: free quota not confirmed";
     if(headroom&&Date.now()>=Number(await storage.get("propLineResume")??0)) {
       exploration=1;
-      const params=new URLSearchParams({markets:Object.keys(markets[family]).join(","),max_age:"1500",includeBookIds:"true",
-        bookmakers:["prizepicks",...books].join(",")});
-      const body=await extra(sport+"/odds?"+params);
-      const rows=[body,body?.events,body?.data?.events,body?.odds,body?.results].find(Array.isArray);
-      if(!rows) reports[family]=sport+" unavailable";
-      else {
-        const {lines,quotes}=parseSport(rows,sport,Date.now());
-        const prices=priceIndex(quotes,Date.now());
-        for(const line of lines) {
-          const [offer]=flatten([line],[],Date.now());
-          if(!offer)continue;
-          const price=consensus(line,prices,Date.now());
-          Object.assign(offer,{sport,eventId:line.eventId,playerId:line.playerId,marketResearch:true,
-            blockers:["research_market_unvalidated","availability_unverified",...(price.reason?[price.reason]:[])]});
-          if(price.prices.length)Object.assign(offer,{books:price.prices.length,consensus:marketStrength(price,offer.side),
-            reference:price.score,quoteExpiry:price.until,quotes:price.prices});
-          offers.push(offer);
+      if(discoverySports.includes(sport)){
+        // Free, aggregate market inventory, not the paid graded-results API.
+        const params=new URLSearchParams({sport,days:"3",periods:"true"});
+        const body=await extra("coverage/markets?"+params,true);
+        const observation=providerObservation(sport,body,Date.now());
+        coverageChecks.push(observation);
+        reports[reportKey]=sport+": "+observation.status;
+      } else {
+        const params=new URLSearchParams({markets:Object.keys(markets[family]).join(","),max_age:"1500",includeBookIds:"true",
+          bookmakers:["prizepicks",...books].join(",")});
+        const body=await extra(sport+"/odds?"+params);
+        const rows=[body,body?.events,body?.data?.events,body?.odds,body?.results].find(Array.isArray);
+        let status="unavailable";
+        if(rows) {
+          const {lines,quotes}=parseSport(rows,sport,Date.now());
+          const prices=priceIndex(quotes,Date.now());
+          for(const line of lines) {
+            const [offer]=flatten([line],[],Date.now());
+            if(!offer)continue;
+            const price=consensus(line,prices,Date.now());
+            Object.assign(offer,{sport,eventId:line.eventId,playerId:line.playerId,marketResearch:true,
+              ...(sport==="mma_ufc"?{eventParticipants:[line.homeName,line.awayName]}:{}),
+              blockers:["research_market_unvalidated","availability_unverified",...(price.reason?[price.reason]:[])]});
+            if(price.prices.length)Object.assign(offer,{books:price.prices.length,consensus:marketStrength(price,offer.side),
+              reference:price.score,quoteExpiry:price.until,quotes:price.prices});
+            offers.push(offer);
+          }
+          status=lines.length?"current":rows.length?"no matching PrizePicks lines":"no events";
         }
-        reports[family]=sport+(lines.length?": current":rows.length?": no matching PrizePicks lines":": no events");
+        reports[reportKey]=sport+": "+status;
+        coverageChecks.push(oddsObservation(sport,offers,status,Date.now()));
       }
     }
   }
@@ -369,7 +390,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
     const prior=previous??await env.PRIZEPICKS_BOARD.get(key,"json");
     if(Array.isArray(prior?.offers)) {movement(offers,prior.offers);openingLines(offers,prior.offers);}
   } catch { console.log("Prior board unavailable"); }
-  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,version:4};
+  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,coverageChecks,version:4};
   try {snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now(),!focus);}
   catch { console.log("Pregame tracker unavailable"); }
   try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
@@ -396,7 +417,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const offers=[...native,...supplemental];
   // Keep the independent paper record readable after the overnight board expires.
   let archive;
-  if(!snapshot?.results || !snapshot?.models?.study || !snapshot?.models?.quality) {
+  if(!snapshot?.results || !snapshot?.models?.study || !snapshot?.models?.quality || !snapshot?.coverageLedger) {
     try {archive=await kv.get("prop-tracker/v1","json");} catch {}
   }
   let models=snapshot?.models;
@@ -411,12 +432,12 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   if(Array.isArray(archive?.topTenRows)&&!models?.topTenPerformance)
     models={...models,topTenPerformance:topTenPerformance(archive.topTenRows,now)};
   const checkedAt=[native.length?board.lastSuccessfulCheckAt:null,live?snapshot.checkedAt:null].filter(Boolean).sort().at(-1);
-  const coreReports=Object.entries(snapshot?.reports??{}).filter(([k])=>!["soccer","tennis"].includes(k)).map(([,v])=>v);
+  const coreReports=Object.entries(snapshot?.reports??{}).filter(([k])=>!["soccer","tennis","mma","pga","motorsport","cricket"].includes(k)).map(([,v])=>v);
   const failed=live && coreReports.length>=8 &&
     coreReports.every(v=>["unavailable","request failed","request timeout","response failed","parse failed"].includes(v));
   // Migrate a pre-upgrade snapshot through the same single-slot recovery
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
   return {received:native.length+(snapshot?.offers?.length??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
-    checkedAt,offers,reports:snapshot?.reports,historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
+    checkedAt,offers,reports:snapshot?.reports,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }

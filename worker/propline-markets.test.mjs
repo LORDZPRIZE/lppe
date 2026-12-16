@@ -5,7 +5,7 @@ import {parseSport,collectFreeBoard} from "./free-board.js";
 import {consensus,priceIndex,evaluate,historyCheck} from "./sport-checks.js";
 import {settle} from "./pick-tracker.js";
 import {captureTopTen,topTenPerformance} from "./top-ten-performance.js";
-const now=Date.parse("2026-12-15T17:45Z"),iso=x=>new Date(now+x).toISOString();
+const baseTime=Date.parse("2026-12-15T17:45Z"),now=Array.from({length:7},(_,i)=>baseTime+i*3600000).find(t=>explorationSlot(t)==="tennis"),iso=x=>new Date(now+x).toISOString();
 const market=(key,patch={})=>({key,last_update:iso(-5000),period:null,outcomes:["Over","Under"].map(name=>({
   name,description:"Example Player",player_id:"p1",point:2.5,price:name==="Over"?-180:155,dfs_odds_type:"standard",book_outcome_id:"selection-"+name})),...patch});
 const event=(sport,bookmakers)=>({id:"game1",sport_key:sport,commence_time:iso(4*3600000),home_team:"BOS",away_team:"MIA",bookmakers});
@@ -41,7 +41,7 @@ test("free quota evidence is required and multi-sport rotation consumes one exis
   assert.ok(freeHeadroom(headers));assert.ok(!freeHeadroom(new Headers()));
   assert.ok(!freeHeadroom(new Headers({"X-Daily-Limit":"5000","X-Daily-Remaining":"200"})));
   assert.ok(!freeHeadroom(new Headers({"X-Daily-Limit":"1000","X-Daily-Remaining":"24"})));
-  assert.equal(new Set([now,now+3600000,now+7200000].map(explorationSlot)).size,3);
+  assert.equal(new Set(Array.from({length:7},(_,i)=>explorationSlot(now+i*3600000))).size,7);
   t.mock.method(Date,"now",()=>now);
   const calls=[],mem=new Map(),storage=new Map();
   storage.put=storage.set;

@@ -842,6 +842,11 @@ export default {
     if (path === "/api/props") return json({sport:"NBA",live:false,
       source:"not_connected",count:0,props:[],
       message:"No independent projections are connected. Do not infer probabilities from odds."});
+    if (path === "/api/prizepicks/coverage") {
+      // Cache only; never call a provider or trigger refresh from this endpoint.
+      const archive=await env.PRIZEPICKS_BOARD?.get("prop-tracker/v1","json");
+      return json({source:"scheduled_cache",checks:archive?.coverageLedger??{}});
+    }
     if (path === "/api/prizepicks/evidence") {
       const scorecard=await env.PRIZEPICKS_BOARD?.get("prop-evidence/scorecard","json");
       return json(scorecard ?? {checkedAt:null,windowDays:14,archived:0,ungraded:0,groups:[]});
