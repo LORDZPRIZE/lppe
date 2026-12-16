@@ -1,4 +1,5 @@
 import {measurements,firstPublications,pairedScores} from "./prop-performance.js";
+import {researchQuality} from "./research-quality.js";
 import {wilsonInterval} from "../fanduel-contest-metrics.js";
 import {validateHistory,attachValidation} from "./prop-validation.js";
 // Keep pregame observations distinct from final box scores. Only track a
@@ -175,6 +176,7 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
   snapshot.models.byPublication=summarize(versions);
   snapshot.models.probabilityScores=pairedScores(published,now);
   snapshot.models.study=measurements(published,now);
+  snapshot.models.quality=researchQuality(published,now);
   snapshot.models.cutoffs=replayThresholds(published,now);
   const matched=state.rows.filter(r=>["win","loss","push"].includes(r.result) &&
     [r.actual,r.unadjusted,r.simulation].every(Number.isFinite));

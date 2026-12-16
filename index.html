@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<link rel="modulepreload" href="/verified-picks.js?v=verification-audit-20261215">
+<link rel="modulepreload" href="/verified-picks.js?v=research-quality-20261215">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#171528">
 <title>Lord's PrizePicks Prop Engine</title>
@@ -309,6 +309,9 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
    <h3>Calibration by market and side</h3>
    <p class="sub">One pregame observation per event in each group. Lower Brier score and log loss are better. The trial learns only from earlier finals and needs at least 50 held-out events with improvement on both measures. It never approves a pick.</p>
    <div id="propValidation" class="sub"></div>
+   <h3>Sportsbook coverage and matched research trials</h3>
+   <p class="sub">Retained exact-line prices only, not full sport or sportsbook coverage. Compare each book against at least two other books on the same graded half-line; one event per cohort. Fixed scenario blends are research only. Neither report changes approval or ranking.</p>
+   <div id="researchQuality" class="sub"></div>
   </details>
   <details class="disclosure"><summary>Find a player · percentages and checks</summary><p id="sportReasons" class="sub"></p>
    <form id="checkProp"><label>Find a player on today’s board <input type="search" id="checkPlayer" minlength="2" maxlength="100" required></label>
@@ -4225,6 +4228,6 @@ import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
 });
 
 </script>
-<script type="module" src="/verified-picks.js?v=verification-audit-20261215"></script>
+<script type="module" src="/verified-picks.js?v=research-quality-20261215"></script>
 </body>
 </html>
