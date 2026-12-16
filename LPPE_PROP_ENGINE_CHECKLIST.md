@@ -43,3 +43,10 @@ Scope: 15 proposed improvements, distinct from the owner's 94-item master list (
 | 15 Underperforming models | Existing paired scores and promotion rules; automatic demotion remains incomplete. |
 
 Local regression: 320 passed, including four new integrity tests and the prop percentage tests. The separate legacy tests/fd-export-recheck.mjs script fails on the unmodified baseline; no DFS source was changed in this patch. No paid requests, provider polling, or changes to schedule, thresholds, D1 or KV schema. Historical records are retained; existing name-only legacy records remain separate when an exact ID appears later. Confirm current deployment and independent real near-lock evidence before marking complete.
+
+## December 15 · Research quality follow-up
+
+- Implemented: retained exact-price per-book coverage by sport; paired sportsbook-vs-other-books scoring; fixed model blend trials with separate chronological samples; archive fallback for older boards; dashboard research metrics.
+- Existing: rolling history, contextual models, automatic tracked paper outcomes, explicit freshness/identity gates.
+- Unfinished: authorized additional sources (none verified as free and permitted), full coverage of all sports, capture of every unshown offer, reliable official payout/settlement data, real prospective evidence that blend improves forecasts. No approved-pick weights or thresholds changed.
+- Evidence: cache-only regression fixtures cover paired price validation, aliases, event deduplication, disjoint windows, no-provider fallback. No paid sports requests or schedule changes. Green status still requires production and independent outcome evidence.

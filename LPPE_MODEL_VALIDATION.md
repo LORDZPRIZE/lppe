@@ -27,3 +27,9 @@ Hold thresholds fixed. The separate walk-forward calibration check learns only f
 
 Enumerate the available weighted scenarios exactly instead of duplicating a small pool 10,000 times. NBA combines observed minutes and production rates with capped sensitivity. Other supported logs retain paired observations. Shrink teammate differences toward zero and use the best-supported absence split once. Avoid adding overlapping opponent or travel adjustments. These estimates do not change approvals. Neither method reconstructs unobserved injury, foul, overtime, weather or joint player outcomes.
 
+
+## December 15 · Paired sportsbook and scenario research
+
+Use only original timestamped two-sided price pairs from the retained pregame tracker, and reproduce the no-margin probability from those American odds. Reject expired, future, synthetic, conflicting alias, unidentified and mismatched observations. Limit to standard half-lines with explicit final win/loss and one first observation per sport, market, book and event. Compare each book on the same sample to the median of at least two *other* canonical books. Brier and log loss are paired; small samples are collecting, not a book ranking.
+
+Evaluate fixed market/scenario blends of 75/25 and 50/50 on the same retained half-line observations by sport, market and model version. Use disjoint earlier and recent 14-day windows and one event per group (no learned weights). Fifty events per window is a review threshold, not validation of an advantage. Neither report changes approval thresholds or ranking. New providers require authenticated, authorized access within existing free provider ceilings; additional sources are not claimed.

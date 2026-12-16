@@ -111,5 +111,24 @@ export function panels(doc,data,now,current) {
     group.onchange=show;
     show();
   }
+  const quality=doc.getElementById("researchQuality");
+  if(quality) {
+    quality.replaceChildren();
+    if(current) for(const g of data.bookCoverage??[]) {
+      add(doc,quality,"b",g.league+" · "+g.withRetainedPrices+"/"+g.lines+" exact lines with retained prices");
+      if(g.books.length) add(doc,quality,"p",g.books.map(b=>words(b.book)+" ("+b.lines+")").join(" · "));
+    }
+    const q=data.models?.quality;
+    if(!q?.bookScores?.length&&!q?.modelTrials?.length) add(doc,quality,"p","Waiting for paired graded observations.");
+    for(const b of (q?.bookScores??[]).slice(0,30)) {
+      add(doc,quality,"b",b.league+" · "+b.market+" · "+words(b.book)+" · "+b.individual.n+" games");
+      add(doc,quality,"small","Brier "+num(b.individual.brier)+" vs other books "+num(b.otherBooks.brier)+" · log loss "+num(b.individual.logLoss)+" vs "+num(b.otherBooks.logLoss)+" · "+words(b.status));
+    }
+    for(const g of (q?.modelTrials??[]).slice(0,20)) {
+      add(doc,quality,"b",g.league+" · "+g.market+" · "+g.version+" · "+words(g.status));
+      for(const [i,r] of g.periods.entries()) if(r.market.n) add(doc,quality,"small",
+        (i?"Recent":"Earlier")+" 14 days · "+r.market.n+" games · Brier market "+num(r.market.brier)+" / 25% scenario "+num(r.blend25.brier)+" / 50% scenario "+num(r.blend50.brier));
+    }
+  }
   return expiry;
 }

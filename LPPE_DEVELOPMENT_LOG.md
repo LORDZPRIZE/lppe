@@ -19,3 +19,7 @@ Rollback by reverting the affected merge commits in reverse order on a repair br
 ## 15 December 2026 · Verification integrity
 
 Baseline main: 119ec2f68571d2415015c0783ff18a7000486588. Latest baseline optimizer, offline and readiness CI passed. Refer to the appended 15-item audit in LPPE_PROP_ENGINE_CHECKLIST.md. Implemented additive per-league coverage diagnostics, player-ID-safe tracking and DNP/conflict handling, edition-based historical replay and reliability bins. 320 release + percentage tests passed locally. Existing standalone legacy DFS export recheck fails on baseline; no DFS modifications. No new paid requests or polling. Live confirmation and model performance are not established by fixture tests.
+
+## 15 December 2026 · Paired research quality
+
+Additive cache-only comparison of each retained sportsbook against the median of other books on identical lines, and two fixed market/scenario blend trials by league, market and model version. Adds source coverage and research dashboard. Historical observations are not rewritten, model weights are not promoted, and no sports API calls are added. Local release regression and percentage tests passed; see CI for deployment evidence.
