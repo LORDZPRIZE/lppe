@@ -9,12 +9,12 @@ const identity=c=>JSON.stringify([c.sport,c.line.eventId,c.line.playerId||"",nor
 export function rollingRates(samples,line,sport,log,club,now) {
   if(!line.playerId || String(line.playerId)!==String(log.player_id) || !club ||
      log.sport_key!==sport || normal(log.player_name)!==normal(line.player)) return;
-  const stat=statFor(line);
+  const stat=statFor({...line,sport});
   const k=JSON.stringify([sport,String(line.playerId),normal(line.player),normal(club),line.period,stat]);
   const fresh=new Map();
   for(const g of log.games) {
     const t=Date.parse(g.commence_time),v=g.stats?.[stat];
-    if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||
+    if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||g.did_not_play===true||g.played===false||
        !["regular","postseason","play_in"].includes(g.season_type)||normal(g.team_abbr)!==normal(club)||
        !Number.isFinite(v)||!(t<now && t<Date.parse(line.eventStart))||now-t>180*86400000) continue;
     const id=String(g.event_id);

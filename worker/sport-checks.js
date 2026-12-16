@@ -1,3 +1,4 @@
+import {mappedStat,sportDistributionResearch} from "./propline-markets.js";
 // Exact market keys include the provider event and period. No synthetic DFS prices.
 import {canonicalPropBook} from "./prop-evidence.js";
 import {historicalLineResearch} from "./prop-coverage-inventory.js";
@@ -137,17 +138,17 @@ const stats={"Passing yards":"passing_yards","Rushing yards":"rushing_yards","Re
   Receptions:"receptions","Shots on goal":"shots_on_goal",Goals:"goals",Saves:"saves",Hits:"hits",
   "Pitcher strikeouts":"strikeouts","Total bases":"total_bases","Three-pointers":"threes",
   "Points + Rebounds + Assists":"points_rebounds_assists","Map 1 kills":"kills_map_1"};
-export const statFor=line=>line.league==="NHL"&&line.market==="Points"?"points_nhl":stats[line.market]??line.market.toLowerCase();
+export const statFor=line=>line.league==="NHL"&&line.market==="Points"?"points_nhl":mappedStat(line.sport,line.market)??stats[line.market]??line.market.toLowerCase();
 const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
 export function historyCheck(line,log,sport,now,club) {
-  const stat=statFor(line);
+  const stat=statFor({...line,sport});
   if(log?.player_id && line.playerId && String(log.player_id)!==String(line.playerId)) return {reason:"player_id_conflict"};
   if(log?.sport_key!==sport||normal(log?.player_name)!==normal(line.player)||!Array.isArray(log.games))
     return {reason:"history_unavailable"};
   const games=new Map();
   for(const g of log.games) {
     const at=when(g.commence_time),value=g.stats?.[stat]??(line.league==="NHL"&&stat==="assists"?assists(g.stats?.points_nhl,g.stats?.goals):undefined);
-    if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||!Number.isFinite(value)||
+    if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||g.did_not_play===true||g.played===false||!Number.isFinite(value)||
       !["regular","postseason","play_in"].includes(g.season_type) || !(at<Math.min(now,when(line.eventStart))) ||
       (club && normal(g.team_abbr)!==normal(club))) continue;
     const id=String(g.event_id);
@@ -172,12 +173,14 @@ export function historyCheck(line,log,sport,now,club) {
   const support=(hits+2)/(values.length+4);
   const lineResearch=line.playerId && log.player_id && String(line.playerId)===String(log.player_id) && club && line.sides[0].tier==="standard" ?
     historicalLineResearch(values,line.line,line.sides[0].side):null;
-  return {research:matchup(rows,line),...(lineResearch?{lineResearch}:{}),stats:distribution(all,line.line,line.sides[0].side.toUpperCase()),games:values.length,rates,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
+  const distributionTrial=lineResearch?sportDistributionResearch(values,line.line,line.sides[0].side,sport,line.market):null;
+  return {research:matchup(rows,line),...(lineResearch?{lineResearch}:{}),...(distributionTrial?{distributionTrial}:{}),stats:distribution(all,line.line,line.sides[0].side.toUpperCase()),games:values.length,rates,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
     reason:support<=.5 || !(more?forecast>line.line:forecast<line.line)?"history_opposes":null,support};
 }
 
 export function evaluate(line,price,availability,history,now) {
   const blockers=[];
+  if(line.expanded) blockers.push("research_market_unvalidated");
   if(!line.id) blockers.push("missing_projection_id");
   if(line.sides[0].tier!=="standard") blockers.push("alternate_tier");
   if(line.line%1!==.5) blockers.push("push_possible");

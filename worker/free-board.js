@@ -1,3 +1,4 @@
+import {propLineMarkets as markets,propLineBooks as books,explorationSlot,explorationRotation,freeHeadroom} from "./propline-markets.js";
 import {topTenPerformance} from "./top-ten-performance.js";
 import {marketStrength,roleScenarios} from "./prop-validation.js";
 import {openingLines,target,comparisons,environment,workload} from "./board-review.js";
@@ -13,13 +14,7 @@ import {assessOffers,team,canonicalPropBook} from "./prop-evidence.js";
 import {readPropResearchFeed} from "./prop-research-feed.js";
 
 const key="free-board/v1";
-const basketball={player_points:"Points",player_rebounds:"Rebounds",player_assists:"Assists",player_threes:"Three-pointers",player_points_rebounds_assists:"Points + Rebounds + Assists"};
-const football={player_pass_yds:"Passing yards",player_rush_yds:"Rushing yards",player_reception_yds:"Receiving yards",player_receptions:"Receptions"};
-const hockey={player_shots_on_goal:"Shots on goal",player_points:"Points",player_assists:"Assists",player_goals:"Goals",player_saves:"Saves"};
-const baseball={pitcher_strikeouts:"Pitcher strikeouts",batter_hits:"Hits",batter_total_bases:"Total bases"};
-const markets={basketball,football,hockey,baseball,esports:{player_kills:"Map 1 kills"}};
 const feeds={...PROPLINE_SPORTS,esports:"esports"};
-const books=["draftkings","fanduel","betmgm","fanatics","betrivers","pinnacle","hardrock"];
 const fresh=(at,now)=>typeof at==="string" && /(?:Z|[+-]\d\d:\d\d)$/.test(at) && Date.parse(at)<=now && now-Date.parse(at)<1800000;
 const active=o=>o && !o.suspended && !o.is_suspended && !o.restricted && !o.is_restricted &&
   o.available!==false && !o.is_live && !o.started && (!o.status || ["active","scheduled","open","upcoming","pre"].includes(o.status));
@@ -29,28 +24,30 @@ function contextHold(line,holds) {
 }
 
 export function parseSport(rows,leagueKey,now) {
-  const sport=feeds[leagueKey];
+  const sport=explorationRotation.includes(leagueKey)?leagueKey:feeds[leagueKey];
+  if(!sport)return {lines:[],quotes:[]};
   const sportCode=({ncaam:"CBB",ncaaw:"WCBB"})[leagueKey]??leagueKey.toUpperCase();
   const map=markets[sport.split("_")[0]];
   const lines=[],quotes=[];
   for(const game of rows) {
     if(!active(game) || game.sport_key!==sport || !game.id || !(Date.parse(game.commence_time)>now)) continue;
-    const league=sport==="esports"?prizePicksLeague(game.tour):sportCode;
+    const league=sport==="esports"?prizePicksLeague(game.tour):sport.startsWith("soccer_")?"SOCCER":sportCode;
     if(!league) continue;
     for(const book of game.bookmakers??[]) {
-      if(!active(book) || (book.key!=="prizepicks" && !books.includes(book.key))) continue;
+      if(!active(book) || book.same_prices_as || (book.key!=="prizepicks" && !books.includes(book.key))) continue;
       for(const m of book.markets??[]) {
-        if(!active(m) || !Object.hasOwn(map,m.key) || !fresh(m.last_update,now)) continue;
+        if(!active(m) || !Object.hasOwn(map,m.key) || !fresh(m.last_update,now) ||
+          (sport==="esports"?m.period!=null&&m.period!=="map1":m.period!=null)) continue;
         for(const o of m.outcomes??[]) {
           if(!active(o) || !["Over","Under"].includes(o.name) || !Number.isFinite(o.point) ||
             typeof o.description!=="string" || !o.description.trim()) continue;
           const side=o.name==="Over"?"more":"less";
-          const row={league,eventId:game.id,playerId:o.player_id,player:o.description.trim(),market:map[m.key],line:o.point,
+          const row={league,eventId:game.id,playerId:o.player_id,player:o.description.trim(),market:map[m.key].label,line:o.point,
             eventStart:game.commence_time,period:sport==="esports"?"Map 1":"Full game"};
           if(book.key==="prizepicks") {
             const tier=o.dfs_odds_type??m.dfs_odds_type;
             if(!["standard","goblin","demon"].includes(tier) || (tier!=="standard" && side==="less")) continue;
-            lines.push({...row,homeName:game.home_team,awayName:game.away_team,team:team(game.home_team),opponent:team(game.away_team),id:o.book_outcome_id,observedAt:m.last_update,sides:[{side,tier}]});
+            lines.push({...row,...(map[m.key].expanded?{expanded:true}:{}),homeName:game.home_team,awayName:game.away_team,team:team(game.home_team),opponent:team(game.away_team),id:o.book_outcome_id,observedAt:m.last_update,sides:[{side,tier}]});
           } else if(Number.isFinite(o.price) && Math.abs(o.price)>=100) {
             quotes.push({...row,eventId:game.id,homeTeam:game.home_team,awayTeam:game.away_team,
               bookmakerKey:book.key==="hardrock"?"hardrockbet":book.key,bookmaker:book.title,americanOdds:o.price,updatedAt:m.last_update,side:side.toUpperCase()});
@@ -123,12 +120,14 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
   const reports={},offers=[],holds={};
   const checkedAt=new Date().toISOString();
   const candidates=[];
+  let headroom=false;
   const previous=focus?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
   if(focus && (!previous||previous.slot!==slot-900000||!Object.values(feeds).includes(focus))) return;
   async function extra(path) {
     if(Date.now()<Number(await storage.get("propLineResume")??0)) return null;
     try {
       const r=await fetch("https://api.prop-line.com/v1/sports/"+path,{headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(6000)});
+      headroom=freeHeadroom(r.headers);
       if([429,503].includes(r.status)) {
         const wait=r.headers.get("Retry-After");
         await storage.put("propLineResume",Math.max(Date.now()+3600000,(/^\d+$/.test(wait)?Date.now()+Number(wait)*1000:Date.parse(wait))||0));
@@ -148,6 +147,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
       url.search=new URLSearchParams({markets:Object.keys(map).join(","),max_age:"1500",includeBookIds:"true",
         ...(league==="esports"?{period:"map1"}:{}),bookmakers:["prizepicks",...books].join(",")}).toString();
       const response=await fetch(url.href,{headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(12000)});
+      headroom=freeHeadroom(response.headers);
       if(response.status===429 || response.status===503) {
         const retry=response.headers.get("Retry-After");
         await storage.put("propLineResume",Math.max(Date.now()+3600000,
@@ -232,7 +232,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
             if(!byPlayer.has(k)) byPlayer.set(k,[]);
             byPlayer.get(k).push(q);
           }
-          assessed=lines.map(line=>line.sides[0].tier==="standard"?
+          assessed=lines.map(line=>line.sides[0].tier==="standard"&&!line.expanded?
             assessOffers([line],{...context,availability,quotes:(byPlayer.get(normal(line.player))??[]).filter(q=>String(q.eventId)===String(line.eventId)&&(!line.playerId||!q.playerId||String(line.playerId)===String(q.playerId)))},Date.now())[0]:null);
         } catch {reports[league]="evidence unavailable";}
       }
@@ -251,7 +251,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
           offer.quoteExpiry=price.until;
           if(price.score>.5 && offer.tier==="standard") offer.quotes=price.prices;
         }
-        if(league==="nba") {
+        if(league==="nba"&&!line.expanded) {
           const extraHolds=[];
           if(contextHold(line,gameHolds)) extraHolds.push("availability_hold");
           const model=assessed[i]?.forecasts?.stats?.[line.sides[0].side];
@@ -312,17 +312,51 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null) 
           }
         } else {
           Object.assign(offer,evaluate(line,price,availability,null,Date.now()));
+          if(league==="nba"&&contextHold(line,gameHolds)) {availability.reason="availability_hold";offer.blockers=[...new Set([...offer.blockers,"availability_hold"])];}
           if(price.score>.5 && offer.tier==="standard" && line.line%1===.5)
             candidates.push({offer,line,sport,price,availability});
         }
+        if(line.expanded)offer.marketResearch=true;
         offers.push(offer);
       }
       reports[league]??=lines.length?"current":rows.length?"no fresh matching lines":"no events";
     } catch (err) {reports[league]=stage+" "+(err?.name==="TimeoutError"?"timeout":"failed");}
   }
-  const reserved=focus?null:target(offers,slot);
+  const reserved=focus?null:target(offers.filter(o=>!o.marketResearch),slot);
   if(reserved) await storage.put("closeReview",{slot:slot+900000,sport:reserved});
-  const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),focus?0:reserved?1:3);
+  // One exploratory sport replaces one history lookup, never a core poll.
+  // Only use the documented free plan and observed daily quota headers.
+  let exploration=0;
+  if(!focus&&!reserved) {
+    const sport=explorationSlot(slot),family=sport.split("_")[0];
+    reports.soccer=reports.tennis="not selected in current rotation";
+    reports[family]=headroom?"rotation waiting":"rotation skipped: free quota not confirmed";
+    if(headroom&&Date.now()>=Number(await storage.get("propLineResume")??0)) {
+      exploration=1;
+      const params=new URLSearchParams({markets:Object.keys(markets[family]).join(","),max_age:"1500",includeBookIds:"true",
+        bookmakers:["prizepicks",...books].join(",")});
+      const body=await extra(sport+"/odds?"+params);
+      const rows=[body,body?.events,body?.data?.events,body?.odds,body?.results].find(Array.isArray);
+      if(!rows) reports[family]=sport+" unavailable";
+      else {
+        const {lines,quotes}=parseSport(rows,sport,Date.now());
+        const prices=priceIndex(quotes,Date.now());
+        for(const line of lines) {
+          const [offer]=flatten([line],[],Date.now());
+          if(!offer)continue;
+          const price=consensus(line,prices,Date.now());
+          Object.assign(offer,{sport,eventId:line.eventId,playerId:line.playerId,marketResearch:true,
+            blockers:["research_market_unvalidated","availability_unverified",...(price.reason?[price.reason]:[])]});
+          if(price.prices.length)Object.assign(offer,{books:price.prices.length,consensus:marketStrength(price,offer.side),
+            reference:price.score,quoteExpiry:price.until,quotes:price.prices});
+          offers.push(offer);
+        }
+        reports[family]=sport+(lines.length?": current":rows.length?": no matching PrizePicks lines":": no events");
+      }
+    }
+  }
+  const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),focus?0:reserved?1:3-exploration);
+  historyStats.exploration=exploration;
   if(focus) {
     const league=Object.keys(feeds).find(k=>feeds[k]===focus);
     if(!["current","no events","no fresh matching lines"].includes(reports[league])) return;
@@ -377,8 +411,9 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   if(Array.isArray(archive?.topTenRows)&&!models?.topTenPerformance)
     models={...models,topTenPerformance:topTenPerformance(archive.topTenRows,now)};
   const checkedAt=[native.length?board.lastSuccessfulCheckAt:null,live?snapshot.checkedAt:null].filter(Boolean).sort().at(-1);
-  const failed=live && Object.values(snapshot.reports??{}).length>=8 &&
-    Object.values(snapshot.reports).every(v=>["unavailable","request failed","request timeout","response failed","parse failed"].includes(v));
+  const coreReports=Object.entries(snapshot?.reports??{}).filter(([k])=>!["soccer","tennis"].includes(k)).map(([,v])=>v);
+  const failed=live && coreReports.length>=8 &&
+    coreReports.every(v=>["unavailable","request failed","request timeout","response failed","parse failed"].includes(v));
   // Migrate a pre-upgrade snapshot through the same single-slot recovery
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);

@@ -40,6 +40,9 @@ export function evidenceLines(row,now) {
   if(lineResearch?.scope==="retrospective_current_line") lines.push("Historical current-line research · "+lineResearch.n+
     " games · recent "+pct(lineResearch.recentProbability)+" vs full "+pct(lineResearch.fullProbability)+
     " · rolling Brier "+num(lineResearch.recentBrier)+" vs "+num(lineResearch.fullBrier)+" · not a validated pregame probability");
+  const trial=row.history?.distributionTrial;
+  if(trial?.scope==="retrospective_current_line") lines.push("Shadow "+words(trial.kind)+" · "+pct(trial.estimate)+
+    " · rolling Brier "+num(trial.brier)+" vs empirical "+num(trial.empiricalBrier)+" · research only");
   const s=row.simulation??row.empirical;
   if(s && Number.isFinite(s.more)) {
     lines.push((row.simulation?"Scenario model":"Weighted history")+" · MORE "+pct(s.more)+" · LESS "+pct(s.less)+" · push "+pct(s.push));
@@ -143,6 +146,7 @@ export function panels(doc,data,now,current) {
     for(const g of top) {
       add(doc,quality,"b",g.label+" · "+g.recorded+" recorded");
       add(doc,quality,"small",g.wins+" won / "+g.losses+" lost · "+g.pending+" pending · "+g.unresolved+" unresolved · "+g.void+" void · "+g.push+" ties");
+      if(g.trialScores) add(doc,quality,"small",g.trialScores.n+" paired shadow forecasts · Brier model "+num(g.trialScores.modelBrier)+" vs market "+num(g.trialScores.marketBrier));
       if(g.n) add(doc,quality,"small",g.n+" independent games · observed "+pct(g.eventWins/g.n)+" vs expected "+pct(g.expected)+" · 95% interval "+g.interval.map(pct).join("–")+" · Brier "+num(g.brier));
     }
     const q=data.models?.quality;
