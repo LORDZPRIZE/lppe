@@ -1,3 +1,4 @@
+import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
 import {mergeCoverage} from "./provider-coverage.js";
 import {signedStat} from "./propline-markets.js";
 import {captureTopTen,topTenPerformance} from "./top-ten-performance.js";
@@ -201,6 +202,8 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
   snapshot.models.probabilityScores=pairedScores(published,now);
   snapshot.models.study=measurements(published,now);
   snapshot.models.quality=researchQuality(published,now);
+  snapshot.models.walkForward=walkForwardResearch(published,now);
+  snapshot.historicalCoverage=historicalCoverage([...versions,...(state.topTenRows??[])],now);
   snapshot.models.cutoffs=replayThresholds(published,now);
   const matched=state.rows.filter(r=>["win","loss","push"].includes(r.result) &&
     [r.actual,r.unadjusted,r.simulation].every(Number.isFinite));

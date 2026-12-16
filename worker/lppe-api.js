@@ -1,3 +1,5 @@
+import {historicalCoverage} from "./historical-prop-study.js";
+import {firstPublications} from "./prop-performance.js";
 import {planRotations,reconcileRotations} from "./rotation-history.js";
 import {diagnose} from "./board-review.js";
 import {combinedFeed,collectFreeBoard} from "./free-board.js";
@@ -845,7 +847,7 @@ export default {
     if (path === "/api/prizepicks/coverage") {
       // Cache only; never call a provider or trigger refresh from this endpoint.
       const archive=await env.PRIZEPICKS_BOARD?.get("prop-tracker/v1","json");
-      return json({source:"scheduled_cache",checks:archive?.coverageLedger??{}});
+      return json({source:"scheduled_cache",checks:archive?.coverageLedger??{},historicalCoverage:historicalCoverage([...firstPublications(archive?.rows??[]),...(archive?.topTenRows??[])],Date.now()),historicalWindowDays:30});
     }
     if (path === "/api/prizepicks/evidence") {
       const scorecard=await env.PRIZEPICKS_BOARD?.get("prop-evidence/scorecard","json");

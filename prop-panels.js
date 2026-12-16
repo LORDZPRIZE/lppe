@@ -139,6 +139,18 @@ export function panels(doc,data,now,current) {
       add(doc,quality,"b",g.league+" · "+g.withRetainedPrices+"/"+g.lines+" exact lines with retained prices");
       if(g.books.length) add(doc,quality,"p",g.books.map(b=>words(b.book)+" ("+b.lines+")").join(" · "));
     }
+    add(doc,quality,"b","Historical publication coverage · last 30 days");
+    add(doc,quality,"small","Past recorded player props only; not a complete or currently available board.");
+    for(const g of data.historicalCoverage??[]){
+      add(doc,quality,"b",g.league+" · "+g.exactSides+" distinct recorded sides · "+g.events+" games");
+      add(doc,quality,"small",g.settled+" settled · "+g.priced+" priced · last observed "+g.lastObserved+" · "+g.markets.join(", "));
+    }
+    add(doc,quality,"b","Walk-forward calibration · research only");
+    add(doc,quality,"small","First pregame forecast per market/side/game; only results settled before the forecast can train the trial. No automatic ranking changes.");
+    for(const g of (data.models?.walkForward??[]).slice(0,25)){
+      add(doc,quality,"b",g.league+" · "+g.market+" · "+g.side+" · "+g.settled+"/"+g.recorded+" settled");
+      add(doc,quality,"small",g.n+" held-out games · "+words(g.status)+(g.n?" · Brier market "+num(g.marketBrier)+" / trial "+num(g.trialBrier)+" / chance 0.250":""));
+    }
     add(doc,quality,"b","Scheduled provider coverage · retained evidence");
     add(doc,quality,"small","Last actual observation is not a live board. Provider inventory counts reported markets, not eligible picks. Unknown or unavailable is not zero.");
     const checks=Object.values(data.coverageLedger??{}).sort((a,b)=>a.latest.sport.localeCompare(b.latest.sport));
