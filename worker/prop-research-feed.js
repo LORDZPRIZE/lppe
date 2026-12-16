@@ -164,26 +164,30 @@ export function publishPicks(feed,now=Date.now()) {
   const personKeys=o=>[JSON.stringify([prizePicksLeague(o.league),time(o.eventStart),String(o.player).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"")]),
     ...(o.playerId==null?[]:[JSON.stringify([prizePicksLeague(o.league),time(o.eventStart),"id:"+o.playerId])])];
   const hardKeys=new Set(offers.filter(o=>o.blockers?.some(b=>hardHolds.has(b))).flatMap(personKeys));
-  const topTen=[];
+  const topTenByTier={standard:[],goblin:[],demon:[]};
   const seenTop=new Set();
   const ordered=offers.filter(o=>{
     const {probability:p,n}=o.consensus??{};
-    return Number.isFinite(p)&&p>0&&p<1&&Number.isInteger(n)&&n>0&&o.quoteExpiry>now&&
+    return Object.hasOwn(topTenByTier,o.tier)&&Number.isFinite(p)&&p>0&&p<1&&Number.isInteger(n)&&n>0&&o.quoteExpiry>now&&
       Number.isFinite(o.line)&&["MORE","LESS"].includes(o.side)&&
       !personKeys(o).some(key=>hardKeys.has(key));
   }).sort((a,b)=>b.consensus.probability-a.consensus.probability||
     b.consensus.n-a.consensus.n||b.observedAt.localeCompare(a.observedAt));
   for(const o of ordered){
+    const tierRows=topTenByTier[o.tier];
+    if(tierRows.length===10) continue;
     const id=JSON.stringify([o.league,o.eventStart,o.playerId??o.player,o.market,o.period,o.line,o.tier]);
     if(seenTop.has(id)) continue;
     seenTop.add(id);
     const verified=eligible(o);
     const {score,reference,...row}=o;
-    topTen.push({...row,verified,blockers:verified?[]:o.blockers?.length?o.blockers:
+    tierRows.push({...row,verified,blockers:verified?[]:o.blockers?.length?o.blockers:
       [Number.isFinite(score)?"evidence_expired":"evidence_unavailable"]});
-    if(topTen.length===10) break;
+    if(Object.values(topTenByTier).every(rows=>rows.length===10)) break;
   }
-  relationships(topTen).forEach((notes,i)=>{if(notes.length) topTen[i].links=notes;});
+  for(const rows of Object.values(topTenByTier))
+    relationships(rows).forEach((notes,i)=>{if(notes.length) rows[i].links=notes;});
+  const topTen=topTenByTier.standard;
   const coverage=sports.map(league=>{
     const rows=offers.filter(o=>o.league===league && o.tier==="standard");
     const priced=rows.filter(o=>o.books>=2 && o.quoteExpiry>now);
@@ -204,5 +208,5 @@ export function publishPicks(feed,now=Date.now()) {
     latestObservation:offers.map(o=>o.observedAt).sort().at(-1)??null,
     missing:commonPrizePicksLeagues.filter(s=>!sports.includes(s)),
     unranked:sports.filter(s=>!ranked.some(o=>o.league===s)),
-    coverage,historicalCoverage:feed.historicalCoverage,coverageLedger:feed.coverageLedger,coverageInventory:coverageInventory(offers,feed.reports,now,eligible,topTen),bookCoverage:sourceCoverage(offers,now),models:feed.models,focus:feed.focus,audit:feed.audit,historyStats:feed.historyStats,results:feed.results,research,exclusions,picks,topTen};
+    coverage,historicalCoverage:feed.historicalCoverage,coverageLedger:feed.coverageLedger,coverageInventory:coverageInventory(offers,feed.reports,now,eligible,topTen),bookCoverage:sourceCoverage(offers,now),models:feed.models,focus:feed.focus,audit:feed.audit,historyStats:feed.historyStats,results:feed.results,research,exclusions,picks,topTen,topTenByTier};
 }

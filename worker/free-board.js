@@ -53,7 +53,7 @@ export function parseSport(rows,leagueKey,now) {
             eventStart:game.commence_time,period:sport==="esports"?"Map 1":"Full game"};
           if(book.key==="prizepicks") {
             const tier=o.dfs_odds_type??m.dfs_odds_type;
-            if(!["standard","goblin","demon"].includes(tier) || (tier!=="standard" && side==="less")) continue;
+            if(!["standard","goblin","demon"].includes(tier) || (tier!=="standard" && side==="less" && o.dfs_odds_type!==tier)) continue;
             lines.push({...row,...(map[m.key].expanded?{expanded:true}:{}),homeName:game.home_team,awayName:game.away_team,team:team(game.home_team),opponent:team(game.away_team),id:o.book_outcome_id,observedAt:m.last_update,sides:[{side,tier}]});
           } else if(Number.isFinite(o.price) && Math.abs(o.price)>=100) {
             quotes.push({...row,eventId:game.id,homeTeam:game.home_team,awayTeam:game.away_team,
