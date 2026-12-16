@@ -1,5 +1,6 @@
 // Exact market keys include the provider event and period. No synthetic DFS prices.
 import {canonicalPropBook} from "./prop-evidence.js";
+import {historicalLineResearch} from "./prop-coverage-inventory.js";
 import {gameFeatures,matchup} from "./prop-matchups.js";
 import {splits,assists,distribution} from "./prop-insights.js";
 export const normal=x=>String(x??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
@@ -169,7 +170,9 @@ export function historyCheck(line,log,sport,now,club) {
   const more=line.sides[0].side==="more";
   const hits=values.filter(x=>more?x>line.line:x<line.line).length;
   const support=(hits+2)/(values.length+4);
-  return {research:matchup(rows,line),stats:distribution(all,line.line,line.sides[0].side.toUpperCase()),games:values.length,rates,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
+  const lineResearch=line.playerId && log.player_id && String(line.playerId)===String(log.player_id) && club && line.sides[0].tier==="standard" ?
+    historicalLineResearch(values,line.line,line.sides[0].side):null;
+  return {research:matchup(rows,line),...(lineResearch?{lineResearch}:{}),stats:distribution(all,line.line,line.sides[0].side.toUpperCase()),games:values.length,rates,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
     reason:support<=.5 || !(more?forecast>line.line:forecast<line.line)?"history_opposes":null,support};
 }
 

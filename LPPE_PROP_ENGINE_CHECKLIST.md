@@ -82,3 +82,23 @@ Owner requested a separate main dashboard leaderboard ordered strictly by fresh 
 
 ## December 15 · Early morning board refresh
 Moved the first regular Pacific scan from 08:45 to 05:45; added 06:15 and 06:45 scans, hourly at :45 through 12:45, and every 30 minutes thereafter through 18:45. The 19:15 and 19:45 opportunities still depend on the existing remaining recovery quota. The 21 regular Pacific-day slots and DST-adjusted UTC-day request ceiling (976 including injury and recovery allowances) are unchanged. Cache-only morning delivery diagnostics at 06:00, 06:30, 07:00 and 09:00 record status and counts without re-fetching providers. The frontend's existing minute/foreground cache refresh and verified/unverified labeling remain unchanged. Local full regression: 330/330 passed, including exact winter/summer timing and request ceiling. No paid refresh changes. Morning availability and continuous ten-pick coverage are contingent on fresh published exact-line data; do not extend quote expiry or fabricate percentages. Production morning observation remains pending.
+
+
+## December 15 · Multi-sport coverage audit and cache-only research
+
+Scope follows the owner's ten recommendations; this does not establish full PrizePicks coverage. No new sports endpoints, polling slots, paid calls, subscriptions or provider mappings were added.
+
+| Recommendation | Implementation / remaining gate |
+|---|---|
+| 1 Discover leagues | Existing alias normalization and dynamic observed league discovery; new inventory distinguishes scheduled sources, missing rows and unconfigured leagues. Complete provider league catalog is still unavailable. |
+| 2 Every position and market | Observed exact market, period, tier and directional coverage counts. Existing requested market mappings remain limited; cannot claim unseen markets or position coverage. |
+| 3 Independent books | Existing canonical two-sided consensus preserved; count priced and two-book sides per market. Additional authorized free sources not verified. |
+| 4 Sport-specific models | Add chronological research from matched non-NBA sport/market histories; recent versus expanding smoothed current-line estimates and rolling Brier. Not historical sportsbook-line backtesting, not approved-model promotion. |
+| 5 Context and availability | Existing matchups, injury and role checks preserved; explicit unavailable inputs rejected and cross-source athlete holds cannot be bypassed by absent IDs in Top 10. |
+| 6 Calibration | Existing version-separated prospective evaluation preserved; new retrospective current-line diagnostics are separately labeled. Real settled sample still required. |
+| 7 Cross-sport Top 10 | Existing fresh exact-price ordering retained; hard holds enforced across named duplicates, report league representation. Never fabricate missing estimates. |
+| 8 Verified/unverified tracking | Existing publication and independent outcome tracking preserved. Complete capture of every unshown side and league remains incomplete. |
+| 9 Refresh | Existing 05:45 Pacific and intraday schedule retained. No increase in request ceiling or polling slots. Real morning availability remains to be observed. |
+| 10 Monitor gaps | Add cached league/market/side/price/history/confirmation/verification counts to existing dashboard. Missing rows are not proof of no props. |
+
+Master cross-reference: items 2, 4, 24, 39, 43, 65–70, 74 remain incomplete pending real data, production and prospective evidence. No additional green claims or changes to the unrecovered 94-item numbering. CI is the release gate; record results after verification.
