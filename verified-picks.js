@@ -26,16 +26,32 @@ export function pastRate({history:h}) {
   if(!Number.isInteger(h?.games)||h.games<1||!Number.isInteger(h.hits)||h.hits<0||h.hits>h.games) return "";
   return "Past hit rate at this line · "+(100*h.hits/h.games).toFixed(1)+"% ("+h.hits+"/"+h.games+")";
 }
+function currentOtherLines(row,now) {
+  return (row.otherLines??[]).filter(p=>Date.parse(p.at)<=now&&Date.parse(p.at)+1800000>now&&
+    Number.isFinite(p.line)&&p.line!==row.line);
+}
 function explain(doc,li,row,now) {
   if(!row.quotes?.length || !(row.quoteExpiry>now)) return;
   const details=doc.createElement("details"),summary=doc.createElement("summary");
   summary.textContent=row.quotes.length+(row.quotes.length===1?" book · ":" books · ")+(row.blockers?.length?row.blockers.map(readable).join(", "):"View exact prices");
+  const other=currentOtherLines(row,now);
+  if(other.length) summary.textContent=row.quotes.length+" at "+row.line+" · "+other.length+" at other lines · Compare prices";
   details.append(summary);
   const odds=n=>n>0?"+"+n:String(n);
   for(const price of row.quotes) {
     const item=doc.createElement("small");
     item.textContent=price.book+" · Over "+odds(price.over)+" / Under "+odds(price.under)+" · "+clock.format(Date.parse(price.at));
     details.append(item);
+  }
+  if(other.length) {
+    const label=doc.createElement("strong");
+    label.textContent="Other lines · excluded from the percentage";
+    details.append(label);
+    for(const p of other) {
+      const item=doc.createElement("small");
+      item.textContent=p.book+" · "+p.line+" · Over "+odds(p.over)+" / Under "+odds(p.under)+" · "+clock.format(Date.parse(p.at));
+      details.append(item);
+    }
   }
   if(row.history?.games && Number.isFinite(row.history.hits)) {
     const h=row.history,stats=doc.createElement("small");
@@ -114,8 +130,9 @@ function renderTier(doc,data,now,current,tier,listId,statusId) {
     li.append(badge);
     if(row.consensus.n===1) {
       const warning=doc.createElement("small");
-      warning.textContent="Single-book estimate · no independent comparison";li.append(warning);
+      warning.textContent=currentOtherLines(row,now).length?"Single-book estimate · only one at this line":"Single-book estimate · no independent comparison";li.append(warning);
     }
+    for(const p of currentOtherLines(row,now)) next=Math.min(next,Date.parse(p.at)+1800000);
     explain(doc,li,row,now);
     list.append(li);
   }
@@ -200,6 +217,7 @@ export function renderVerified(doc,data,now) {
         move.textContent=shiftLabel(row);
         li.append(move);
       }
+      for(const p of currentOtherLines(row,now)) next=Math.min(next,Date.parse(p.at)+1800000);
       explain(doc,li,row,now);
       list.append(li);
     }
@@ -422,3 +440,4 @@ if (typeof document!=="undefined") {
   document.getElementById("findTodayProps").addEventListener("click",refresh);
   refresh();
 }
+
