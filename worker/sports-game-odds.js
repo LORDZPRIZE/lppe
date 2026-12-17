@@ -1,0 +1,110 @@
+// Private v2 supplement. Never emit vendor payloads, credentials, or DFS prices.
+import {normal} from "./sport-checks.js";
+import {canonicalPropBook} from "./prop-evidence.js";
+export const leagueIDs={nba:"NBA",nfl:"NFL",cfb:"NCAAF",ncaam:"NCAAB",mlb:"MLB",nhl:"NHL"};
+const basketball={points:"Points",assists:"Assists",rebounds:"Rebounds",threePointersMade:"Three-pointers",
+  "points+rebounds+assists":"Points + Rebounds + Assists",steals:"Steals",blocks:"Blocks",turnovers:"Turnovers"};
+const football={passing_yards:"Passing yards",rushing_yards:"Rushing yards",receiving_yards:"Receiving yards",
+  receiving_receptions:"Receptions",passing_touchdowns:"Passing touchdowns",passing_attempts:"Pass attempts",
+  rushing_attempts:"Rush attempts",rushing_touchdowns:"Rushing touchdowns",receiving_touchdowns:"Receiving touchdowns",
+  "passing+rushing_yards":"Passing + rushing yards","rushing+receiving_yards":"Rushing + receiving yards"};
+const markets={nba:basketball,ncaam:basketball,nfl:football,cfb:football,
+  nhl:{assists:"Assists",shots_onGoal:"Shots on goal","goals+assists":"Points",goalie_saves:"Saves"},
+  mlb:{pitching_strikeouts:"Pitcher strikeouts",batting_hits:"Hits",batting_RBI:"RBIs",
+    batting_totalBases:"Total bases",batting_stolenBases:"Stolen bases"}};
+const books=new Set(["caesars","williamhill","espnbet","thescorebet","fanduel","draftkings","betmgm",
+  "bovada","unibet","pointsbet","betrivers","hardrockbet","fanatics","pinnacle","betonlineag"]);
+const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
+const fresh=(t,now)=>typeof t==="string"&&/(Z|[+-]\d\d:\d\d)$/.test(t)&&Date.parse(t)<=now&&now-Date.parse(t)<1800000;
+const number=x=>typeof x==="number"?x:typeof x==="string"&&/^[+-]?\d+(\.\d+)?$/.test(x)?Number(x):NaN;
+const family=q=>({williamhill:"caesars",pointsbet:"fanatics"})[canonicalPropBook(q)]??canonicalPropBook(q);
+const identity=q=>JSON.stringify([String(q.eventId),normal(q.player),q.market,q.period,q.line,family(q)]);
+export function pairedQuotes(event,league,lines,primary,now) {
+  const status=event?.status,start=Date.parse(status?.startsAt);
+  if(!event?.eventID||!markets[league]||event.leagueID!==leagueIDs[league]||!(start>now)||
+    status.started!==false||status.live||status.cancelled||status.ended||status.completed||status.finalized||status.delayed) return [];
+  const home=normal(event.teams?.home?.names?.long),away=normal(event.teams?.away?.names?.long);
+  if(!home||!away||home===away)return [];
+  const matching=lines.filter(l=>Date.parse(l.eventStart)===start&&normal(l.homeName)===home&&normal(l.awayName)===away&&l.period==="Full game");
+  if(new Set(matching.map(l=>l.eventId)).size!==1)return [];
+  const seen=new Set(primary.map(identity)),out=[],names=new Map(),pairs=new Map();
+  for(const [id,p] of Object.entries(event.players??{})){
+    const n=normal(p.name);
+    if(n)names.set(n,names.has(n)?null:id);
+  }
+  for(const odd of Object.values(event.odds??{})){
+    const id=odd.statEntityID,market=markets[league][odd.statID],n=normal(event.players?.[id]?.name);
+    if(!n||names.get(n)!==id||typeof market!=="string"||odd.periodID!=="game"||odd.betTypeID!=="ou"||
+      !["over","under"].includes(odd.sideID)||odd.cancelled||odd.ended||odd.available===false)continue;
+    const candidates=matching.filter(l=>normal(l.player)===n&&l.market===market);
+    if(!candidates.length||new Set(candidates.map(l=>l.playerId).filter(Boolean)).size>1)continue;
+    const l=candidates[0];
+    for(const [book,v] of Object.entries(odd.byBookmaker??{})){
+      if(!books.has(book)||v?.available!==true||!fresh(v.lastUpdatedAt,now))continue;
+      const point=number(v.overUnder),price=number(v.odds);
+      if(!Number.isFinite(point)||!Number.isInteger(price)||Math.abs(price)<100)continue;
+      const q={league:l.league,player:l.player,playerId:l.playerId,eventId:l.eventId,eventStart:l.eventStart,
+        homeTeam:l.homeName,awayTeam:l.awayName,period:l.period,market,line:point,bookmakerKey:book,bookmaker:book,
+        source:"sportsbook",provider:"sportsgameodds",side:odd.sideID==="over"?"MORE":"LESS",americanOdds:price,updatedAt:v.lastUpdatedAt};
+      const k=JSON.stringify([identity(q),book]);
+      if(!pairs.has(k))pairs.set(k,[]);
+      pairs.get(k).push(q);
+    }
+  }
+  for(const pair of pairs.values()){
+    const [a,b]=pair;
+    if(pair.length!==2||a.side===b.side||seen.has(identity(a)))continue;
+    const t=Math.min(Date.parse(a.updatedAt),Date.parse(b.updatedAt));
+    if(Math.abs(Date.parse(a.updatedAt)-Date.parse(b.updatedAt))>60000)continue;
+    seen.add(identity(a));
+    for(const q of pair)out.push({...q,bookmakerKey:canonicalPropBook(q),updatedAt:new Date(t).toISOString()});
+  }
+  return out;
+}
+
+// One centrally reserved event per slot across all shards, including retries.
+// Fail closed when the account does not advertise the free object allowance.
+export async function reserveEvent(env,storage,slot,now) {
+  if(!env.SPORTSGAMEODDS_API_KEY||!storage?.transaction||!Number.isSafeInteger(slot)||slot%900000||
+    now<slot||now-slot>=600000)return false;
+  const date=new Date(now).toISOString().slice(0,10),month=date.slice(0,7);
+  return storage.transaction(async tx=>{
+    const old=await tx.get("sgo:v1");
+    const daily=old?.date===date?old.daily:0,monthly=old?.month===month?old.monthly:0;
+    if(old?.slot>=slot||daily>=60||monthly>=1850||now<Number(await tx.get("sgo:pause")??0))return false;
+    await tx.put("sgo:v1",{slot,date,month,daily:daily+1,monthly:monthly+1});
+    return true;
+  });
+}
+
+export async function supplement(env,league,lines,quotes,slot,now=Date.now()) {
+  const key=env.SPORTSGAMEODDS_API_KEY,leagueID=leagueIDs[league];
+  if(!key||!leagueID)return;
+  const times=[...new Set(lines.filter(l=>l.sides.some(s=>s.tier==="standard")&&l.period==="Full game")
+    .map(l=>Date.parse(l.eventStart)).filter(t=>t>now&&day.format(t)===day.format(now)))].sort((a,b)=>a-b);
+  if(!times.length)return;
+  const start=times[Math.floor(slot/900000)%times.length];
+  const read=async path=>{
+    const response=await fetch("https://api.sportsgameodds.com/v2/"+path,{
+      headers:{"x-api-key":key,Accept:"application/json"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(5500)});
+    if(!response.ok)throw Error("http_"+response.status);
+    const body=await response.json();
+    if(body?.success!==true)throw Error("unavailable");
+    return body.data;
+  };
+  try {
+    const account=await read("account/usage"),m=account?.rateLimits?.["per-month"];
+    if(account?.isActive!==true||m?.maxEntitiesPerInterval!==2500||!Number.isInteger(m.currentIntervalEntities)||
+       m.currentIntervalEntities<0||m.currentIntervalEntities>=2475)return {status:"free_quota_unconfirmed_or_low",league};
+    const query=new URLSearchParams({leagueID,limit:"1",oddsAvailable:"true",started:"false",
+      startsAfter:new Date(start-1000).toISOString(),startsBefore:new Date(start+1000).toISOString()});
+    const events=await read("events?"+query);
+    if(!Array.isArray(events)||events.length!==1)return {status:"no_unique_event",league};
+    const additions=pairedQuotes(events[0],league,lines,quotes,now);
+    for(const q of additions)quotes.push(q);
+    return {status:additions.length?"matched":"no_new_pairs",league,pairs:additions.length/2,
+      books:[...new Set(additions.map(x=>x.bookmakerKey))]};
+  } catch(error){
+    return {status:/^http_\d{3}$/.test(error?.message)?error.message:"unavailable",league};
+  }
+}
