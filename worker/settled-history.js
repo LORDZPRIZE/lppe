@@ -6,6 +6,9 @@ import {normal} from "./sport-checks.js";
 const day=86400000, maxEvents=45, maxStats=600;
 const safeSport=s=>typeof s==="string"&&/^[a-z0-9_]+$/.test(s);
 const safeEvent=s=>s!=null&&/^[a-z0-9_-]+$/i.test(String(s));
+// Provider athlete IDs use league prefixes (nba:123, nhl:456). They are
+// data keys, never URL paths.
+const safePlayer=s=>s!=null&&/^[a-z0-9_:-]+$/i.test(String(s));
 const stamp=s=>typeof s==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(s)?Date.parse(s):NaN;
 export const eventKey=r=>JSON.stringify([r.sport,String(r.eventId),stamp(r.eventStart)]);
 export function validTrackedEvent(r,now) {
@@ -22,7 +25,7 @@ export function retainFinal(state,box,row,now) {
   const allowed=new Map(markets.map(m=>[m.stat,signedStat(row.sport,m.label)]));
   const players=new Map();
   for(const s of box.stats) {
-    if(!s||!safeEvent(s.player_id)||!normal(s.player_name))continue;
+    if(!s||!safePlayer(s.player_id)||!normal(s.player_name))continue;
     const id=String(s.player_id),p=players.get(id)??{names:new Set(),stats:new Map(),invalid:false};
     p.names.add(normal(s.player_name));
     if(s.did_not_play===true||s.played===false)p.invalid=true;
