@@ -1,3 +1,4 @@
+import {supplement,leagueIDs,reserveEvent,extraTarget} from "./sports-game-odds.js";
 import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
 import {oddsObservation,providerObservation,mergeCoverage} from "./provider-coverage.js";
 import {propLineMarkets as markets,propLineBooksFor,explorationSlot,explorationRotation,discoverySports,freeHeadroom} from "./propline-markets.js";
@@ -165,7 +166,7 @@ export function flatten(lines,assessments,now) {
 
 // Choose a refresh target from previous coverage only. None of these
 // observations is re-dated or used as a replacement for a fresh price.
-export function coverageTarget(previous,slot) {
+export function coverageOrder(previous,slot) {
   const calendar=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
   const today=calendar.format(slot),days=new Map(),counts=new Map();
   for(const o of previous?.offers??[]) {
@@ -182,20 +183,36 @@ export function coverageTarget(previous,slot) {
     const values=[...group.values()],n=values.filter(v=>v>0).length;
     return Math.min(10,n)*100000+values.filter(v=>v>=2).length*10+n;
   };
-  return [...counts].sort((a,b)=>score(b[1])-score(a[1]))[0]?.[0];
+  return [...counts].sort((a,b)=>score(b[1])-score(a[1])).map(([sport])=>sport);
+}
+export function coverageTarget(previous,slot) {
+  return coverageOrder(previous,slot)[0];
+}
+export function rotateTargets(previous,slot,width,last={}) {
+  const recent=coverageOrder(previous,slot);
+  const order=[...new Set([...(previous.rotation??[]),...recent])].filter(s=>Object.values(feeds).includes(s));
+  order.sort((a,b)=>(last[a]??0)-(last[b]??0));
+  return {targets:order.slice(0,width),rotation:order.slice(width).concat(order.slice(0,width))};
 }
 
 // One coordinated poll per selected slot. Never use the synthetic DFS price
 // as independent evidence. Store only the selections, not the book payload.
-export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,initialHeadroom=false,oddsOnly=false}={}) {
+export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,initialHeadroom=false,oddsOnly=false,width=1,useSGO=false}={}) {
   const reports={},offers=[],holds={};
   const checkedAt=new Date(Date.now()).toISOString();
   const candidates=[],coverageChecks=[];
   let headroom=initialHeadroom,shardFailure=false;
+  let targets,rotation,sgo,attempted=[],last={};
   let previous=focus&&!only?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
   if(focus==="coverage") {
     if(!previous||previous.slot>=slot||!(previous.slot>=slot-7200000)) return;
-    focus=coverageTarget(previous,slot);
+    // Track attempts independently of publication: an empty/failed sport
+    // cannot monopolize the next quarter hour when its snapshot is unchanged.
+    try {last=await storage.get("coverage:last")??{};} catch {}
+    const available=rotateTargets(previous,slot,9,last).targets.length;
+    if(await extraTarget(storage,slot,available).catch(()=>false))width=2;
+    ({targets,rotation}=rotateTargets(previous,slot,width,last));
+    focus=targets[0];
     if(!focus) return;
     oddsOnly=true;
   }
@@ -214,14 +231,44 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       return payload.data??payload;
     } catch {return null;}
   }
-  for(const [league,sport] of Object.entries(feeds)) {
-    if((only&&league!==only)||(focus&&sport!==focus)) continue;
+  // Only the scheduled writer can reserve an event. Read only the selected
+  // sport locally, leaving all other collectors in their isolated shards.
+  let chosen;
+  if(collectSport&&!only&&env.SPORTSGAMEODDS_API_KEY)try {
+    const selected=targets?.map(s=>Object.keys(feeds).find(k=>feeds[k]===s)).find(k=>leagueIDs[k])
+      ??(focus?Object.keys(feeds).find(k=>feeds[k]===focus):await storage.get("sgo:next")??"nba");
+    if(leagueIDs[selected]&&await reserveEvent(env,storage,slot,Date.now()))chosen=selected;
+  } catch { /* A ledger failure must leave the primary feed available. */ }
+  const order=targets?targets.map(s=>[Object.keys(feeds).find(k=>feeds[k]===s),s]):Object.entries(feeds);
+  for(const [league,sport] of order) {
+    if((only&&league!==only)||(targets?!targets.includes(sport):focus&&sport!==focus)) continue;
+    if(targets) {
+      // Optional second read requires a fresh confirmation from the first
+      // response; reserve capacity without assuming remaining entitlement.
+      if(attempted.length&&(!headroom||shardFailure||Date.now()<Number(await storage.get("propLineResume")??0)))break;
+      attempted.push(sport);
+      last[sport]=slot;
+      try {await storage.put("coverage:last",last);} catch {}
+    }
     if(collectSport) {
       try {
         const resumeAt=Number(await storage.get("propLineResume")??0);
-        const result=await collectSport({league,slot,resumeAt,headroom,oddsOnly});
+        let result;
+        if(chosen===league) {
+          const local=new Map([["propLineResume",resumeAt]]);local.put=local.set;
+          const restricted={PRIZEPICKS_BOARD:env.PRIZEPICKS_BOARD,AVAILABILITY_DB:env.AVAILABILITY_DB,
+            PROPLINE_API_KEY:env.PROPLINE_API_KEY,SPORTSGAMEODDS_API_KEY:env.SPORTSGAMEODDS_API_KEY};
+          result=await collectFreeBoard(restricted,slot,board=>loadContext(board,{cachedQuotesOnly:true,rotate:true}),
+            local,null,{only:league,initialHeadroom:headroom,oddsOnly,useSGO:true});
+          if(result.sgo) {
+            console.log("SportsGameOdds",JSON.stringify(result.sgo));
+            if(result.sgo.status.startsWith("http_")||result.sgo.status==="free_quota_unconfirmed_or_low")
+              try {await storage.put("sgo:pause",Math.max(Date.now()+3600000,result.sgo.resumeAt??0));} catch {}
+          }
+        } else result=await collectSport({league,slot,resumeAt,headroom,oddsOnly});
         if(result.resumeAt>resumeAt) await storage.put("propLineResume",result.resumeAt);
         headroom=result.headroom;
+        if(result.sgo)sgo=result.sgo;
         reports[league]=result.report;
         if(result.holds) holds[league]=result.holds;
         for(const c of result.candidates) {
@@ -273,6 +320,10 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       const starts=new Map(rows.map(g=>[String(g.id),g.commence_time]));
       // Release the full provider payload before building indexes and history.
       rows=null;body=null;
+      if(useSGO&&only&&lines.length) {
+        try {sgo=await supplement(env,league,lines,quotes,slot);}
+        catch {sgo={status:"unavailable",league};}
+      }
       let prices=priceIndex(quotes,Date.now()),compare=comparisons(quotes,Date.now());
       let roster=null;
       if(lines.length && ["nba","nhl","nfl"].includes(league)) {
@@ -465,7 +516,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   }
   if(only) {
     const index=new Map(offers.map((o,i)=>[o,i]));
-    return {offers,report:reports[only]??"unavailable",holds:holds[only],headroom,
+    return {offers,sgo,report:reports[only]??"unavailable",holds:holds[only],headroom,
       resumeAt:Number(await storage.get("propLineResume")??0),
       candidates:candidates.map(({offer,line,price,availability})=>{
         const {rolling,...compactLine}=line,{prices,...compactPrice}=price;
@@ -525,10 +576,15 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   historyStats.exploration=exploration;
   candidates.length=0;
   if(focus) {
-    const league=Object.keys(feeds).find(k=>feeds[k]===focus);
-    if(!["current","no events","no fresh matching lines"].includes(reports[league])) return;
+    const updated=new Set((targets??[focus]).filter(s=>["current","no events","no fresh matching lines"].includes(reports[Object.keys(feeds).find(k=>feeds[k]===s)])));
+    if(!updated.size)return;
+    // Keep expired targets out of rotation when all of their games have ended.
+    if(rotation&&targets)rotation=rotation.filter(s=>!updated.has(s)||offers.some(o=>o.sport===s&&Date.parse(o.eventStart)>slot))
+      .sort((a,b)=>(last[a]??0)-(last[b]??0));
+    if(!rotation)rotation=previous.rotation;
+    if(targets) focus=[...updated].join(",");
     if(oddsOnly) {
-      const held=new Set(previous.offers.filter(o=>o.sport===focus&&
+      const held=new Set(previous.offers.filter(o=>updated.has(o.sport)&&
         o.blockers?.includes("availability_hold")).map(o=>JSON.stringify([o.eventId,normal(o.player)])));
       for(const o of offers) if(held.has(JSON.stringify([o.eventId,normal(o.player)]))) {
         o.blockers=[...new Set([...(o.blockers??[]),"availability_hold"])];
@@ -536,17 +592,29 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       }
       if(!offers.some(o=>o.tier==="standard"&&o.quoteExpiry>Date.now())) return;
     }
-    for(const o of previous.offers) if(o.sport!==focus && fresh(o.observedAt,Date.now())&&Date.parse(o.eventStart)>Date.now()) offers.push(o);
-    for(const [k,v] of Object.entries(previous.reports??{})) if(k!==league) reports[k]=v;
+    for(const o of previous.offers) if(!updated.has(o.sport) && fresh(o.observedAt,Date.now())&&Date.parse(o.eventStart)>Date.now()) offers.push(o);
+    for(const [k,v] of Object.entries(previous.reports??{})) if(!Object.hasOwn(reports,k)) reports[k]=v;
     const priorHolds=await env.PRIZEPICKS_BOARD.get("roster-holds/v1","json");
-    for(const [k,v] of Object.entries(priorHolds??{})) if(k!==league||!holds[k]) holds[k]=v;
+    for(const [k,v] of Object.entries(priorHolds??{})) if(!holds[k]) holds[k]=v;
   }
   try {
     const prior=previous??await env.PRIZEPICKS_BOARD.get(key,"json");
     if(Array.isArray(prior?.offers)) {movement(offers,prior.offers);openingLines(offers,prior.offers);}
   } catch { console.log("Prior board unavailable"); }
   previous=null;
-  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,coverageChecks,version:4};
+  if(!focus) {
+    const active=coverageOrder({offers},slot);
+    rotation=active;
+    try {
+      const last=await storage.get("coverage:last")??{};
+      rotation=active.sort((a,b)=>(last[a]??0)-(last[b]??0));
+      const choices=rotation.map(s=>Object.keys(feeds).find(k=>feeds[k]===s)).filter(k=>leagueIDs[k]);
+      const prior=await storage.get("sgo:next");
+      if(choices.length)await storage.put("sgo:next",choices[(choices.indexOf(prior)+1)%choices.length]);
+    } catch { /* Optional rotation metadata must not prevent publication. */ }
+  }
+  historyStats.sportsGameOdds=sgo??{status:env.SPORTSGAMEODDS_API_KEY?"idle":"not_configured"};
+  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,rotation,coverageChecks,version:4};
   try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
   catch {console.log("Roster supplement unavailable");}
   // Make current lines durable before potentially expensive archive grading.
@@ -621,5 +689,6 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
     checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
+
 
 
