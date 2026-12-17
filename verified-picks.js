@@ -88,12 +88,12 @@ export function tierRows(data,tier) {
   const rows=data.topTenByTier?.[tier]??data.topTen??[];
   return Array.isArray(rows)?rows.filter(row=>row.tier===tier).slice(0,10):[];
 }
-// Highest market estimates within each projection tier, irrespective of the verification threshold.
+// Current market estimates within each tier; server prioritizes independent book coverage.
 function renderTier(doc,data,now,current,tier,listId,statusId) {
   const list=doc.getElementById(listId),status=doc.getElementById(statusId);
   if(!list||!status) return Infinity;
   list.replaceChildren();
-  let next=Infinity,verified=0;
+  let next=Infinity,verified=0,multiBook=0,singleBook=0;
   if(current) for(const row of tierRows(data,tier)){
     if(sideEstimate(row,now)==="Market estimate unavailable") continue;
     const end=Date.parse(row.eventStart),seen=Date.parse(row.observedAt);
@@ -103,6 +103,7 @@ function renderTier(doc,data,now,current,tier,listId,statusId) {
       verified++;
       next=Math.min(next,row.expiresAt??Infinity,row.confirmedUntil??Infinity);
     }
+    if(row.consensus.n>=2) multiBook++; else singleBook++;
     const li=doc.createElement("li"),estimate=doc.createElement("strong"),detail=doc.createElement("small"),badge=doc.createElement("small");
     li.textContent=[row.league,row.player,row.market,row.side+" "+row.line,row.period,row.tier].filter(Boolean).join(" · ");
     estimate.textContent=sideEstimate(row,now);li.append(estimate);
@@ -111,10 +112,15 @@ function renderTier(doc,data,now,current,tier,listId,statusId) {
     badge.textContent=isVerified?"Verified · Passed LPPE checks":"Unverified · Research only · "+
       (row.blockers?.length?row.blockers.map(readable).join(", "):"verification expired");
     li.append(badge);
+    if(row.consensus.n===1) {
+      const warning=doc.createElement("small");
+      warning.textContent="Single-book estimate · no independent comparison";li.append(warning);
+    }
     explain(doc,li,row,now);
     list.append(li);
   }
   status.textContent=current?list.children.length+" of 10 · "+verified+" verified · "+(list.children.length-verified)+" unverified"+
+    " · "+multiBook+" multi-book · "+singleBook+" single-book"+
     (list.children.length<10?" · Fewer current priced "+tier+" selections available.":"")+
     (!data.topTenByTier?" · Tier-separated feed pending; showing matching cached rows only.":""):
     "Waiting for a fresh board. No stale estimates shown.";

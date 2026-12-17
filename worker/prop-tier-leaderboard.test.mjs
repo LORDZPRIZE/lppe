@@ -33,6 +33,34 @@ test("standard top ten is independent of higher Goblins and lower Demons, with a
   assert.deepEqual(short.topTenByTier.demon,[]);
   assert.deepEqual(publishPicks({...feed(groups.goblin),status:"stale"},now).topTenByTier,{standard:[],goblin:[],demon:[]});
 });
+test("prioritize independent multi-book evidence within each tier and fill short lists honestly",()=>{
+  const offers=["standard","goblin","demon"].flatMap(tier=>[
+    ...Array.from({length:8},(_,i)=>make(tier,i,.52+i*.01,{consensus:{probability:.52+i*.01,n:3+i%4}})),
+    make(tier,8,.92,{consensus:{probability:.92,n:2}}),
+    make(tier,9,.98,{consensus:{probability:.98,n:1}}),
+    make(tier,10,.99,{consensus:{probability:.99,n:1}}),
+    make(tier,11,.99,{consensus:{probability:.99,n:9},quoteExpiry:now}),
+    make(tier,12,.99,{consensus:{probability:.99,n:9},blockers:["availability_hold"]})
+  ]);
+  const data=publishPicks(feed(offers),now);
+  assert.equal(data.topTenPolicy,"multi-book-first-v1");
+  for(const [tier,rows] of Object.entries(data.topTenByTier)){
+    assert.equal(rows.length,10);
+    assert.ok(rows.slice(0,8).every(r=>r.consensus.n>=3));
+    assert.ok(rows.slice(0,7).every((r,i)=>r.consensus.probability>=rows[i+1].consensus.probability));
+    assert.equal(rows[8].consensus.n,2);
+    assert.equal(rows[9].consensus.n,1);
+    assert.equal(rows[9].consensus.probability,.99);
+    assert.ok(rows.every(r=>r.tier===tier&&!r.verified));
+  }
+  const standard=[...offers,make("standard",13,.51,{consensus:{probability:.51,n:2}})];
+  assert.ok(publishPicks(feed(standard),now).topTen.every(r=>r.consensus.n>=2));
+  const nodes={},node=()=>({children:[],append(n){this.children.push(n)},replaceChildren(){this.children=[]}});
+  const doc={getElementById:id=>nodes[id]??=node(),createElement:node};
+  renderTopTen(doc,data,now,true);
+  assert.match(nodes.probabilityTopTenStatus.textContent,/9 multi-book · 1 single-book/);
+  assert.match(JSON.stringify(nodes.probabilityTopTen.children.at(-1)),/Single-book estimate · no independent comparison/);
+});
 test("cached public Worker response delivers three distinct lists with no provider fetch",async t=>{
   t.mock.method(Date,"now",()=>now);
   const fetch=t.mock.method(globalThis,"fetch",async()=>{throw Error("unexpected network")});
