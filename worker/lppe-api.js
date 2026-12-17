@@ -498,10 +498,24 @@ export function freeBoardDue(slot) {
     (t>="12:45" && t<="18:45" && (t.endsWith(":15") || t.endsWith(":45")));
 }
 
-export function nextBoardCheck(now) {
+export function coverageDue(slot) {
+  const t=pacificClock.format(slot);
+  return slot%900000===0 && t>="06:00" && t<="20:00" && !boardSlot(slot);
+}
+
+// Reserve all injury checks and both recovery scans first. Count scans
+// in the provider's UTC day, including Pacific daylight-saving changes.
+export function coverageLimit(time) {
+  const start=Math.floor(time/86400000)*86400000;
+  let full=0;
+  for(let i=0;i<96;i++) if(freeBoardDue(start+i*900000)) full++;
+  return Math.max(0,1000-576-16*(full+2));
+}
+
+export function nextBoardCheck(now,includeCoverage=false) {
   // Calculate the next existing schedule in Pacific time, including DST.
   for(let slot=(Math.floor(now/900000)+1)*900000;slot<=now+86400000;slot+=900000)
-    if(boardSlot(slot)) return new Date(slot).toISOString();
+    if(boardSlot(slot)||(includeCoverage&&coverageDue(slot))) return new Date(slot).toISOString();
   return null;
 }
 
@@ -685,7 +699,7 @@ export class PrizePicksRefresh {
       .filter(t=>Number.isFinite(t)&&t>at);
     const stamp=Date.parse(data.checkedAt)+1800000;
     if(stamp>at) expiries.push(stamp);
-    const body=JSON.stringify({...data,servedAt:new Date(at).toISOString(),nextScheduledCheckAt:nextBoardCheck(at)});
+    const body=JSON.stringify({...data,servedAt:new Date(at).toISOString(),nextScheduledCheckAt:nextBoardCheck(at,!!this.env.PROPLINE_API_KEY&&!this.env.PROP_RESEARCH_FEED_URL)});
     this.publication={body,until:Math.min(at+60000,...expiries),retrySlot:feed.retrySlot};
     return body;
   }
@@ -702,6 +716,22 @@ export class PrizePicksRefresh {
     }:null;
     try {return await collectFreeBoard(env,slot,context,storage,focus,{collectSport});}
     finally {await this.invalidatePublication();}
+  }
+
+  async refreshCoverage(slot,now=Date.now()) {
+    if(!this.env.PROPLINE_API_KEY||this.env.PROP_RESEARCH_FEED_URL||(!coverageDue(slot)&&!eveningDue(slot))||
+       now<slot||now-slot>=600000||now<Number(await this.storage.get("propLineResume")??0)) return;
+    const day=new Date(now).toISOString().slice(0,10);
+    // One odds request per extra quarter hour, no roster/history/grading calls.
+    const limit=coverageLimit(now);
+    const claim=await this.storage.transaction(async tx=>{
+      const prior=await tx.get("coverageReads");
+      const count=prior?.day===day?prior.count:0;
+      if(prior?.slot>=slot||count>=limit||Number(await tx.get("freeBoardPublishedSlot")??0)>=slot) return false;
+      await tx.put("coverageReads",{day,slot,count:count+1});
+      return true;
+    });
+    if(claim) await this.refreshFreeBoard(this.env,slot,(b,opt)=>loadPropContext(this.env,b,opt),this.storage,"coverage");
   }
 
   async retryFreeBoard(slot,now=Date.now()) {
@@ -782,7 +812,7 @@ export class PrizePicksRefresh {
       } catch {return json({status:"unavailable",rows:[]},503);}
     }
     if(url.pathname==="/collect-sport" && request.method==="POST") {
-      const {league,slot,resumeAt,headroom}=await request.json();
+      const {league,slot,resumeAt,headroom,oddsOnly}=await request.json();
       if(!this.env.PROPLINE_API_KEY||!Number.isFinite(slot)||!["nfl","cfb","nba","wnba","ncaam","ncaaw","mlb","nhl","esports"].includes(league))
         return new Response(null,{status:400});
       // All entitlement and retry decisions remain with the writer. The
@@ -790,7 +820,7 @@ export class PrizePicksRefresh {
       const local=new Map([["propLineResume",Number(resumeAt)||0]]);
       local.put=local.set;
       const result=await collectFreeBoard(this.env,slot,(b,opt)=>loadPropContext(this.env,b,opt),local,null,
-        {only:league,initialHeadroom:headroom===true});
+        {only:league,initialHeadroom:headroom===true,oddsOnly:oddsOnly===true});
       return json(result);
     }
     if (url.pathname==="/retry-free-board") {
@@ -813,6 +843,7 @@ export class PrizePicksRefresh {
           await this.retryFreeBoard(previous,now);
         }
       }
+      if(coverageDue(slot)) await this.refreshCoverage(slot,now);
       return new Response(null,{status:204});
     }
     if (new URL(request.url).pathname==="/research") {
@@ -825,7 +856,11 @@ export class PrizePicksRefresh {
           const now=Date.now(),day=new Date(now).toISOString().slice(0,10);
           const state=await this.storage.get("boardRecovery");
           const count=state?.day===day?state.count:0;
-          if(count>=2||state?.slot===slot||now<slot||now-slot>=900000) return new Response(null,{status:204});
+          if(state?.slot===slot||now<slot||now-slot>=900000) return new Response(null,{status:204});
+          if(count>=2) {
+            await this.refreshCoverage(slot,now);
+            return new Response(null,{status:204});
+          }
           await this.storage.put("boardRecovery",{day,count:count+1,slot});
         }
         if(this.env.PROPLINE_API_KEY && boardSlot(slot))
@@ -929,16 +964,18 @@ export default {
     const research = (async()=>{
       await nativeRefresh.catch(()=>{});
       if (["06:00","06:30","07:00","09:00"].includes(pacificClock.format(propSlot))) {
+        try {
         // Cache-only observability; do not obtain extra provider quotes.
         const {picks,topTen,topTenByTier,status,checkedAt,offerCount,later}=env.PRIZEPICKS_REFRESH
           ? await (await publicationCoordinator(env).fetch("https://refresh.internal/published")).json()
           : publishPicks(await deliveryFeed(env));
         console.log("Pacific delivery check",JSON.stringify({at:pacificClock.format(propSlot),
           status,checkedAt,offerCount,later,topTen:topTen.length,goblins:topTenByTier.goblin.length,demons:topTenByTier.demon.length,verified:picks.length}));
+        } catch {console.log("Delivery diagnostics unavailable; proceeding with scheduled scan");}
       }
       if(!env.PROP_RESEARCH_FEED_URL && env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH)
         await availabilityReady;
-      if (!env.PROP_RESEARCH_FEED_URL && env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH && boardSlot(propSlot-900000)) {
+      if (!env.PROP_RESEARCH_FEED_URL && env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH && (boardSlot(propSlot-900000)||coverageDue(propSlot))) {
         await refreshCoordinator(env).fetch("https://refresh.internal/close-review",{method:"POST",body:String(propSlot)});
         return;
       }
@@ -1023,7 +1060,7 @@ export default {
         }
         const feed=await deliveryFeed(env);
         // A failed or pre-upgrade snapshot can be retried once per slot.
-        // Even on the DST transition: 576 + (23+2)*16 = 976 free calls.
+        // Additional single-sport reads are separately capped by coverageLimit.
         if (!new URL(request.url).searchParams.has("cached") && feed.retrySlot && ctx && env.PRIZEPICKS_REFRESH && Date.now()-feed.retrySlot>=60000)
           ctx.waitUntil(refreshCoordinator(env).fetch("https://refresh.internal/retry-free-board",{
             method:"POST",body:String(feed.retrySlot)}));
@@ -1095,3 +1132,4 @@ export default {
     return json({error:"Endpoint not found"},404);
   }
 };
+
