@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<link rel="modulepreload" href="/verified-picks.js?v=book-refresh-20261216">
+<link rel="modulepreload" href="/verified-picks.js?v=consensus-priority-20261216">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#171528">
 <title>Lord's PrizePicks Prop Engine</title>
@@ -269,7 +269,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
  <section class="section" id="today" aria-labelledby="verifiedHeading">
   <h2 id="verifiedHeading">Today’s Top 10 Standard Props</h2>
   <p id="boardSnapshot" class="sub"></p>
-  <p class="sub">Standard lines only in the main Top 10. Each tier is ranked separately by the current exact-line sportsbook estimate across available sports, even if a prop fails LPPE verification. Percentages remove the sportsbook margin; whole-number lines show the chance conditional on no tie. These are estimates, not proven hit rates. Known unavailable players, ambiguous identities and stale prices are excluded. Tap for available prices and missing checks.</p>
+  <p class="sub">Standard lines only in the main Top 10. Across available sports, each tier prioritizes fresh exact-line comparisons from three or more independent sportsbooks, then two, then one if needed. Within each coverage group, the highest market estimates appear first, even if unverified. Single-book estimates are labeled separately. Percentages remove the sportsbook margin; whole-number lines show the chance conditional on no tie. These are estimates, not proven hit rates. Known unavailable players, ambiguous identities and stale prices are excluded. Tap for available prices and missing checks.</p>
   <details class="disclosure"><summary>How research tiers work</summary>
    <p class="sub">Elite 65% and above · Strong 60% to under 65% · Promising 55% to under 60% · Lean 52% to under 55% · Pass below 52%. Tiers use unrounded market estimates. Only the Verified badge means LPPE’s checks passed. A high tier can still have missing availability or conflicting evidence.</p>
   </details>
@@ -4261,6 +4261,6 @@ import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
 });
 
 </script>
-<script type="module" src="/verified-picks.js?v=book-refresh-20261216"></script>
+<script type="module" src="/verified-picks.js?v=consensus-priority-20261216"></script>
 </body>
 </html>
