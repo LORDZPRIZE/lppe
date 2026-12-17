@@ -12,8 +12,8 @@ const markets={nba:basketball,ncaam:basketball,nfl:football,cfb:football,
   nhl:{assists:"Assists",shots_onGoal:"Shots on goal","goals+assists":"Points",goalie_saves:"Saves"},
   mlb:{pitching_strikeouts:"Pitcher strikeouts",batting_hits:"Hits",batting_RBI:"RBIs",
     batting_totalBases:"Total bases",batting_stolenBases:"Stolen bases"}};
-const books=new Set(["caesars","williamhill","espnbet","thescorebet","fanduel","draftkings","betmgm",
-  "bovada","unibet","pointsbet","betrivers","hardrockbet","fanatics","pinnacle","betonlineag"]);
+const books=new Set(["caesars","espnbet","thescorebet","fanduel","draftkings","betmgm",
+  "bovada","unibet","betrivers","hardrockbet","fanatics","pinnacle","betonlineag"]);
 const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 const fresh=(t,now)=>typeof t==="string"&&/(Z|[+-]\d\d:\d\d)$/.test(t)&&Date.parse(t)<=now&&now-Date.parse(t)<1800000;
 const number=x=>typeof x==="number"?x:typeof x==="string"&&/^[+-]?\d+(\.\d+)?$/.test(x)?Number(x):NaN;
@@ -37,7 +37,7 @@ export function pairedQuotes(event,league,lines,primary,now) {
     if(!n||names.get(n)!==id||typeof market!=="string"||odd.periodID!=="game"||odd.betTypeID!=="ou"||
       !["over","under"].includes(odd.sideID)||odd.cancelled||odd.ended||odd.available===false)continue;
     const candidates=matching.filter(l=>normal(l.player)===n&&l.market===market);
-    if(!candidates.length||new Set(candidates.map(l=>l.playerId).filter(Boolean)).size>1)continue;
+    if(!candidates.length||new Set(candidates.map(l=>String(l.playerId??"")).filter(Boolean)).size>1)continue;
     const l=candidates[0];
     for(const [book,v] of Object.entries(odd.byBookmaker??{})){
       if(!books.has(book)||v?.available!==true||!fresh(v.lastUpdatedAt,now))continue;
@@ -87,7 +87,12 @@ export async function supplement(env,league,lines,quotes,slot,now=Date.now()) {
   const read=async path=>{
     const response=await fetch("https://api.sportsgameodds.com/v2/"+path,{
       headers:{"x-api-key":key,Accept:"application/json"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(5500)});
-    if(!response.ok)throw Error("http_"+response.status);
+    if(!response.ok) {
+      const error=Error("http_"+response.status);
+      const retry=response.headers.get("Retry-After");
+      error.resumeAt=Math.max(now+3600000,/^\d+$/.test(retry??"")?now+1000*Number(retry):Date.parse(retry)||0);
+      throw error;
+    }
     const body=await response.json();
     if(body?.success!==true)throw Error("unavailable");
     return body.data;
@@ -105,6 +110,25 @@ export async function supplement(env,league,lines,quotes,slot,now=Date.now()) {
     return {status:additions.length?"matched":"no_new_pairs",league,pairs:additions.length/2,
       books:[...new Set(additions.map(x=>x.bookmakerKey))]};
   } catch(error){
-    return {status:/^http_\d{3}$/.test(error?.message)?error.message:"unavailable",league};
+    return {status:/^http_\d{3}$/.test(error?.message)?error.message:"unavailable",league,resumeAt:error?.resumeAt};
   }
+}
+
+// The coordinator already reserved one read for each targeted slot.
+// On ordinary UTC days: 576 injury + 23*16 full + 35 targeted + 2 evening
+// fallback + 19 optional = 1000. No optional reads on DST transitions.
+export async function extraTarget(storage,slot,available) {
+  if(available<2||!storage?.transaction||slot%900000)return false;
+  const date=new Date(slot).toISOString().slice(0,10);
+  const utc=Date.parse(date+"T00:00:00Z");
+  const hour=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Los_Angeles",hour:"2-digit",hourCycle:"h23"});
+  if(hour.format(utc)!==hour.format(utc+86400000))return false;
+  return storage.transaction(async tx=>{
+    const base=await tx.get("coverageReads"),prior=await tx.get("sgo:additional");
+    const count=prior?.date===date?prior.count:0;
+    if(base?.day!==date||base.slot!==slot||base.count>37||prior?.slot>=slot||count>=19)return false;
+    if(base.count%2===0&&base.count<34)return false;
+    await tx.put("sgo:additional",{date,slot,count:count+1});
+    return true;
+  });
 }
