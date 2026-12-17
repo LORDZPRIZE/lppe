@@ -624,7 +624,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   try {await storage.put("freeBoardPublishedSlot",slot);}
   catch {console.log("Free board publication marker unavailable");}
   try {
-    snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now(),!focus,env.PRIZEPICKS_HISTORY_DB);
+    snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now(),!focus,env.PRIZEPICKS_HISTORY_DB,headroom&&!shardFailure);
     await env.PRIZEPICKS_BOARD.put(key,JSON.stringify(snapshot),{expirationTtl:7200});
   } catch {console.log("Pregame tracker unavailable; current board retained");}
 }
@@ -672,6 +672,8 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
     const recent=firstPublications(archive.rows).filter(r=>r.kind!=="research");
     models={...models,quality:researchQuality(recent,now)};
   }
+  if(archive?.gradingSummary&&!models?.gradingQueue)models={...models,gradingQueue:archive.gradingSummary};
+  if(archive?.settledHistorySummary&&!models?.settledHistory)models={...models,settledHistory:archive.settledHistorySummary};
   if(archive?.confidenceStudySummary&&!models?.confidenceChallenger)models={...models,confidenceChallenger:archive.confidenceStudySummary};
   if(Array.isArray(archive?.topTenRows)&&!models?.topTenPerformance)
     models={...models,topTenPerformance:topTenPerformance(archive.topTenRows,now)};

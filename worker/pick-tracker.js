@@ -1,6 +1,7 @@
 import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
 import {mergeCoverage} from "./provider-coverage.js";
 import {signedStat} from "./propline-markets.js";
+import {eventKey,validTrackedEvent,retainFinal,attachSettledHistory} from "./settled-history.js";
 import {captureTopTen,topTenPerformance} from "./top-ten-performance.js";
 import {captureConfidence,settleConfidence,ageConfidence,confidenceSummary} from "./confidence-study.js";
 import {measurements,firstPublications,pairedScores} from "./prop-performance.js";
@@ -132,7 +133,7 @@ export function replayThresholds(rows,now) {
   }
   return summary;
 }
-export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null) {
+export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,allowTopTenOnly=false) {
   const state=await kv.get(key,"json")??{rows:[]};
   // Preserve old segments separately before rolling the current sample.
   const archived=state.rows.filter(r=>now-r.capturedAt>=30*24*hour);
@@ -158,18 +159,38 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null) {
   try {await archivePaperForecasts(historyDb,board,now);}
   catch {console.log("Paper forecast archive unavailable; KV tracking continues");}
   lastLines(state.rows,snapshot.offers,now);
-  const due=state.rows.filter(r=>r.result==="pending" && Date.parse(r.eventStart)+5*hour<now &&
-    (!r.lastCheck || now-r.lastCheck>=6*hour)).sort((a,b)=>(a.lastCheck??0)-(b.lastCheck??0));
-  const first=due[0];
+  // One shared event queue under the existing single grading slot. A newly
+  // captured side cannot bypass an earlier attempt's six-hour cooldown.
+  const due=new Map(),last=new Map();
+  const fullRows=state.rows.filter(r=>validTrackedEvent(r,now));
+  const topRows=(state.topTenRows??[]).filter(r=>validTrackedEvent(r,now));
+  for(const r of [...fullRows,...topRows]) {
+    const k=eventKey(r);
+    if(Number.isFinite(r.lastCheck)&&r.lastCheck<=now)last.set(k,Math.max(last.get(k)??0,r.lastCheck));
+  }
+  for(const [rows,primary] of [[fullRows,true],[topRows,false]]) for(const r of rows) {
+    const k=eventKey(r),age=now-Date.parse(r.eventStart),checked=last.get(k)??0;
+    if(r.result!=="pending"||age<=5*hour||checked&&now-checked<6*hour||
+       !primary&&(age>72*hour||!allowTopTenOnly))continue;
+    if(!due.has(k))due.set(k,{row:r,checked,primary});
+  }
+  const queued=[...due.values()].sort((a,b)=>a.checked-b.checked||
+    Date.parse(a.row.eventStart)-Date.parse(b.row.eventStart)||Number(b.primary)-Number(a.primary));
+  const first=queued[0]?.row;
+  const grading={dueEvents:queued.length,attempted:false,topTenOnly:false};
   if(grade && first) {
+    grading.attempted=true;grading.topTenOnly=!queued[0].primary;
     const box=await lookup(first.sport+"/events/"+first.eventId+"/stats");
     try {await archivePaperSettlements(historyDb,box,now,settle);}
     catch {console.log("Paper settlement archive unavailable; KV grading continues");}
     try {settleConfidence(state.confidenceStudy,box,now,settle);}
     catch {console.log("Confidence paper settlement unavailable");}
-    // Reuse the exact final already requested for the original tracker.
+    try {retainFinal(state,box,first,now);}
+    catch {console.log("Final-box research cache unavailable");}
+    // Reuse the exact final already requested for the shared tracker.
     for(const row of state.topTenRows??[]) {
-      if(row.sport!==first.sport||String(row.eventId)!==String(first.eventId)||row.eventStart!==first.eventStart) continue;
+      if(eventKey(row)!==eventKey(first)) continue;
+      row.lastCheck=now;
       const updated={...row,result:"pending"};
       settle(updated,box,now);
       if(updated.result==="pending") continue;
@@ -181,9 +202,8 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null) {
       }
     }
     // A single final can settle multiple rows, including ones on cooldown.
-    for(const row of state.rows) if(row.sport===first.sport &&
-        String(row.eventId)===String(first.eventId) && row.eventStart===first.eventStart &&
-        (due.includes(row)||box?.status==="final")) {
+    for(const row of state.rows) if(eventKey(row)===eventKey(first)) {
+      row.lastCheck=now;
       if(row.result!=="pending") {
         // A later final fetched for another stat may contain a correction.
         const check={...row,result:"pending"};
@@ -195,7 +215,6 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null) {
         continue;
       }
       settle(row,box,now);
-      row.lastCheck=now;
       if(row.result==="pending" && now-Date.parse(row.eventStart)>72*hour) row.result="unresolved";
     }
   }
@@ -214,11 +233,16 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null) {
   attachValidation(snapshot.offers,snapshot.validation);
   try {ageConfidence(state.confidenceStudy,now);state.confidenceStudySummary=confidenceSummary(state.confidenceStudy,now);}
   catch {console.log("Confidence paper summary unavailable");}
+  const retained=attachSettledHistory(state,snapshot.offers,now);
+  state.gradingSummary=grading;
+  state.settledHistorySummary=retained;
   state.summary=summarize(state.rows);
   state.audit=audit(state.rows);
   await kv.put(key,JSON.stringify(state));
   snapshot.models=compareModels(state.rows,now);
   snapshot.models.lifetime=lifetime;
+  snapshot.models.gradingQueue=grading;
+  snapshot.models.settledHistory=retained;
   snapshot.models.topTenPerformance=topTenPerformance(state.topTenRows??[],now);
   if(state.confidenceStudySummary)snapshot.models.confidenceChallenger=state.confidenceStudySummary;
   snapshot.models.byPublication=summarize(versions);
