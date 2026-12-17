@@ -54,10 +54,99 @@ export function evidenceLines(row,now) {
   }
   return lines;
 }
+// The existing Top 10 is not replaced or forced into sport quotas.
+// These additional views use the same cached response, with local expiry.
+export function renderSportViews(doc,data,now,current) {
+  const panel=doc.getElementById("dailyStandardPanel"),overall=doc.getElementById("probabilityTopTen");
+  if(!panel||!overall||typeof panel.insertBefore!=="function")return Infinity;
+  let details=doc.getElementById("sportTopTenViews");
+  if(!details){
+    details=doc.createElement("details");details.id="sportTopTenViews";details.className="disclosure";
+    add(doc,details,"summary","Top 10 by sport & confidence research");
+    const label=add(doc,details,"label","Select a sport or research ranking");
+    const select=add(doc,label,"select","");select.id="sportTopTenChoice";
+    const status=add(doc,details,"p","");status.id="sportTopTenStatus";
+    const list=add(doc,details,"ol","");list.id="sportTopTenList";list.className="daily-picks";
+    panel.insertBefore(details,overall);
+  }
+  const select=doc.getElementById("sportTopTenChoice"),status=doc.getElementById("sportTopTenStatus"),
+    list=doc.getElementById("sportTopTenList");
+  const groups=Array.isArray(data.topTenBySport)?data.topTenBySport:[];
+  const available=Array.isArray(data.confidenceView?.rows)&&data.confidenceView.mode==="research_only";
+  const boardExpiry=Date.parse(data.checkedAt)+1800000;
+  const validPrices=(r,t)=>Array.isArray(r.quotes)&&r.quotes.length===r.consensus?.n&&r.quotes.length>0&&
+    new Set(r.quotes.map(q=>q.book)).size===r.quotes.length&&r.quotes.every(q=>q.book&&
+      [q.over,q.under].every(v=>Number.isFinite(v)&&Math.abs(v)>=100)&&
+      Date.parse(q.at)<=t&&t-Date.parse(q.at)<1800000);
+  const limit=r=>Math.min(boardExpiry,Date.parse(r.eventStart),Date.parse(r.observedAt)+1800000,
+    r.quoteExpiry,...(r.quotes??[]).map(q=>Date.parse(q.at)+1800000));
+  const usable=(r,t)=>r.tier==="standard"&&["MORE","LESS"].includes(r.side)&&
+    Number.isFinite(r.consensus?.probability)&&r.consensus.probability>0&&r.consensus.probability<1&&
+    Date.parse(r.observedAt)<=t&&limit(r)>t&&validPrices(r,t);
+  const alternate=(r,t)=>(r.otherLines??[]).filter(q=>q.line!==r.line&&Date.parse(q.at)<=t&&
+    t-Date.parse(q.at)<1800000&&[q.over,q.under].every(v=>Number.isFinite(v)&&Math.abs(v)>=100));
+  const choices=[...groups].sort((a,b)=>a.league.localeCompare(b.league));
+  const previous=select.value;
+  select.replaceChildren();
+  for(const g of choices)add(doc,select,"option",g.league+" · "+(current?g.rows.filter(r=>usable(r,now)).length:0)+" current").value="sport:"+g.league;
+  if(available)add(doc,select,"option","All sports · confidence research").value="confidence";
+  const values=choices.map(g=>"sport:"+g.league).concat(available?["confidence"]:[]);
+  if(!values.length)add(doc,select,"option","Sport views unavailable").value="";
+  select.value=values.includes(previous)?previous:choices.find(g=>g.rows.some(r=>usable(r,now)))?
+    "sport:"+choices.find(g=>g.rows.some(r=>usable(r,now))).league:values[0]??"";
+  select.disabled=!current||!values.length;
+  let expiry=Infinity;
+  if(current)for(const r of [...groups.flatMap(g=>g.rows),...(available?data.confidenceView.rows:[])]){
+    if(!usable(r,now))continue;
+    expiry=Math.min(expiry,limit(r),...[r.confirmedUntil,r.expiresAt].filter(v=>v>now),
+      ...alternate(r,now).map(q=>Date.parse(q.at)+1800000));
+  }
+  const show=()=>{
+    list.replaceChildren();
+    const t=Math.max(now,Date.now());
+    const research=select.value==="confidence";
+    const rows=current?(research?data.confidenceView?.rows:choices.find(g=>"sport:"+g.league===select.value)?.rows)??[]:[];
+    let verified=0;
+    for(const r of rows.filter(r=>usable(r,t)).slice(0,10)){
+      const cleared=r.verified===true&&[r.confirmedUntil,r.expiresAt].every(v=>v===undefined||v>t);
+      if(cleared)verified++;
+      const li=add(doc,list,"li",[r.league,r.player,r.market,r.side+" "+r.line,r.period].filter(Boolean).join(" · "));
+      add(doc,li,"strong",pct(r.consensus.probability)+" market estimate · "+r.quotes.length+" independent exact-line "+(r.quotes.length===1?"book":"books"));
+      if(r.quotes.length===1)add(doc,li,"small","Single book · no independent comparison");
+      add(doc,li,"small",cleared?"Verified by existing checks":"Unverified · Research only · "+(r.blockers?.map(words).join(", ")||"verification expired"));
+      for(const line of evidenceLines(r,t))add(doc,li,"small",line);
+      const h=r.history;
+      if(Number.isSafeInteger(h?.hits)&&Number.isSafeInteger(h.games)&&h.games>0&&h.hits>=0&&h.hits<=h.games)
+        add(doc,li,"small","Player history at selected line · "+h.hits+"/"+h.games+" hits · historical, not a prediction");
+      else add(doc,li,"small","Insufficient confirmed player history");
+      if(research&&r.evidence) add(doc,li,"small","Book agreement "+pct(r.evidence.agree)+" · ordering only; not an adjusted win probability");
+      const quotes=add(doc,li,"details","");
+      add(doc,quotes,"summary","Exact-line sportsbook prices");
+      for(const q of r.quotes)add(doc,quotes,"small",words(q.book)+" · "+r.line+" · Over "+q.over+" / Under "+q.under+" · "+clock.format(Date.parse(q.at)));
+      const other=alternate(r,t);
+      if(other.length){
+        add(doc,quotes,"b","Other lines · not included in exact-line probability");
+        for(const q of other)add(doc,quotes,"small",words(q.book)+" · "+q.line+" · Over "+q.over+" / Under "+q.under+" · "+clock.format(Date.parse(q.at)));
+      }
+    }
+    status.textContent=!current||!(boardExpiry>t)?"Waiting for fresh board evidence.":
+      !values.length?"Sport views pending the updated cached feed.":
+      list.children.length+" of 10 · "+verified+" verified · "+(list.children.length-verified)+" unverified"+
+      (research?" · Experimental evidence ranking, not proven more accurate.": " · Market-ranked within sport; no forced quotas.");
+    if(current&&!research){
+      const perf=(data.models?.topTenPerformance??[]).find(g=>g.label==="Sport · "+select.value.slice(6));
+      if(perf)status.textContent+=" · Past overall Top 10 paper record: "+perf.n+" independent games graded"+
+        (perf.n?" · "+perf.eventWins+"/"+perf.n+" won · Brier "+num(perf.brier):" · accuracy not established");
+    }
+  };
+  select.onchange=show;show();
+  return expiry;
+}
+
 export function panels(doc,data,now,current) {
   const root=doc.getElementById("propExplorer"),filter=doc.getElementById("propView");
   const diag=doc.getElementById("propFunnel");
-  let expiry=Infinity;
+  let expiry=renderSportViews(doc,data,now,current);
   if(diag) {
     diag.replaceChildren();
     const f=current&&data.funnel;

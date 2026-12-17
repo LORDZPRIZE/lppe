@@ -1,3 +1,5 @@
+import {confidenceResearch,confidenceVersion} from "./confidence-study.js";
+import {marketBySport,compactSportRow,retainedPairs} from "./sport-views.js";
 import {sourceCoverage} from "./research-quality.js";
 import {funnel,leaders} from "./prop-audit.js";
 import {relationships} from "./board-review.js";
@@ -189,6 +191,14 @@ export function publishPicks(feed,now=Date.now()) {
   for(const rows of Object.values(topTenByTier))
     relationships(rows).forEach((notes,i)=>{if(notes.length) rows[i].links=notes;});
   const topTen=topTenByTier.standard;
+  // Additional bounded lists use actual retained exact two-sided prices.
+  // Missing prices do not fill slots; the overall Top 10 stays unchanged.
+  const topTenBySport=marketBySport(ordered,sports,now,eligible);
+  const confidenceView={mode:"research_only",version:confidenceVersion,rows:confidenceResearch(offers,now).map(c=>{
+    return {...compactSportRow(c.o,retainedPairs(c.o,now),now,eligible(c.o)),evidence:{
+      agree:c.agree,spread:c.spread,historyGames:c.historyGames,availabilityConfirmed:c.availabilityConfirmed}};
+  })};
+
   const coverage=sports.map(league=>{
     const rows=offers.filter(o=>o.league===league && o.tier==="standard");
     const priced=rows.filter(o=>o.books>=2 && o.quoteExpiry>now);
@@ -209,5 +219,6 @@ export function publishPicks(feed,now=Date.now()) {
     latestObservation:offers.map(o=>o.observedAt).sort().at(-1)??null,
     missing:commonPrizePicksLeagues.filter(s=>!sports.includes(s)),
     unranked:sports.filter(s=>!ranked.some(o=>o.league===s)),
-    coverage,historicalCoverage:feed.historicalCoverage,coverageLedger:feed.coverageLedger,coverageInventory:coverageInventory(offers,feed.reports,now,eligible,topTen),bookCoverage:sourceCoverage(offers,now),models:feed.models,focus:feed.focus,audit:feed.audit,historyStats:feed.historyStats,results:feed.results,research,exclusions,picks,topTen,topTenByTier,topTenPolicy:"multi-book-first-v1"};
+    coverage,historicalCoverage:feed.historicalCoverage,coverageLedger:feed.coverageLedger,coverageInventory:coverageInventory(offers,feed.reports,now,eligible,topTen),bookCoverage:sourceCoverage(offers,now),models:feed.models,focus:feed.focus,audit:feed.audit,historyStats:feed.historyStats,results:feed.results,research,exclusions,picks,topTen,topTenByTier,topTenBySport,confidenceView,topTenPolicy:"multi-book-first-v1"};
 }
+
