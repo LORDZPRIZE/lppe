@@ -1,0 +1,106 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {pairedQuotes,reserveEvent,supplement,extraTarget} from "./sports-game-odds.js";
+import {rotateTargets,nearbyBooks} from "./free-board.js";
+import {priceIndex,consensus} from "./sport-checks.js";
+import {PrizePicksRefresh,coverageDue,coverageLimit,freeBoardDue,injuryDue} from "./lppe-api.js";
+const t=Date.parse("2026-12-17T20:00Z"),iso=x=>new Date(t+x).toISOString();
+const line={eventId:"pp",league:"NBA",homeName:"City One",awayName:"City Two",eventStart:iso(7200000),
+  player:"Sample Player",playerId:"p",line:15.5,period:"Full game",market:"Points",sides:[{side:"more",tier:"standard"}]};
+const event=()=>({eventID:"e",leagueID:"NBA",status:{startsAt:line.eventStart,started:false},
+  teams:{home:{names:{long:line.homeName}},away:{names:{long:line.awayName}}},players:{a:{name:line.player}},
+  odds:Object.fromEntries(["over","under"].map(sideID=>[sideID,{sideID,statEntityID:"a",betTypeID:"ou",periodID:"game",statID:"points",
+  byBookmaker:Object.fromEntries(["caesars","draftkings","williamhill","betmgm","prizepicks"].map(b=>[b,{lastUpdatedAt:iso(sideID==="over"?-5000:-1000),
+    odds:sideID==="over"?"-125":"+105",available:true,overUnder:b==="betmgm"?"14.5":"15.5"}]))}]))});
+test("pair both sides conservatively and isolate nearby lines and shared brands",()=>{
+ const rows=pairedQuotes(event(),"nba",[line],[],t),idx=priceIndex(rows,t),exact=consensus(line,idx,t);
+ assert.equal(rows.length,6);assert.equal(exact.prices.length,2);assert.equal(exact.until,t+1795000);
+ assert.deepEqual(nearbyBooks(rows,idx)(line,exact.prices,t).map(x=>x.book),["betmgm"]);
+ assert.equal(pairedQuotes(event(),"nba",[line],rows,t).length,0);
+ assert.equal(pairedQuotes(event(),"nba",[line],rows.slice(0,1),t).length,4);
+});
+test("reject stale, unavailable, wrong event, wrong player and cross-line pairs",()=>{
+ for(const mutate of [e=>e.status.started=true,e=>e.status.startsAt=iso(900000),e=>e.teams.away.names.long="Wrong",
+ e=>e.players.b={name:line.player},e=>e.odds.under.periodID="1h",e=>e.odds.over.statID="assists",
+ e=>Object.values(e.odds.over.byBookmaker).forEach(x=>x.lastUpdatedAt=iso(-1800000)),
+ e=>Object.values(e.odds.over.byBookmaker).forEach(x=>x.available=false),
+ e=>Object.values(e.odds.under.byBookmaker).forEach(x=>x.overUnder="12.5")]){
+  const e=event();mutate(e);assert.deepEqual(pairedQuotes(e,"nba",[line],[],t),[]);
+ }
+});
+const env={SPORTSGAMEODDS_API_KEY:"offline-fixture"};
+const ledger=()=>{const m=new Map();m.put=m.set;m.transaction=f=>f(m);return m};
+test("missing secret, repeated slots, cooldowns and exhausted budgets fail closed",async()=>{
+ const db=ledger();assert.equal(await reserveEvent({},db,t,t),false);
+ assert.equal(await reserveEvent(env,db,t,t),true);assert.equal(await reserveEvent(env,db,t,t),false);
+ db.set("sgo:pause",t+2000000);assert.equal(await reserveEvent(env,db,t+900000,t+900000),false);
+ db.delete("sgo:pause");db.get("sgo:v1").monthly=1850;
+ assert.equal(await reserveEvent(env,db,t+900000,t+900000),false);
+});
+test("usage gate rejects paid and low quotas, then only one free event is read",async ctx=>{
+ let limit=100000,used=0;const urls=[];
+ ctx.mock.method(globalThis,"fetch",async(url,opts)=>{
+  urls.push(url);assert.equal(opts.headers["x-api-key"],env.SPORTSGAMEODDS_API_KEY);
+  assert.ok(!url.includes("offline-fixture"));assert.equal(opts.redirect,"error");
+  return Response.json({success:true,data:url.endsWith("usage")?{isActive:true,rateLimits:{"per-month":{maxEntitiesPerInterval:limit,currentIntervalEntities:used}}}:[event()]});
+ });
+ const quotes=[],read=()=>supplement(env,"nba",[line],quotes,t,t);
+ assert.match((await read()).status,/quota/);limit=2500;used=2499;assert.match((await read()).status,/quota/);
+ used=0;assert.equal((await read()).pairs,3);
+ assert.equal(urls.length,4);assert.equal(new URL(urls[3]).searchParams.get("limit"),"1");
+});
+test("multiple targets rotate and preserve sidelined sports through expiry",()=>{
+ const rotation=["basketball_nba","hockey_nhl","football_nfl"];
+ const first=rotateTargets({rotation,offers:[]},t,2);
+ assert.deepEqual(first.targets,rotation.slice(0,2));
+ assert.deepEqual(rotateTargets({rotation:first.rotation,offers:[]},t+900000,1).targets,["football_nfl"]);
+});
+test("multiple reads remain inside the UTC ceiling across spring and fall transitions",async()=>{
+ for(const date of ["2026-12-17","2027-03-14","2027-11-07"]){
+  const db=ledger(),worker=new PrizePicksRefresh({storage:db},{PROPLINE_API_KEY:"fixture"});
+  let n=0,base=32;worker.refreshFreeBoard=async(...args)=>{n++;if(await extraTarget(db,args[1],3))n++;};
+  for(let i=0;i<96;i++){const x=Date.parse(date)+900000*i;
+    if(injuryDue(x))base+=8;if(freeBoardDue(x))base+=16;
+    if(coverageDue(x))await worker.refreshCoverage(x,x);
+  }
+  assert.ok(n<=coverageLimit(Date.parse(date)));assert.ok(n+base<=1000);
+  if(date==="2026-12-17")assert.ok(n>35);
+ }
+});
+
+test("failed or empty NBA attempts do not starve the other eligible sports",async ctx=>{
+  const {collectFreeBoard}=await import("./free-board.js");
+  const sports=["basketball_nba","hockey_nhl","football_nfl"],db=ledger(),kv=new Map();
+  kv.put=kv.set;const baseline={slot:t-900000,rotation:sports,offers:sports.map(sport=>({
+    sport,eventId:sport,tier:"standard",player:"Example",period:"Full game",market:"Points",
+    line:15.5,consensus:{n:3},eventStart:iso(7200000)}))};
+  kv.set("free-board/v1",baseline);
+  const calls=[],collectSport=async ({league})=>{
+    calls.push(league);return {offers:[],candidates:[],report:"HTTP 503",headroom:false};
+  };
+  ctx.mock.method(Date,"now",()=>t+5000);
+  ctx.mock.method(globalThis,"fetch",()=>{throw Error("unexpected network");});
+  const env={PRIZEPICKS_BOARD:kv};
+  for(let i=0;i<3;i++) {
+    const slot=t+900000*i;
+    ctx.mock.method(Date,"now",()=>slot+5000);
+    await collectFreeBoard(env,slot,async()=>({}),db,"coverage",{collectSport});
+  }
+  assert.deepEqual(calls,["nba","nhl","nfl"]);
+  assert.equal(kv.get("free-board/v1"),baseline);
+});
+test("a second sport is only requested after fresh free headroom is confirmed",async ctx=>{
+  const {collectFreeBoard}=await import("./free-board.js");
+  const sports=["basketball_nba","hockey_nhl","football_nfl"];
+  ctx.mock.method(Date,"now",()=>t+5000);
+  ctx.mock.method(globalThis,"fetch",()=>{throw Error("unexpected network");});
+  for(const entitlement of [false,true]) {
+    const db=ledger(),kv=new Map(),calls=[];
+    kv.put=kv.set;kv.set("free-board/v1",{slot:t-900000,offers:[],rotation:sports});
+    db.set("coverageReads",{day:iso(0).slice(0,10),slot:t,count:1});
+    await collectFreeBoard({PRIZEPICKS_BOARD:kv},t,async()=>({}),db,"coverage",{
+      collectSport:async({league})=>{calls.push(league);return {offers:[],candidates:[],report:"no events",headroom:entitlement};}
+    });
+    assert.deepEqual(calls,entitlement?["nba","nhl"]:["nba"]);
+  }
+});
