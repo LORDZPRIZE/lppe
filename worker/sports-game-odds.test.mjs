@@ -34,20 +34,47 @@ test("missing secret, repeated slots, cooldowns and exhausted budgets fail close
  const db=ledger();assert.equal(await reserveEvent({},db,t,t),false);
  assert.equal(await reserveEvent(env,db,t,t),true);assert.equal(await reserveEvent(env,db,t,t),false);
  db.set("sgo:pause",t+2000000);assert.equal(await reserveEvent(env,db,t+900000,t+900000),false);
- db.delete("sgo:pause");db.get("sgo:v1").monthly=1850;
+ db.delete("sgo:pause");db.get("sgo:v1").monthly=1200;
  assert.equal(await reserveEvent(env,db,t+900000,t+900000),false);
 });
-test("usage gate rejects paid and low quotas, then only one free event is read",async ctx=>{
- let limit=100000,used=0;const urls=[];
+const usage=(limit=2500,used=0,tier="amateur",requests=1)=>({
+  isActive:true,tier,rateLimits:{"per-month":{"max-entities":limit,"current-entities":used},
+    "per-minute":{"max-requests":10,"current-requests":requests}}
+});
+test("documented usage schema rejects paid, unknown or low quotas before a single event request",async ctx=>{
+ let account=usage(100000,0,"rookie");const urls=[];
  ctx.mock.method(globalThis,"fetch",async(url,opts)=>{
   urls.push(url);assert.equal(opts.headers["x-api-key"],env.SPORTSGAMEODDS_API_KEY);
-  assert.ok(!url.includes("offline-fixture"));assert.equal(opts.redirect,"error");
-  return Response.json({success:true,data:url.endsWith("usage")?{isActive:true,rateLimits:{"per-month":{maxEntitiesPerInterval:limit,currentIntervalEntities:used}}}:[event()]});
+  assert.ok(!url.includes("offline-fixture"));assert.equal(opts.redirect,"manual");
+  return Response.json({success:true,data:url.endsWith("usage")?account:[event()]});
  });
  const quotes=[],read=()=>supplement(env,"nba",[line],quotes,t,t);
- assert.match((await read()).status,/quota/);limit=2500;used=2499;assert.match((await read()).status,/quota/);
- used=0;assert.equal((await read()).pairs,3);
- assert.equal(urls.length,4);assert.equal(new URL(urls[3]).searchParams.get("limit"),"1");
+ assert.match((await read()).status,/quota/);
+ for(const invalid of [usage(2500,2499),usage(2500,0,"rookie"),usage(2500,0,"amateur",9),
+   {isActive:true,tier:"amateur",rateLimits:{"per-month":{maxEntitiesPerInterval:2500,currentIntervalEntities:0}}},
+   usage(2500,-1)]){account=invalid;assert.match((await read()).status,/quota/);}
+ account=usage();
+ const result=await read();assert.equal(result.pairs,3);assert.equal(result.exactPairs,2);assert.equal(result.otherLinePairs,1);
+ assert.equal(urls.filter(x=>x.includes("/events?")).length,1);
+ assert.equal(new URL(urls.at(-1)).searchParams.get("limit"),"1");
+});
+test("redirects are rejected without following or leaking credentials; stages distinguish usage and event failures",async ctx=>{
+ let mode="redirect",calls=0;
+ ctx.mock.method(globalThis,"fetch",async(url,opts)=>{
+  calls++;assert.equal(opts.redirect,"manual");
+  if(mode==="redirect")return new Response(null,{status:302,headers:{Location:"https://example.invalid/"}});
+  if(mode==="network")throw new TypeError("sensitive vendor error");
+  if(mode==="json")return new Response("not JSON");
+  if(url.endsWith("usage"))return Response.json({success:true,data:usage()});
+  return new Response(null,{status:429,headers:{"Retry-After":"7200"}});
+ });
+ const quotes=[],read=()=>supplement(env,"nba",[line],quotes,t,t);
+ let out=await read();assert.equal(out.status,"http_302");assert.equal(out.stage,"usage");assert.equal(calls,1);
+ mode="network";out=await read();assert.equal(out.reason,"network_error");assert.equal(out.stage,"usage");
+ assert.ok(!JSON.stringify(out).includes("sensitive"));
+ mode="json";out=await read();assert.equal(out.reason,"invalid_json");
+ mode="events";out=await read();assert.equal(out.status,"http_429");assert.equal(out.stage,"events");
+ assert.equal(out.resumeAt,t+7200000);assert.equal(quotes.length,0);assert.equal(calls,5);
 });
 test("multiple targets rotate and preserve sidelined sports through expiry",()=>{
  const rotation=["basketball_nba","hockey_nhl","football_nfl"];

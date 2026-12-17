@@ -64,6 +64,9 @@ export function pairedQuotes(event,league,lines,primary,now) {
 
 // One centrally reserved event per slot across all shards, including retries.
 // Fail closed when the account does not advertise the free object allowance.
+// Budget two objects per reservation (usage response + at most one event),
+// leaving 100 objects of the 2,500 allowance as a local calendar-month buffer.
+// The provider usage gate also enforces its own rolling billing interval.
 export async function reserveEvent(env,storage,slot,now) {
   if(!env.SPORTSGAMEODDS_API_KEY||!storage?.transaction||!Number.isSafeInteger(slot)||slot%900000||
     now<slot||now-slot>=600000)return false;
@@ -71,46 +74,73 @@ export async function reserveEvent(env,storage,slot,now) {
   return storage.transaction(async tx=>{
     const old=await tx.get("sgo:v1");
     const daily=old?.date===date?old.daily:0,monthly=old?.month===month?old.monthly:0;
-    if(old?.slot>=slot||daily>=60||monthly>=1850||now<Number(await tx.get("sgo:pause")??0))return false;
+    if(old?.slot>=slot||daily>=60||monthly>=1200||now<Number(await tx.get("sgo:pause")??0))return false;
     await tx.put("sgo:v1",{slot,date,month,daily:daily+1,monthly:monthly+1});
     return true;
   });
 }
 
-export async function supplement(env,league,lines,quotes,slot,now=Date.now()) {
+export async function supplement(env,league,lines,quotes,slot,now) {
+  const startedAt=now??Date.now();
   const key=env.SPORTSGAMEODDS_API_KEY,leagueID=leagueIDs[league];
   if(!key||!leagueID)return;
   const times=[...new Set(lines.filter(l=>l.sides.some(s=>s.tier==="standard")&&l.period==="Full game")
-    .map(l=>Date.parse(l.eventStart)).filter(t=>t>now&&day.format(t)===day.format(now)))].sort((a,b)=>a-b);
+    .map(l=>Date.parse(l.eventStart)).filter(t=>t>startedAt&&day.format(t)===day.format(startedAt)))].sort((a,b)=>a-b);
   if(!times.length)return;
   const start=times[Math.floor(slot/900000)%times.length];
+  let stage="usage";
   const read=async path=>{
-    const response=await fetch("https://api.sportsgameodds.com/v2/"+path,{
-      headers:{"x-api-key":key,Accept:"application/json"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(5500)});
+    let response;
+    try {
+      // The Worker compatibility date predates fetch_redirect_error.
+      // Do not follow redirects or transmit credentials to another origin.
+      response=await fetch("https://api.sportsgameodds.com/v2/"+path,{
+        headers:{"x-api-key":key,Accept:"application/json"},cache:"no-store",redirect:"manual",signal:AbortSignal.timeout(5500)});
+    } catch(error) {
+      throw Error(error?.name==="TimeoutError"||error?.name==="AbortError"?"timeout":"network_error");
+    }
     if(!response.ok) {
       const error=Error("http_"+response.status);
       const retry=response.headers.get("Retry-After");
-      error.resumeAt=Math.max(now+3600000,/^\d+$/.test(retry??"")?now+1000*Number(retry):Date.parse(retry)||0);
+      error.resumeAt=Math.max(startedAt+3600000,/^\d+$/.test(retry??"")?startedAt+1000*Number(retry):Date.parse(retry)||0);
       throw error;
     }
-    const body=await response.json();
-    if(body?.success!==true)throw Error("unavailable");
+    let body;
+    try {body=await response.json();} catch {throw Error("invalid_json");}
+    if(body?.success!==true)throw Error("invalid_response");
     return body.data;
   };
   try {
-    const account=await read("account/usage"),m=account?.rateLimits?.["per-month"];
-    if(account?.isActive!==true||m?.maxEntitiesPerInterval!==2500||!Number.isInteger(m.currentIntervalEntities)||
-       m.currentIntervalEntities<0||m.currentIntervalEntities>=2475)return {status:"free_quota_unconfirmed_or_low",league};
+    const account=await read("account/usage"),m=account?.rateLimits?.["per-month"],minute=account?.rateLimits?.["per-minute"];
+    // v2 documents hyphenated usage fields, and the Amateur plan is free.
+    // https://sportsgameodds.com/docs/endpoints/getUsageData
+    // The usage result itself counts as at least one object.
+    if(account?.isActive!==true||account?.tier!=="amateur"||m?.["max-entities"]!==2500||
+       !Number.isInteger(m["current-entities"])||m["current-entities"]<0||m["current-entities"]>=2475||
+       minute?.["max-requests"]!==10||!Number.isInteger(minute["current-requests"])||
+       minute["current-requests"]<0||minute["current-requests"]>=9)
+      return {status:"free_quota_unconfirmed_or_low",league,stage};
+    stage="events";
     const query=new URLSearchParams({leagueID,limit:"1",oddsAvailable:"true",started:"false",
       startsAfter:new Date(start-1000).toISOString(),startsBefore:new Date(start+1000).toISOString()});
     const events=await read("events?"+query);
-    if(!Array.isArray(events)||events.length!==1)return {status:"no_unique_event",league};
-    const additions=pairedQuotes(events[0],league,lines,quotes,now);
+    if(!Array.isArray(events)||events.length!==1)return {status:"no_unique_event",league,stage};
+    stage="match";
+    const additions=pairedQuotes(events[0],league,lines,quotes,now??Date.now());
     for(const q of additions)quotes.push(q);
-    return {status:additions.length?"matched":"no_new_pairs",league,pairs:additions.length/2,
+    const exact=additions.filter(q=>q.side==="MORE"&&lines.some(l=>String(l.eventId)===String(q.eventId)&&
+      normal(l.player)===normal(q.player)&&l.market===q.market&&l.period===q.period&&l.line===q.line&&
+      l.sides.some(s=>s.tier==="standard")));
+    return {status:additions.length?"matched":"no_new_pairs",league,stage,pairs:additions.length/2,
+      exactPairs:exact.length,otherLinePairs:additions.length/2-exact.length,
       books:[...new Set(additions.map(x=>x.bookmakerKey))]};
   } catch(error){
-    return {status:/^http_\d{3}$/.test(error?.message)?error.message:"unavailable",league,resumeAt:error?.resumeAt};
+    // Diagnostic values are allowlisted. Never return exception messages,
+    // account data, credentials, response bodies, or request URLs.
+    const http=/^http_[1-5]\d{2}$/.test(error?.message);
+    const reason=["timeout","network_error","invalid_json","invalid_response"].includes(error?.message)?error.message:"unexpected_response";
+    return {status:http?error.message:"unavailable",league,stage,...(!http?{reason}:{}),
+      ...(Number.isFinite(error?.resumeAt)?{resumeAt:error.resumeAt}:{})};
   }
 }
 
