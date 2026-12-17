@@ -173,6 +173,17 @@ export function panels(doc,data,now,current) {
       if(!g.n&&g.eventCount) add(doc,quality,"small","0/"+g.eventCount+" independent first forecasts graded");
       if(g.n) add(doc,quality,"small",g.n+"/"+(g.eventCount??g.n)+" independent games graded · observed "+pct(g.eventWins/g.n)+" vs expected "+pct(g.expected)+" · 95% interval "+g.interval.map(pct).join("–")+" · Brier "+num(g.brier));
     }
+    const challenge=data.models?.confidenceChallenger;
+    if(challenge?.mode==="paper_only"){
+      add(doc,quality,"b","Confidence-ranking challenger · paper study only");
+      add(doc,quality,"small","Existing Top 10 remains unchanged. The trial ranks fresh independent prices with availability and history evidence; the ordering score is not a probability.");
+      add(doc,quality,"small",challenge.baseline.recorded+" baseline games · "+challenge.challenger.recorded+" challenger games · "+challenge.distinctPairs+" distinct paired choices");
+      add(doc,quality,"small",challenge.gradedPairs+"/"+challenge.minimumDistinctPairs+" distinct paired games graded for review · "+words(challenge.status));
+      if(challenge.paired) {
+        add(doc,quality,"small","Same-game wins: challenger "+challenge.paired.challengerWins+" vs baseline "+challenge.paired.baselineWins);
+        add(doc,quality,"small","Brier: challenger "+num(challenge.paired.challengerBrier)+" vs baseline "+num(challenge.paired.baselineBrier));
+      }
+    }
     const q=data.models?.quality;
     if(!q?.bookScores?.length&&!q?.modelTrials?.length) add(doc,quality,"p","Waiting for paired graded observations.");
     for(const b of (q?.bookScores??[]).slice(0,30)) {
@@ -187,3 +198,4 @@ export function panels(doc,data,now,current) {
   }
   return expiry;
 }
+
