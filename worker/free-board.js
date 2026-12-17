@@ -12,7 +12,7 @@ import {enrich} from "./history-cache.js";
 import {normal,priceIndex,consensus,confirmed,evaluate} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {latestLiveAvailability,PROPLINE_SPORTS} from "./player-availability.js";
-import {assessOffers,team,canonicalPropBook} from "./prop-evidence.js";
+import {assessOffers,team,canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
 import {readPropResearchFeed} from "./prop-research-feed.js";
 
 const key="free-board/v1",checkpointKey="free-board/partial-v1";
@@ -97,7 +97,7 @@ export function supplementNBA(lines,quotes,cached,now) {
   for(const q of cached??[]) {
     if(q.source!=="sportsbook"||!q.eventId||!q.homeTeam||!q.awayTeam||!fresh(q.updatedAt,now)||
        !(Date.parse(q.eventStart)>now)||q.period && q.period!=="Full game"||
-       !["betonlineag","bovada","hardrockbet","espnbet","ballybet","betparx"].includes(q.bookmakerKey)) continue;
+       !["draftkings","fanduel","betmgm","betrivers","betonlineag","bovada","hardrockbet","espnbet","ballybet","betparx"].includes(q.bookmakerKey)) continue;
     const k=key(q.homeTeam,q.awayTeam,q.eventStart);
     if(games.get(k)?.size!==1) continue;
     if(!providers.has(k)) providers.set(k,new Set());
@@ -108,6 +108,37 @@ export function supplementNBA(lines,quotes,cached,now) {
     extra.push([k,joined]);
   }
   return extra.filter(([k])=>providers.get(k).size===1).map(([,q])=>q);
+}
+
+// Other points are display-only. Never pool them with exact-line probabilities.
+export function nearbyBooks(quotes,index) {
+  const key=q=>JSON.stringify([q.league,String(q.eventId),q.eventStart,normal(q.player),q.period,q.market]);
+  const markets=new Map();
+  for(const q of quotes) {
+    if(!Number.isFinite(q.line)) continue;
+    const k=key(q);
+    if(!markets.has(k)) markets.set(k,{points:new Set(),ids:new Set()});
+    const m=markets.get(k);
+    m.points.add(q.line);
+    if(q.playerId) m.ids.add(String(q.playerId));
+  }
+  return (line,exact,now)=>{
+    const m=markets.get(key(line));
+    if(!m || !exact.length || (!line.playerId && m.ids.size>1)) return;
+    const other=new Map();
+    for(const point of m.points) {
+      if(point===line.line) continue;
+      for(const p of consensus({...line,line:point},index,now).prices) {
+        const prev=other.get(p.book);
+        if(!prev || Math.abs(point-line.line)<Math.abs(prev.line-line.line))
+          other.set(p.book,{book:p.book,line:point,over:p.over,under:p.under,at:p.at});
+      }
+    }
+    // Keep exact prices ahead of related brands on the same pricing platform.
+    const rows=independentBookPairs([...exact,...other.values()],p=>p.book,
+      p=>p.line===undefined?Infinity:Date.parse(p.at)).filter(p=>p.line!==undefined);
+    if(rows.length) return rows.sort((a,b)=>a.line-b.line||a.book.localeCompare(b.book));
+  };
 }
 
 export function flatten(lines,assessments,now) {
@@ -235,7 +266,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       const checks=lines.map(line=>confirmed(line,roster,injuries,Date.now()));
       const participants=new Map();
       let profiles=[],defense=[],outs=[],gameHolds=[],assess=()=>null;
-      if(league==="nba" && lines.length && quotes.length) {
+      if(league==="nba" && lines.length) {
         try {
           const context=await loadContext({lines},{cachedQuotesOnly:true,rotate:true});
           const extraPrices=supplementNBA(lines,quotes,context.quotes,Date.now());
@@ -291,7 +322,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         } catch {reports[league]="evidence unavailable";}
       }
       stage="assemble";
-      const alternateQuotes=[];
+      const alternateQuotes=[],nearby=nearbyBooks(quotes,prices);
       for(const [i,line] of lines.entries()) {
         // Only keep one full NBA assessment (including its history) at a time.
         let assessment=null;
@@ -308,7 +339,10 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
           offer.consensus=marketStrength(price,offer.side);
           offer.reference=price.score;
           offer.quoteExpiry=price.until;
-          if(offer.tier==="standard") offer.quotes=price.prices;
+          if(offer.tier==="standard") {
+            offer.quotes=price.prices;
+            offer.otherLines=nearby(line,price.prices,Date.now());
+          }
           else alternateQuotes.push({offer,prices:price.prices});
         }
         if(league==="nba"&&!line.expanded) {
@@ -431,7 +465,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         let status="unavailable";
         if(rows) {
           const {lines,quotes}=parseSport(rows,sport,Date.now(),true);
-          const prices=priceIndex(quotes,Date.now());
+          const prices=priceIndex(quotes,Date.now()),nearby=nearbyBooks(quotes,prices);
           for(const line of lines) {
             const [offer]=flatten([line],[],Date.now());
             if(!offer)continue;
@@ -440,7 +474,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
               ...(sport==="mma_ufc"?{eventParticipants:[line.homeName,line.awayName]}:{}),
               blockers:["research_market_unvalidated","availability_unverified",...(price.reason?[price.reason]:[])]});
             if(price.prices.length)Object.assign(offer,{books:price.prices.length,consensus:marketStrength(price,offer.side),
-              reference:price.score,quoteExpiry:price.until,quotes:price.prices});
+              reference:price.score,quoteExpiry:price.until,quotes:price.prices,
+              otherLines:offer.tier==="standard"?nearby(line,price.prices,Date.now()):undefined});
             offers.push(offer);
           }
           status=lines.length?"current":rows.length?"no matching PrizePicks lines":"no events";
@@ -541,3 +576,4 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
     checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
+
