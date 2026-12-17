@@ -2,7 +2,7 @@
 // changes to the displayed Top 10. One frozen comparison per independent game.
 import {mappedStat} from "./propline-markets.js";
 import {normal} from "./sport-checks.js";
-import {canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
+import {retainedPairs} from "./sport-views.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 
 export const confidenceVersion="confidence-ranking-v1";
@@ -28,10 +28,7 @@ function evidence(o,now,sameDay) {
     !["MORE","LESS"].includes(o.side)||!validP(p)||!(observed<=now&&now-observed<age&&
       start>now&&sameDay(start))||!(o.quoteExpiry>now)||
     o.blockers?.some(x=>hard.has(x)))return;
-  const quotes=Array.isArray(o.quotes)?o.quotes:[];
-  const pairs=independentBookPairs(quotes.filter(q=>typeof q.book==="string"&&q.book&&q.book!=="prizepicks"&&
-    validP(q.more)&&Number.isFinite(q.over)&&Number.isFinite(q.under)&&Math.abs(q.over)>=100&&
-    Math.abs(q.under)>=100&&stamp(q.at)<=now&&now-stamp(q.at)<age).map(q=>({...q,book:canonicalPropBook({bookmakerKey:q.book})})).filter(q=>q.book&&q.book!=="prizepicks"));
+  const pairs=retainedPairs(o,now);
   const n=pairs.length;
   // Require the actual fresh distinct two-sided prices, not a claimed count.
   if(!n||n!==o.consensus.n)return;
@@ -49,7 +46,7 @@ function evidence(o,now,sameDay) {
     historyGames:Number.isFinite(o.history?.games)?o.history.games:0};
 }
 
-export function shadowSelections(offers,baseline,now) {
+function confidenceContext(offers,now) {
   const held=new Set(offers.filter(o=>o.blockers?.some(b=>hard.has(b))).flatMap(people));
   const safe=o=>!people(o).some(k=>held.has(k));
   const today=day.format(now),days=new Map();
@@ -57,15 +54,15 @@ export function shadowSelections(offers,baseline,now) {
     if(!days.has(start))days.set(start,day.format(start)===today);
     return days.get(start);
   };
-  const current=baseline.filter(safe).map(o=>evidence(o,now,sameDay)).filter(Boolean).slice(0,10);
+  return o=>safe(o)?evidence(o,now,sameDay):undefined;
+}
+function rank(offers,check,limit) {
   const challenger=[];
   const compare=(a,b)=>Math.min(3,b.n)-Math.min(3,a.n)||b.confidence-a.confidence||
     b.n-a.n||stamp(b.o.observedAt)-stamp(a.o.observedAt)||selection(a.o).localeCompare(selection(b.o));
-  // Bound memory to the current study's Top 10. Do not allocate or sort a
-  // second complete live board inside the shared Cloudflare isolate.
-  if(current.length)for(const o of offers) {
-    if(o.tier!=="standard"||!(o.consensus?.probability>.5)||!safe(o))continue;
-    const c=evidence(o,now,sameDay);if(!c)continue;
+  if(limit>0)for(const o of offers) {
+    if(o.tier!=="standard"||!(o.consensus?.probability>.5))continue;
+    const c=check(o);if(!c)continue;
     const existing=challenger.findIndex(x=>identity(x.o)===identity(c.o));
     if(existing>=0) {
       if(compare(c,challenger[existing])>=0)continue;
@@ -73,9 +70,19 @@ export function shadowSelections(offers,baseline,now) {
     }
     challenger.push(c);
     challenger.sort(compare);
-    if(challenger.length>current.length)challenger.pop();
+    if(challenger.length>limit)challenger.pop();
   }
-  return {baseline:current,challenger};
+  return challenger;
+}
+// Display the existing paper challenger independently, including when the
+// market Top 10 contains unsupported markets. Never use this as approval.
+export function confidenceResearch(offers,now) {
+  return rank(offers,confidenceContext(offers,now),10);
+}
+export function shadowSelections(offers,baseline,now) {
+  const check=confidenceContext(offers,now);
+  const current=baseline.map(check).filter(Boolean).slice(0,10);
+  return {baseline:current,challenger:rank(offers,check,current.length)};
 }
 
 const freeze=(c,rank,now)=>{
