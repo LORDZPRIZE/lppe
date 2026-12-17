@@ -2,6 +2,7 @@ import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js
 import {mergeCoverage} from "./provider-coverage.js";
 import {signedStat} from "./propline-markets.js";
 import {captureTopTen,topTenPerformance} from "./top-ten-performance.js";
+import {captureConfidence,settleConfidence,ageConfidence,confidenceSummary} from "./confidence-study.js";
 import {measurements,firstPublications,pairedScores} from "./prop-performance.js";
 import {researchQuality} from "./research-quality.js";
 import {wilsonInterval} from "../fanduel-contest-metrics.js";
@@ -21,6 +22,8 @@ export function capture(state,snapshot,now) {
   const board=publishPicks({status:"current",...snapshot},now);
 
   captureTopTen(state,board,now);
+  try {captureConfidence(state,snapshot.offers,board.topTen??[],now);}
+  catch {console.log("Confidence paper capture unavailable");}
   const byKey=new Map(state.rows.map(row=>[id(row),row]));
   const keyFor=o=>JSON.stringify([o.league,o.eventId,o.playerId,o.player,o.market,o.period,o.side,o.line,o.eventStart,o.observedAt]);
   const sections=new Set(Object.values(board.leaders??{}).flat().map(keyFor));
@@ -141,6 +144,15 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null) {
     state.topTenRows=(state.topTenRows??[]).filter(r=>now-r.capturedAt<30*24*hour);
     state.rows=state.rows.filter(r=>now-r.capturedAt<30*24*hour);
   }
+  // Archive expired challenger comparisons separately, without altering the
+  // existing tracker or adding a provider lookup. Keep old data if KV fails.
+  if(grade&&Array.isArray(state.confidenceStudy?.events)) {
+    const expired=state.confidenceStudy.events.filter(r=>now-r.capturedAt>=30*24*hour);
+    if(expired.length) try {
+      await kv.put(key+"/confidence-archive/"+expired[0].capturedAt,JSON.stringify({version:state.confidenceStudy.version,events:expired}));
+      state.confidenceStudy.events=state.confidenceStudy.events.filter(r=>now-r.capturedAt<30*24*hour);
+    } catch {console.log("Confidence paper archive unavailable");}
+  }
   state.coverageLedger=snapshot.coverageLedger=mergeCoverage(state.coverageLedger,snapshot.coverageChecks);
   const board=capture(state,snapshot,now);
   try {await archivePaperForecasts(historyDb,board,now);}
@@ -153,6 +165,8 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null) {
     const box=await lookup(first.sport+"/events/"+first.eventId+"/stats");
     try {await archivePaperSettlements(historyDb,box,now,settle);}
     catch {console.log("Paper settlement archive unavailable; KV grading continues");}
+    try {settleConfidence(state.confidenceStudy,box,now,settle);}
+    catch {console.log("Confidence paper settlement unavailable");}
     // Reuse the exact final already requested for the original tracker.
     for(const row of state.topTenRows??[]) {
       if(row.sport!==first.sport||String(row.eventId)!==String(first.eventId)||row.eventStart!==first.eventStart) continue;
@@ -198,12 +212,15 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null) {
   const published=versions.filter(r=>r.kind!=="research");
   snapshot.validation=state.validation=validateHistory(published,now);
   attachValidation(snapshot.offers,snapshot.validation);
+  try {ageConfidence(state.confidenceStudy,now);state.confidenceStudySummary=confidenceSummary(state.confidenceStudy,now);}
+  catch {console.log("Confidence paper summary unavailable");}
   state.summary=summarize(state.rows);
   state.audit=audit(state.rows);
   await kv.put(key,JSON.stringify(state));
   snapshot.models=compareModels(state.rows,now);
   snapshot.models.lifetime=lifetime;
   snapshot.models.topTenPerformance=topTenPerformance(state.topTenRows??[],now);
+  if(state.confidenceStudySummary)snapshot.models.confidenceChallenger=state.confidenceStudySummary;
   snapshot.models.byPublication=summarize(versions);
   snapshot.models.probabilityScores=pairedScores(published,now);
   snapshot.models.study=measurements(published,now);
@@ -220,3 +237,4 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null) {
   snapshot.audit=state.audit;
   return summarize(state.rows);
 }
+

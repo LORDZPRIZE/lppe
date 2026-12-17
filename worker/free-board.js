@@ -672,6 +672,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
     const recent=firstPublications(archive.rows).filter(r=>r.kind!=="research");
     models={...models,quality:researchQuality(recent,now)};
   }
+  if(archive?.confidenceStudySummary&&!models?.confidenceChallenger)models={...models,confidenceChallenger:archive.confidenceStudySummary};
   if(Array.isArray(archive?.topTenRows)&&!models?.topTenPerformance)
     models={...models,topTenPerformance:topTenPerformance(archive.topTenRows,now)};
   if(Array.isArray(archive?.rows)&&!models?.walkForward){
