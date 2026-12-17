@@ -699,7 +699,8 @@ export class PrizePicksRefresh {
       .filter(t=>Number.isFinite(t)&&t>at);
     const stamp=Date.parse(data.checkedAt)+1800000;
     if(stamp>at) expiries.push(stamp);
-    const body=JSON.stringify({...data,servedAt:new Date(at).toISOString(),nextScheduledCheckAt:nextBoardCheck(at,!!this.env.PROPLINE_API_KEY&&!this.env.PROP_RESEARCH_FEED_URL)});
+    const body=JSON.stringify({...data,servedAt:new Date(at).toISOString(),nextScheduledCheckAt:nextBoardCheck(at),
+      nextCoverageCheckAt:this.env.PROPLINE_API_KEY&&!this.env.PROP_RESEARCH_FEED_URL?nextBoardCheck(at,true):undefined});
     this.publication={body,until:Math.min(at+60000,...expiries),retrySlot:feed.retrySlot};
     return body;
   }
@@ -723,6 +724,8 @@ export class PrizePicksRefresh {
        now<slot||now-slot>=600000||now<Number(await this.storage.get("propLineResume")??0)) return;
     const day=new Date(now).toISOString().slice(0,10);
     // One odds request per extra quarter hour, no roster/history/grading calls.
+    // Without atomic reservations, fail closed rather than risking a double read.
+    if(typeof this.storage.transaction!=="function") return;
     const limit=coverageLimit(now);
     const claim=await this.storage.transaction(async tx=>{
       const prior=await tx.get("coverageReads");
@@ -1132,4 +1135,5 @@ export default {
     return json({error:"Endpoint not found"},404);
   }
 };
+
 
