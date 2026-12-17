@@ -25,6 +25,13 @@ database_name = "lppe-player-availability"
 database_id = "c432b585-0521-4492-9738-e65c338324bb"
 migrations_dir = "migrations"
 
+[[d1_databases]]
+binding = "PRIZEPICKS_HISTORY_DB"
+database_name = "lppe-prizepicks-history"
+database_id = "c2ad2c85-fb7e-4fcd-8eb1-05ca53e28ee2"
+preview_database_id = "164ee1d1-4ff8-4ae2-84d6-578b6d505abe"
+migrations_dir = "research-history"
+
 [[durable_objects.bindings]]
 name = "PRIZEPICKS_REFRESH"
 class_name = "PrizePicksRefresh"
@@ -47,3 +54,9 @@ id = "01f25dfd91cd490fb082232625f02d5f"
 [[previews.durable_objects.bindings]]
 name = "PRIZEPICKS_REFRESH"
 class_name = "PrizePicksRefresh"
+
+# Never let branch previews write to paid-entry history.
+[[previews.d1_databases]]
+binding = "PRIZEPICKS_HISTORY_DB"
+database_name = "lppe-paper-history-preview"
+database_id = "164ee1d1-4ff8-4ae2-84d6-578b6d505abe"

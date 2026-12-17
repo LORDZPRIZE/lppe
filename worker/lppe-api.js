@@ -959,7 +959,7 @@ export default {
     if (request.method !== "GET") return json({error:"Method not allowed"},405);
     const path = new URL(request.url).pathname;
     if (path === "/" || path === "/health") return json({
-      app:"LPPE",status:"online",version:"0.7",revision:env.LPPE_VERSION?.id ?? null,tag:env.LPPE_VERSION?.tag ?? null,message:"LPPE API is running"});
+      app:"LPPE",status:"online",version:"0.7",revision:env.LPPE_VERSION?.id ?? null,tag:env.LPPE_VERSION?.tag ?? null,paperHistoryConfigured:Boolean(env.PRIZEPICKS_HISTORY_DB),message:"LPPE API is running"});
     if (path.startsWith("/api/availability")) return handleAvailabilityRequest(request,env);
     if (path === "/api/dfs/prelock/nba") {
       if (!env.PRIZEPICKS_BOARD) return json({error:"Projection archive storage unavailable."},503);

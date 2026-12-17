@@ -476,7 +476,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   try {await storage.put("freeBoardPublishedSlot",slot);}
   catch {console.log("Free board publication marker unavailable");}
   try {
-    snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now(),!focus);
+    snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now(),!focus,env.PRIZEPICKS_HISTORY_DB);
     await env.PRIZEPICKS_BOARD.put(key,JSON.stringify(snapshot),{expirationTtl:7200});
   } catch {console.log("Pregame tracker unavailable; current board retained");}
 }

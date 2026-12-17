@@ -12,6 +12,7 @@ import {lastLines,compareModels} from "./board-review.js";
 import {audit,assists} from "./prop-insights.js";
 import {normal,statFor} from "./sport-checks.js";
 import {publishPicks} from "./prop-research-feed.js";
+import {archivePaperForecasts,archivePaperSettlements} from "./paper-history-d1.js";
 const key="prop-tracker/v1",hour=3600000;
 // Stable provider identity prevents homonyms from collapsing into a single
 // track. Legacy name-only records remain isolated rather than coalescing.
@@ -54,6 +55,7 @@ export function capture(state,snapshot,now) {
       capturedAt:now,result:"pending"});
     byKey.set(id(o),state.rows.at(-1));
   }
+  return board;
 }
 export function settle(row,box,now) {
   const same=box?.sport_key===row.sport && String(box.id)===String(row.eventId) &&
@@ -127,7 +129,7 @@ export function replayThresholds(rows,now) {
   }
   return summary;
 }
-export async function track(kv,snapshot,lookup,now,grade=true) {
+export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null) {
   const state=await kv.get(key,"json")??{rows:[]};
   // Preserve old segments separately before rolling the current sample.
   const archived=state.rows.filter(r=>now-r.capturedAt>=30*24*hour);
@@ -140,13 +142,17 @@ export async function track(kv,snapshot,lookup,now,grade=true) {
     state.rows=state.rows.filter(r=>now-r.capturedAt<30*24*hour);
   }
   state.coverageLedger=snapshot.coverageLedger=mergeCoverage(state.coverageLedger,snapshot.coverageChecks);
-  capture(state,snapshot,now);
+  const board=capture(state,snapshot,now);
+  try {await archivePaperForecasts(historyDb,board,now);}
+  catch {console.log("Paper forecast archive unavailable; KV tracking continues");}
   lastLines(state.rows,snapshot.offers,now);
   const due=state.rows.filter(r=>r.result==="pending" && Date.parse(r.eventStart)+5*hour<now &&
     (!r.lastCheck || now-r.lastCheck>=6*hour)).sort((a,b)=>(a.lastCheck??0)-(b.lastCheck??0));
   const first=due[0];
   if(grade && first) {
     const box=await lookup(first.sport+"/events/"+first.eventId+"/stats");
+    try {await archivePaperSettlements(historyDb,box,now,settle);}
+    catch {console.log("Paper settlement archive unavailable; KV grading continues");}
     // Reuse the exact final already requested for the original tracker.
     for(const row of state.topTenRows??[]) {
       if(row.sport!==first.sport||String(row.eventId)!==String(first.eventId)||row.eventStart!==first.eventStart) continue;
