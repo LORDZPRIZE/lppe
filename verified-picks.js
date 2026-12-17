@@ -293,7 +293,7 @@ export function renderVerified(doc,data,now) {
     const stamp=Date.parse(data.checkedAt);
     const later=current&&data.later&&Date.parse(data.nextEvent)>now?
       data.later+" later-date sides · first game "+clock.format(Date.parse(data.nextEvent)):"";
-    message.textContent=[Number.isFinite(stamp)?"Last board check "+clock.format(stamp):"",
+    message.textContent=[data.readFailed?"Connection interrupted · retrying":"",Number.isFinite(stamp)?"Last board check "+clock.format(stamp):"",
       current?(data.offerCount||0)+" fresh sides today":reason,later,
       Date.parse(data.nextScheduledCheckAt)>now?"Next scheduled scan "+clock.format(Date.parse(data.nextScheduledCheckAt)):"",
       current&&!data.offerCount&&later?"Later games stay off today’s list.":"",data.partial?"Partial coverage":""].filter(Boolean).join(" · ");
@@ -323,6 +323,7 @@ export async function readBoard(player=null) {
 }
 
 if (typeof document!=="undefined") {
+  let lastBoard=null;
   let timer,sequence=0,search=0,payoutSignature="",payoutRows=[];
   const tierView=document.getElementById("dailyTierView");
   tierView?.addEventListener("change",()=>{
@@ -422,12 +423,18 @@ if (typeof document!=="undefined") {
     let data=empty;
     try {
       data=await readBoard();
-    } catch {}
+    } catch {
+      // Only bridge a network failure. An explicit empty board supersedes the last one.
+      const stamp=Date.parse(lastBoard?.checkedAt),now=Date.now();
+      if(stamp<=now && now-stamp<1800000) data={...lastBoard,readFailed:true};
+    }
     if(id!==sequence) return;
+    if(!data.readFailed) lastBoard=data.status==="current"?data:null;
     button.textContent="Refresh picks";
     let delay=60000;
     try { delay=renderVerified(document,data,Date.now()); syncPayout(data,Date.now()); }
     catch { renderVerified(document,empty,Date.now()); syncPayout(empty,Date.now()); }
+    if(data.readFailed||data.status!=="current") delay=Math.min(delay,15000);
     timer=setTimeout(()=>{
       renderVerified(document,data,Date.now());
       syncPayout(data,Date.now());
