@@ -1,0 +1,58 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync} from "node:fs";
+import {paperForecastRows,archivePaperForecasts,archivePaperSettlements} from "./paper-history-d1.js";
+import {settle} from "./pick-tracker.js";
+const now=Date.parse("2026-12-16T17:00:00Z");
+const iso=delta=>new Date(now+delta).toISOString();
+const offer={league:"NHL",sport:"hockey_nhl",player:"Fixture Player",playerId:"p1",market:"Shots on goal",
+  line:2.5,period:"Full game",eventId:"game1",eventStart:iso(3600000),observedAt:iso(-1000),side:"MORE",
+  tier:"standard",quoteExpiry:now+10000,consensus:{probability:.6,n:2},verified:false,
+  quotes:[{book:"book1",more:.6,over:-160,under:140,at:iso(-1000)}]};
+const board={topTenByTier:{standard:[offer],goblin:[{...offer,tier:"goblin",line:1.5}],demon:[{...offer,tier:"demon",line:3.5}]}};
+const final={sport_key:offer.sport,id:offer.eventId,commence_time:offer.eventStart,status:"final",
+  stats:[{player_id:offer.playerId,player_name:offer.player,stat_type:"shots_on_goal",stat_value:3}]};
+function db(){
+ const sqlite=new DatabaseSync(":memory:");sqlite.exec("PRAGMA foreign_keys=ON;"+readFileSync(new URL("../research-history/0001-paper-archive.sql",import.meta.url),"utf8"));
+ const prepare=sql=>({bind:(...params)=>({run:()=>({meta:{changes:sqlite.prepare(sql).run(...params).changes}}),
+   all:()=>({results:sqlite.prepare(sql).all(...params)})})});
+ return {sqlite,prepare,batch:async stmts=>{sqlite.exec("BEGIN");try{const rows=stmts.map(s=>s.run());sqlite.exec("COMMIT");return rows;}catch(e){sqlite.exec("ROLLBACK");throw e;}}};
+}
+test("archive all three tiers; exact lines, source quotes and first observation remain immutable",async()=>{
+ const d=db();assert.equal(await archivePaperForecasts(d,board,now),3);
+ const change={...offer,consensus:{probability:.8,n:4}};
+ assert.equal(await archivePaperForecasts(d,{topTenByTier:{standard:[change]}},now+1000),0);
+ const rows=d.sqlite.prepare("SELECT tier,market_probability,books,quotes_json FROM pp_paper_forecasts ORDER BY tier").all();
+ assert.equal(rows.length,3);assert.equal(rows.find(r=>r.tier==="standard").market_probability,.6);
+ assert.equal(JSON.parse(rows[0].quotes_json)[0].book,"book1");
+ assert.throws(()=>d.sqlite.exec("UPDATE pp_paper_forecasts SET line=1"));
+ assert.throws(()=>d.sqlite.exec("DELETE FROM pp_paper_forecasts"));
+});
+test("capture rejects post-lock, stale, unsupported, unknown and missing identity",()=>{
+ for(const bad of [{eventStart:iso(-1000)},{observedAt:iso(1)},{quoteExpiry:now},{playerId:null},{market:"Unknown"},{period:"First half"},{consensus:{probability:1,n:1}}])
+  assert.equal(paperForecastRows({topTen:[{...offer,...bad}]},now).length,0);
+ assert.equal(paperForecastRows({topTen:[offer,offer]},now).length,1);
+});
+test("reuse final box, reject mismatches, preserve correction history and separate tier Brier",async()=>{
+ const d=db();await archivePaperForecasts(d,board,now);
+ const after=now+6*3600000;
+ assert.equal(await archivePaperSettlements(d,{...final,status:"in_progress"},after,settle),0);
+ assert.equal(await archivePaperSettlements(d,{...final,id:"wrong"},after,settle),0);
+ assert.equal(await archivePaperSettlements(d,final,after,settle),3);
+ assert.equal(await archivePaperSettlements(d,final,after+1,settle),0);
+ const reports=d.sqlite.prepare("SELECT tier,hits,graded_events,brier FROM pp_paper_tier_performance ORDER BY tier").all();
+ assert.deepEqual(reports.map(x=>[x.tier,x.hits,x.graded_events]),[["demon",0,1],["goblin",1,1],["standard",1,1]]);
+ assert.ok(Math.abs(reports[2].brier-.16)<1e-10);
+ assert.equal(await archivePaperSettlements(d,{...final,stats:[{...final.stats[0],stat_value:4}]},after+2,settle),3);
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_settlements").get().n,6);
+ assert.throws(()=>d.sqlite.exec("UPDATE pp_paper_settlements SET result='loss'"));
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_latest_results WHERE result='win'").get().n,3);
+});
+test("unresolved first event cannot be replaced; whole lines excluded from conditional calibration",async()=>{
+ const d=db();await archivePaperForecasts(d,board,now);
+ await archivePaperForecasts(d,{topTen:[{...offer,line:4.5},{...offer,line:3}]},now+1);
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_forecasts").get().n,5);
+ assert.equal(d.sqlite.prepare("SELECT events_recorded n FROM pp_paper_tier_performance WHERE tier='standard'").get().n,1);
+ assert.equal(d.sqlite.prepare("SELECT graded_events n FROM pp_paper_tier_performance WHERE tier='standard'").get().n,0);
+});

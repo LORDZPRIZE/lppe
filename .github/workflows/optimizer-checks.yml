@@ -27,7 +27,9 @@ jobs:
         run: node --test scripts/*.test.mjs scripts/test-*.mjs worker/*.test.mjs
       - name: Check Python historical audit syntax
         run: python3 -c "import ast,pathlib; ast.parse(pathlib.Path('scripts/fanduel_contest_review.py').read_text())"
-      - name: Verify preview uses isolated KV
+      - name: Check private FanDuel archive audit with synthetic data
+        run: python3 scripts/fanduel_archive_audit_test.py
+      - name: Verify preview uses isolated KV and history D1
         run: |
           python3 - <<'PYTHON'
           import tomllib
@@ -38,6 +40,10 @@ jobs:
           preview = {entry["binding"]: entry["id"] for entry in config["previews"]["kv_namespaces"]}
           assert "PRIZEPICKS_BOARD" in preview, "Missing preview board KV binding"
           assert production.isdisjoint(preview.values()), "Preview KV must be separate from production"
+          history = next(x for x in config["d1_databases"] if x["binding"] == "PRIZEPICKS_HISTORY_DB")
+          history_preview = next(x for x in config["previews"]["d1_databases"] if x["binding"] == "PRIZEPICKS_HISTORY_DB")
+          assert history["database_id"] != history_preview["database_id"], "Preview D1 must be isolated"
+          assert history["preview_database_id"] == history_preview["database_id"]
           PYTHON
       - name: Bundle Cloudflare Worker from repository root
         run: npx --yes wrangler@4.169.0 deploy --dry-run --outdir "${RUNNER_TEMP}/lppe-worker"

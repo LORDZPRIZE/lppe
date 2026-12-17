@@ -49,6 +49,9 @@ test("Worker health reports release metadata with JSON and frontend CORS headers
   assert.equal(payload.status, "online");
   assert.equal(payload.revision, "test-revision");
   assert.equal(payload.tag, "test-release");
+  assert.equal(payload.paperHistoryConfigured,false);
+  const bound=await request("/health",{PRIZEPICKS_HISTORY_DB:{prepare(){throw Error("health must not issue a D1 query")}}});
+  assert.equal((await bound.json()).paperHistoryConfigured,true);
   const preflight = await request("/api/availability", {}, {method:"OPTIONS"});
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
