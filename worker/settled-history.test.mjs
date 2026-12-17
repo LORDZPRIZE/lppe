@@ -4,10 +4,10 @@ import {track} from "./pick-tracker.js";
 import {retainFinal,attachSettledHistory} from "./settled-history.js";
 import {evidenceLines} from "../prop-panels.js";
 const hour=3600000,now=Date.parse("2026-12-17T21:00:00Z"),iso=t=>new Date(t).toISOString();
-const row=(eventId="g",extra={})=>({kind:"top_ten",sport:"basketball_nba",league:"NBA",eventId,playerId:"p",player:"Player",
+const row=(eventId="g",extra={})=>({kind:"top_ten",sport:"basketball_nba",league:"NBA",eventId,playerId:"nba:123",player:"Player",
  eventStart:iso(now-9*hour),observedAt:iso(now-10*hour),capturedAt:now-10*hour,market:"Points",period:"Full game",
  tier:"standard",side:"MORE",line:10.5,consensus:.6,books:3,result:"pending",rank:1,...extra});
-const stat=(extra={})=>({player_id:"p",player_name:"Player",stat_type:"points",stat_value:14,...extra});
+const stat=(extra={})=>({player_id:"nba:123",player_name:"Player",stat_type:"points",stat_value:14,...extra});
 const box=(r,stats=[stat()],extra={})=>({id:r.eventId,sport_key:r.sport,commence_time:r.eventStart,status:"final",stats,...extra});
 const active=(extra={})=>({...row("next"),eventStart:iso(now+2*hour),observedAt:iso(now+1000),reference:.60,
  consensus:{probability:.60,n:3},quoteExpiry:now+hour,...extra});
@@ -47,7 +47,7 @@ test("oldest unchecked event across regular and Top 10 queues; no duplicate even
 test("matching finals settle regular and Top 10 together and capture each athlete/stat once",async()=>{
  const r=row(),kv=kvFor({rows:[{...r,kind:"lean"}],topTenRows:[r,{...r,line:16.5}]});
  const snapshot=blank();
- await track(kv,snapshot,async()=>box(r,[stat(),stat({player_id:"q",player_name:"Other",stat_value:7})]),now,true,null,true);
+ await track(kv,snapshot,async()=>box(r,[stat(),stat({player_id:"nba:456",player_name:"Other",stat_value:7})]),now,true,null,true);
  const state=kv.get("prop-tracker/v1");
  assert.equal(state.rows[0].result,"win");
  assert.deepEqual(state.topTenRows.map(r=>r.result),["win","loss"]);
