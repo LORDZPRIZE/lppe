@@ -295,6 +295,8 @@ export function renderVerified(doc,data,now) {
       data.later+" later-date sides · first game "+clock.format(Date.parse(data.nextEvent)):"";
     message.textContent=[data.readFailed?"Connection interrupted · retrying":"",Number.isFinite(stamp)?"Last board check "+clock.format(stamp):"",
       current?(data.offerCount||0)+" fresh sides today":reason,later,
+      Date.parse(data.nextCoverageCheckAt)>now && data.nextCoverageCheckAt!==data.nextScheduledCheckAt?
+        "Next targeted check "+clock.format(Date.parse(data.nextCoverageCheckAt)):"",
       Date.parse(data.nextScheduledCheckAt)>now?"Next scheduled scan "+clock.format(Date.parse(data.nextScheduledCheckAt)):"",
       current&&!data.offerCount&&later?"Later games stay off today’s list.":"",data.partial?"Partial coverage":""].filter(Boolean).join(" · ");
   }
@@ -447,4 +449,3 @@ if (typeof document!=="undefined") {
   document.getElementById("findTodayProps").addEventListener("click",refresh);
   refresh();
 }
-
