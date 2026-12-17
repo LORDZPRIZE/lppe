@@ -23,6 +23,9 @@ export function evidenceLines(row,now) {
         " · agreement "+m.oldAgree+"/"+m.oldBooks+" → "+row.consensus.agree+"/"+row.consensus.n:""));
     if(row.firstPrice) lines.push("First seen at this line · "+pct(row.firstPrice.p)+" · "+clock.format(Date.parse(row.firstPrice.at)));
   }
+  const settled=row.settledHistory;
+  if(settled?.scope==="partial_final_box_research") lines.push("Previously collected final boxes · "+settled.hits+"/"+settled.games+
+    " above/below this line as selected · average "+num(settled.mean)+" · partial sample, research only");
   const stats=row.history?.stats;
   if(stats) {
     lines.push(stats.n+" games · "+stats.wins+" wins, "+stats.losses+" losses, "+stats.pushes+" ties");
@@ -164,6 +167,11 @@ export function panels(doc,data,now,current) {
     }
     add(doc,quality,"b","Scheduled free-board Top 10 · paper results (30 days)");
     add(doc,quality,"small","First recorded standard full-game half-line per exact side. Results use existing final-box lookups only; unmatched games remain unresolved. Independent game sample is separate from raw picks.");
+    const queue=data.models?.gradingQueue,retained=data.models?.settledHistory;
+    if(queue) add(doc,quality,"small",queue.dueEvents+" due games at last tracker check · "+(queue.attempted?"one grading lookup selected":"no grading lookup selected")+
+      (queue.topTenOnly?" · Top 10-only event":"")+" · six-hour per-game cooldown");
+    if(retained?.scope==="partial_final_box_research") add(doc,quality,"small",retained.events+" previously collected final boxes · "+retained.stats+
+      " exact player/stat observations · "+retained.matchingSides+" matching current sides at capture · partial research only, never used to verify a pick.");
     const top=data.models?.topTenPerformance??[];
     if(!top.length) add(doc,quality,"p","Waiting for prospective Top 10 records.");
     for(const g of top) {
