@@ -113,10 +113,12 @@ async function recentNBA(request, now, part, matchup = null) {
   const dates = [...new Set(Array.from({length:matchup?22:15},(_,day) => nbaDate(now + (1-day) * 86400000)))];
   const today = pacificSlate.format(now);
   const through = pacificSlate.format(now + 36*3600000);
-  const dfs=!matchup && part===null && new URL(request.url).searchParams.get("dfs")==="1";
+  const batch=new URL(request.url).searchParams.get("dfs");
+  const dfs=!matchup && part===null && ["1","2"].includes(batch);
+  const older=dfs && batch==="2";
   const target=new URL(request.url).searchParams.get("slateDate");
   const day=dfs && [nbaDate(now),nbaDate(now+86400000)].includes(target) ? target : null;
-  const scope = dfs ? "dfs-v2-"+(day??"all") : matchup ? "matchup/"+matchup : part ?? "all";
+  const scope = dfs ? (older?"dfs-history-v2-":"dfs-v3-")+(day??"all") : matchup ? "matchup/"+matchup : part ?? "all";
   const cachePath = "model-v15/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + scope;
   return cachedNBA(request,cachePath,900,async () => {
     const boards = await Promise.allSettled(dates.map(date => getJson(espnNBA + "/scoreboard?dates=" + date)));
@@ -144,8 +146,9 @@ async function recentNBA(request, now, part, matchup = null) {
       }
     }
     // Reserve room under the Worker subrequest limit and bound provider concurrency.
-    const games = sampleCompletedGames(finished.values(),teams,matchup ? 18 : 33,nbaTeamCode);
+    const games = sampleCompletedGames(finished.values(),teams,matchup ? 18 : older ? 66 : 33,nbaTeamCode).slice(older?33:0);
     const profiles=[];
+    const bench=[];
     const players = new Map();
     let partial = games.length < finished.size || days.length < dates.length;
     for (let offset = 0; offset < games.length; offset += 6) {
@@ -156,6 +159,14 @@ async function recentNBA(request, now, part, matchup = null) {
           profiles.push(...gameProfile(summary,game,nbaTeamCode));
           const absent=new Map(summary.boxscore.players.map(group=>[nbaTeamCode(group.team.abbreviation),
             (group.statistics??[]).flatMap(stat=>(stat.athletes??[]).filter(a=>a.didNotPlay===true&&a.athlete?.displayName).map(a=>a.athlete.displayName))]));
+          if (dfs) for (const club of summary.boxscore.players) {
+            const team=nbaTeamCode(club.team?.abbreviation);
+            if (!teams.has(team)) continue;
+            for (const stat of club.statistics??[]) for (const a of stat.athletes??[]) {
+              if (a.didNotPlay===true && a.reason==="COACH'S DECISION" && a.athlete?.id && a.athlete.displayName)
+                bench.push({id:String(a.athlete.id),player:a.athlete.displayName,team,date:game.date});
+            }
+          }
           for (const {id,player,team,minutes,starter,values,fd} of rows) {
             if (!teams.has(nbaTeamCode(team))) continue;
             const key = id + ":" + nbaTeamCode(team);
@@ -170,8 +181,8 @@ async function recentNBA(request, now, part, matchup = null) {
       }));
     }
     // Keep the four-game threshold for prop research. The DFS model shrinks sparse samples separately.
-    const detail=dfs ? {observedAt:new Date(now).toISOString(),dfs:[...players.values()].map(({player,team,games})=>({
-      player,team,games:pregameObservations(games,now,{limit:6}).filter(g=>Number.isFinite(g.fd))
+    const detail=dfs ? {observedAt:new Date(now).toISOString(),bench,dfs:[...players.values()].map(({id,player,team,games})=>({
+      id,player,team,games:pregameObservations(games,now,{limit:6}).filter(g=>Number.isFinite(g.fd))
         .map(({date,minutes,starter,fd})=>({date,minutes,starter,fd}))
     })).filter(p=>p.games.length)} : {};
     return {...detail,profiles,defenses:defenses(days.flatMap(board=>board.value.events),now,nbaTeamCode),players:[...players.values()].map(player => ({

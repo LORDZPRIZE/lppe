@@ -11,7 +11,26 @@ export const AUTOMATIC_BUILD_PROJECTION_COVERAGE = 0.5;
 export const NBA_PROJECTION_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 export const NBA_MODEL_SOURCE="LPPE matchup v1 (experimental)";
+export const NBA_ROTATION_SOURCE="LPPE rotation risk (experimental)";
 const modelAge=30*60000;
+
+export function combineNBAHistory(primary,older,now=Date.now()) {
+  if (!Array.isArray(primary?.dfs)) return primary;
+  const rows=new Map();
+  for (const part of [primary,older]) {
+    const stamp=Date.parse(part?.observedAt);
+    if (!(stamp>=now-modelAge && stamp<=now+120000) || !Array.isArray(part.dfs)) continue;
+    for (const r of [...part.dfs,...(part.bench??[])]) {
+      if (!r.id || !r.team || !r.player) continue;
+      const key=JSON.stringify([r.id,teamCode(r.team),matchName(r.player)]);
+      if (!rows.has(key)) rows.set(key,{id:r.id,team:r.team,player:r.player,games:[],bench:[]});
+      const row=rows.get(key);
+      if (Array.isArray(r.games)) row.games.push(...r.games);
+      else if (r.date) row.bench.push(r.date);
+    }
+  }
+  return {...primary,dfs:[...rows.values()]};
+}
 
 // Pre-lock challenger. No prediction of accuracy is implied by a recent input timestamp.
 export function matchupForecasts(pool,context,now=Date.now()) {
@@ -51,19 +70,36 @@ export function matchupForecasts(pool,context,now=Date.now()) {
           !(at<observed && observed-at<=14*86400000) || seen.has(at)) return false;
       seen.add(at);return true;
     }).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).slice(0,6);
-    if (recent.length<2 || observed-Date.parse(recent[0].date)>7*86400000) return p;
+    const bench=[...new Set((row.bench??[]).map(t=>Date.parse(t)))].filter(t=>
+      t<observed && observed-t<=14*86400000 && !seen.has(t));
+    const latest=Math.max(...bench,...recent.map(g=>Date.parse(g.date)));
+    if (observed-latest>7*86400000) return p;
+    const adjustment=clamp(1+.5*(implied/113-1),.90,1.10);
+    // Sparse rotations: estimate points per appearance and probability of playing separately.
+    // Only explicit coach decisions are zero-minute observations. Injury absences never enter.
+    const limited=recent.reduce((n,g,i)=>n+g.minutes*.8**i,0)<12;
+    if (limited || bench.length) {
+      if (recent.length+bench.length<2 || (!recent.length && (bench.length<3 || p.confirmedStarter))) return p;
+      const appearance=p.confirmedStarter ? 1 : (1+recent.length)/(2+recent.length+bench.length);
+      const conditional=(2*p.points+recent.reduce((n,g)=>n+g.fd,0))/(2+recent.length);
+      const estimate=conditional*appearance*adjustment;
+      if (!(estimate>0) || !Number.isFinite(estimate)) return p;
+      return {...p,points:Math.round(estimate*100)/100,historicalPoints:p.points,source:NBA_ROTATION_SOURCE,
+        modelGames:recent.length,coachDecisions:bench.length,projectionUpdatedAt:new Date(observed).toISOString()};
+    }
+    if (recent.length<2) return p;
     let points=0,minutes=0,weight=0;
     for (const [i,g] of recent.entries()) {
       const w=.8**i;
       points+=w*g.fd;minutes+=w*g.minutes;weight+=w;
     }
-    if (minutes<12) return p;
+
     const role=recent.filter(g=>typeof p.confirmedStarter==="boolean" && g.starter===p.confirmedStarter);
     const expectedMinutes=role.length>=2 ? role.reduce((sum,g)=>sum+g.minutes,0)/role.length : minutes/weight;
     const recentForecast=points/minutes*clamp(expectedMinutes,1,44);
     // Five prior games of shrinkage, then a bounded adjustment for the projected team total.
     const blend=(5*p.points+recent.length*recentForecast)/(5+recent.length);
-    const forecast=blend*clamp(1+.5*(implied/113-1),.90,1.10);
+    const forecast=blend*adjustment;
     if (!(forecast>0) || !Number.isFinite(forecast)) return p;
     return {...p,points:Math.round(forecast*100)/100,historicalPoints:p.points,source:NBA_MODEL_SOURCE,
       modelGames:recent.length,projectionUpdatedAt:new Date(observed).toISOString()};
@@ -71,9 +107,9 @@ export function matchupForecasts(pool,context,now=Date.now()) {
 }
 
 export function useCurrentNBAProjection(player, now = Date.now()) {
-  if (player.source !== "Daily Fantasy Fuel" && player.source!==NBA_MODEL_SOURCE) return player;
+  if (player.source !== "Daily Fantasy Fuel" && player.source!==NBA_MODEL_SOURCE && player.source!==NBA_ROTATION_SOURCE) return player;
   const age = now - Date.parse(player.projectionUpdatedAt);
-  if (age >= -120000 && age <= (player.source===NBA_MODEL_SOURCE ? modelAge : NBA_PROJECTION_MAX_AGE_MS)) return player;
+  if (age >= -120000 && age <= ([NBA_MODEL_SOURCE,NBA_ROTATION_SOURCE].includes(player.source) ? modelAge : NBA_PROJECTION_MAX_AGE_MS)) return player;
   if (!Number.isFinite(player.historicalPoints)) return {...player,selection:"exclude"};
   return {...player,points:player.historicalPoints,source:"FanDuel FPPG",
     projectionUpdatedAt:null,ceiling:undefined,ownership:undefined};
@@ -93,7 +129,7 @@ export function projectionCoverageStatus(players, now = Date.now()) {
     player?.selection !== "exclude" && player && !playerHeld(player) && Number.isFinite(player?.points)) : [];
   const projected = eligible.filter(player => {
     const age = now - Date.parse(player.projectionUpdatedAt);
-    return player.source && player.source !== "FanDuel FPPG" && age >= -120000 && age <= (player.source===NBA_MODEL_SOURCE ? modelAge : NBA_PROJECTION_MAX_AGE_MS);
+    return player.source && player.source !== "FanDuel FPPG" && age >= -120000 && age <= ([NBA_MODEL_SOURCE,NBA_ROTATION_SOURCE].includes(player.source) ? modelAge : NBA_PROJECTION_MAX_AGE_MS);
   }).length;
   const ratio = eligible.length ? projected/eligible.length : 0;
   return {
