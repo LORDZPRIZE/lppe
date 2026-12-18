@@ -251,8 +251,14 @@ export function addNBAProjections(pool,{rows,updatedAt},now) {
     if (!canProject(player)) return player;
     const identity = key(player.name,player.team);
     const projection = projections.get(identity);
-    if (counts.get(identity) !== 1 || !projection || !samePlayerName(player.name,projection.name) ||
-        !player.positions.some(position => projection.positions.includes(position))) return player;
+    if (counts.get(identity) !== 1 || !projection || !samePlayerName(player.name,projection.name)) return player;
+    // The preview sometimes lists a wing at an adjacent position. Never change FanDuel eligibility.
+    if (!player.positions.some(position => projection.positions.includes(position))) {
+      const adjacent = player.positions.some(pos => projection.positions.some(other =>
+        ["PG/SG","SF/SG","PF/SF"].includes([pos,other].sort().join("/"))));
+      if (!adjacent || !player.game?.includes("/") || player.game !== projection.game ||
+          matchName(player.name) !== matchName(projection.name) || player.salary !== Number(projection.salary)) return player;
+    }
     const verifiedGame = player.game?.includes("/");
     if (verifiedGame ? player.game !== projection.game :
         matchName(player.name) !== matchName(projection.name) || player.salary !== Number(projection.salary)) return player;
