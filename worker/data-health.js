@@ -1,0 +1,55 @@
+// Read-only operations telemetry: no network, refresh, or historical row export.
+const minute=60000;
+const object=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
+const timestamp=(v,now)=>typeof v==="string"&&Number.isFinite(Date.parse(v))&&Date.parse(v)<=now?v:null;
+const safeKey=v=>typeof v==="string"&&/^[a-z0-9_]{1,80}$/i.test(v);
+const success=new Set(["current","no events","no fresh matching lines","no matching PrizePicks lines","prizepicks_markets_reported","no_prizepicks_props_reported","no_events_reported"]);
+const freshness=(at,now)=>!at?"unknown":now-Date.parse(at)<45*minute?"recent":"stale";
+export async function dataHealth(env,expectedSports,now=Date.now()){
+  let board=null,archive=null,cacheStatus=env.PRIZEPICKS_BOARD?"available":"not_configured";
+  if(env.PRIZEPICKS_BOARD){
+    const reads=await Promise.allSettled(["free-board/v1","prop-tracker/v1"].map(async key=>env.PRIZEPICKS_BOARD.get(key,"json")));
+    [board,archive]=reads.map(r=>r.status==="fulfilled"?r.value:null);
+    if(reads.some(r=>r.status==="rejected"))cacheStatus="degraded";
+  }
+  const ledger={...(object(archive?.coverageLedger)?archive.coverageLedger:{})};
+  // A board may have arrived before the historical archive is updated.
+  for(const row of Array.isArray(board?.coverageChecks)?board.coverageChecks:[]){
+    if(!safeKey(row?.sport)||!["odds","provider_inventory"].includes(row.kind)||!timestamp(row.checkedAt,now))continue;
+    const key=row.sport+":"+row.kind,prior=ledger[key];
+    if(!(Date.parse(row.checkedAt)>Date.parse(prior?.latest?.checkedAt))&&timestamp(prior?.latest?.checkedAt,now))continue;
+    ledger[key]={latest:row,lastSuccessful:success.has(row.status)?row:prior?.lastSuccessful};
+  }
+  const latest=new Map();
+  for(const [key,entry] of Object.entries(ledger)){
+    if(!object(entry))continue;
+    const row=entry.latest,kind=row?.kind,sport=row?.sport;
+    if(!safeKey(sport)||!["odds","provider_inventory"].includes(kind)||key!==sport+":"+kind)continue;
+    const checkedAt=timestamp(row.checkedAt,now);
+    if(!checkedAt)continue;
+    const last=entry.lastSuccessful;
+    const lastSuccessfulAt=last?.sport===sport&&last?.kind===kind&&success.has(last.status)?
+      timestamp(last.checkedAt,Math.min(now,Date.parse(checkedAt))):null;
+    const prior=latest.get(sport);
+    if(!prior||Date.parse(checkedAt)>Date.parse(prior.checkedAt))
+      latest.set(sport,{sport,checkedAt,lastSuccessfulAt,status:success.has(row.status)?"checked":"failed"});
+  }
+  const sports=[...new Set([...expectedSports.filter(safeKey),...latest.keys()])].sort().map(sport=>{
+    const row=latest.get(sport)??{sport,checkedAt:null,lastSuccessfulAt:null,status:"not_observed"};
+    return {...row,freshness:freshness(row.lastSuccessfulAt,now)};
+  });
+  const captured=timestamp(board?.checkedAt,now);
+  const quota=board?.quota?.freeHeadroom;
+  // Only expose categorical feedback, never account identifiers or keys.
+  const freeQuota=typeof quota==="boolean"&&freshness(captured,now)==="recent"?
+    (quota?"headroom_confirmed":"not_confirmed"):"unknown";
+  let history=env.PRIZEPICKS_HISTORY_DB?"unavailable":"not_configured";
+  if(env.PRIZEPICKS_HISTORY_DB){
+    try{
+      // LIMIT 1 / EXISTS avoids full table scans and provides no raw history.
+      const row=await env.PRIZEPICKS_HISTORY_DB.prepare("SELECT EXISTS(SELECT 1 FROM pp_paper_forecasts LIMIT 1) AS forecasts, EXISTS(SELECT 1 FROM pp_paper_settlements LIMIT 1) AS settlements").first();
+      if(row&&[0,1].includes(row.forecasts)&&[0,1].includes(row.settlements))history=row.settlements&&!row.forecasts?"inconsistent":row.forecasts?"populated":"empty";
+    }catch{}
+  }
+  return {source:"cache_only",checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:freshness(captured,now)},sports,quota:{freeHeadroom:freeQuota},history:{status:history}};
+}

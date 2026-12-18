@@ -1,10 +1,12 @@
+import {explorationPlan} from "./propline-markets.js";
+import {dataHealth} from "./data-health.js";
 import {historicalCoverage} from "./historical-prop-study.js";
 import {firstPublications} from "./prop-performance.js";
 import {planRotations,reconcileRotations} from "./rotation-history.js";
 import {diagnose} from "./board-review.js";
 import {combinedFeed,collectFreeBoard} from "./free-board.js";
 import {archivedNBAProjections,captureNBAPrelock,validArchiveDate} from "./nba-prelock.js";
-import {handleAvailabilityRequest,syncPlayerAvailability} from "./player-availability.js";
+import {handleAvailabilityRequest,syncPlayerAvailability,PROPLINE_SPORTS} from "./player-availability.js";
 import {captureOffers,mergePropHistory,updateScorecard,market as nbaPropMarket,team as nbaTeamCode} from "./prop-evidence.js";
 import {refreshBenchmark,refreshDFS,BENCHMARK_SPORTS,SPORTS} from "./dfs-intelligence.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
@@ -1000,6 +1002,7 @@ export default {
     const path = new URL(request.url).pathname;
     if (path === "/" || path === "/health") return json({
       app:"LPPE",status:"online",version:"0.7",revision:env.LPPE_VERSION?.id ?? null,tag:env.LPPE_VERSION?.tag ?? null,paperHistoryConfigured:Boolean(env.PRIZEPICKS_HISTORY_DB),message:"LPPE API is running"});
+    if (path === "/api/data-health") return json(await dataHealth(env,[...Object.values(PROPLINE_SPORTS),"esports",...explorationPlan]));
     if (path.startsWith("/api/availability")) return handleAvailabilityRequest(request,env);
     if (path === "/api/dfs/prelock/nba") {
       if (!env.PRIZEPICKS_BOARD) return json({error:"Projection archive storage unavailable."},503);

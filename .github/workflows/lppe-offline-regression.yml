@@ -20,6 +20,6 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          tests=(scripts/test-*.mjs)
+          tests=(scripts/*.test.mjs scripts/test-*.mjs worker/*.test.mjs tests/*.test.mjs)
           test "${#tests[@]}" -gt 0
           sudo unshare --net -- node --test "${tests[@]}"

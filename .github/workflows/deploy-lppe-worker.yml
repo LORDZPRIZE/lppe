@@ -29,7 +29,7 @@ jobs:
         with:
           node-version: '22'
       - name: Run release regression suite
-        run: node --test scripts/*.test.mjs scripts/test-*.mjs worker/*.test.mjs
+        run: node --test scripts/*.test.mjs scripts/test-*.mjs worker/*.test.mjs tests/*.test.mjs
       - name: Check whether Cloudflare already published the production revision
         id: native
         if: github.event_name == 'push'

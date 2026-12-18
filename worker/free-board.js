@@ -614,7 +614,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     } catch { /* Optional rotation metadata must not prevent publication. */ }
   }
   historyStats.sportsGameOdds=sgo??{status:env.SPORTSGAMEODDS_API_KEY?"idle":"not_configured"};
-  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,rotation,coverageChecks,version:4};
+  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,rotation,coverageChecks,quota:{freeHeadroom:headroom===true},version:4};
   try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
   catch {console.log("Roster supplement unavailable");}
   // Make current lines durable before potentially expensive archive grading.
