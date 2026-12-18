@@ -2,8 +2,8 @@ const esc=x=>String(x).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll
 const pct=x=>x==null?"—":(100*x).toFixed(1)+"%";
 const date=x=>x?new Date(x).toLocaleString("en-US",{timeZone:"America/Los_Angeles",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" PT":"None yet";
 function table(title,rows){
- if(!rows.length)return "";
- return `<details><summary>${title}</summary><div class="scroll"><table><thead><tr><th>Group</th><th>W–L</th><th>Pending</th><th>Estimate</th><th>Actual</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.label)}</td><td>${r.wins}–${r.losses}</td><td>${r.pending}</td><td>${pct(r.expected)}</td><td>${pct(r.rate)}</td></tr>`).join("")}</tbody></table></div></details>`;
+ if(!rows?.length)return "";
+ return `<details><summary>${title}</summary><div class="scroll"><table><thead><tr><th>Group</th><th>W–L</th><th>Pending</th><th>Estimate</th><th>Actual</th><th>Actual − estimate</th><th>Brier</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.label)}</td><td>${r.wins}–${r.losses}</td><td>${r.pending}</td><td>${pct(r.expected)}</td><td>${pct(r.rate)}</td><td>${r.graded?((r.rate-r.expected)*100).toFixed(1)+" pp":"—"}</td><td>${r.graded?r.brier.toFixed(3):"—"}</td></tr>`).join("")}</tbody></table></div></details>`;
 }
 export function paperPage(data,params){
  const tier=["standard","goblin","demon"].includes(params.get("tier"))?params.get("tier"):"standard";
@@ -23,6 +23,9 @@ ${p.wins} wins · ${p.losses} losses · ${p.pending} pending · ${p.pushes} push
 ${p.graded?`<small>Brier score ${p.brier.toFixed(3)} · Log loss ${p.logLoss.toFixed(3)}. Lower is better. A constant 50% scores 0.250 and 0.693 respectively.</small>`:""}
 </article>
 ${table("Calibration by published estimate",sample.calibration)}
+${table("First pick per game by direction",sample.directions)}
+${table("First pick per game by sport, market and direction",sample.marketDirections)}
+<p>Gaps are in percentage points. Small samples can fluctuate widely. A negative gap means the estimate was higher than the observed win rate.</p>
 <h2>All archived picks</h2><p>${a.total} distinct selections · ${a.wins} wins · ${a.losses} losses · ${a.pending} pending · ${a.pushes} pushes · ${a.voids} void. Hit rate ${pct(a.rate)}. ${sample.overdue} awaiting a result more than 24 hours after start.</p>
 ${table("By sport",sample.sports)}${table("By sport and market",sample.markets)}${table("By sportsbook count",sample.books)}${table("By verification status",sample.verification)}
 ${tier==="standard"&&r?`<article><b>Separate 30-day Standard tracker</b><p>${r.wins} wins · ${r.losses} losses · ${r.pending} pending · ${r.unresolved} unresolved · ${r.push} pushes · ${r.void} void</p><p>First pick per game · ${r.eventWins} of ${r.n} wins (${pct(r.n?r.eventWins/r.n:null)}). Average estimate ${pct(r.expected)}. ${r.interval?"Approximate 95% interval "+r.interval.map(pct).join(" to ")+".":""}</p><small>This rolling half-line sample can overlap the archive. Counts are kept separate.</small></article>`:""}

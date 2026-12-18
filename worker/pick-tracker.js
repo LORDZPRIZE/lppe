@@ -14,7 +14,7 @@ import {lastLines,compareModels} from "./board-review.js";
 import {audit,assists} from "./prop-insights.js";
 import {normal,statFor} from "./sport-checks.js";
 import {publishPicks} from "./prop-research-feed.js";
-import {archivePaperForecasts,archivePaperSettlements} from "./paper-history-d1.js";
+import {paperForecastRows,archivePaperForecasts,archivePaperSettlements} from "./paper-history-d1.js";
 const key="prop-tracker/v1",hour=3600000;
 // Stable provider identity prevents homonyms from collapsing into a single
 // track. Legacy name-only records remain isolated rather than coalescing.
@@ -54,7 +54,7 @@ export function capture(state,snapshot,now) {
     }
     state.rows.push({sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market,
       ...meta,firstPrice:o.firstPrice,
-      simulation:o.simulation?.mean,unadjusted:o.simulation?.baseline,opening:o.opening,base:o.context?.base,adjusted:o.context?.estimate,minutesForecast:o.workload?.forecast,
+      simulation:o.simulation?.mean,unadjusted:o.simulation?.baseline,opening:o.opening,base:o.context?.base,adjusted:o.context?.estimate,minutesForecast:o.workload?.forecast,roleForecast:o.roleWorkload?.forecast,
       kind,consensus:chance,
       capturedAt:now,result:"pending"});
     byKey.set(id(o),state.rows.at(-1));
@@ -80,6 +80,11 @@ export function settle(row,box,now) {
   if(playerStats.some(s=>s.did_not_play===true)) {
     if(playerStats.some(s=>s.did_not_play===false||Number.isFinite(s.stat_value)&&s.stat_value>0)) return;
     row.result="void";row.gradedAt=now;row.reason="did_not_play";return;
+  }
+  if(row.league==="NBA" && row.period==="Full game" && row.playerId && row.market==="Steals + Blocks" && !matches.length) {
+    const components=["steals","blocks"].map(stat=>playerStats.filter(s=>s.stat_type===stat));
+    if(components.every(a=>a.length===1 && Number.isSafeInteger(a[0].stat_value) && a[0].stat_value>=0))
+      matches.push({stat_value:components[0][0].stat_value+components[1][0].stat_value});
   }
   let actual=matches.length===1?matches[0].stat_value:undefined;
   if(!matches.length && row.league==="NHL" && row.market==="Assists" && row.playerId) {
@@ -156,8 +161,13 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   }
   state.coverageLedger=snapshot.coverageLedger=mergeCoverage(state.coverageLedger,snapshot.coverageChecks);
   const board=capture(state,snapshot,now);
-  try {await archivePaperForecasts(historyDb,board,now);}
-  catch {console.log("Paper forecast archive unavailable; KV tracking continues");}
+  const archive={at:now,listed:Object.values(board.topTenByTier??{}).reduce((n,a)=>n+a.length,0),
+    status:historyDb?"pending":"unbound"};
+  try {
+    archive.supported=paperForecastRows(board,now).length;
+    archive.inserted=await archivePaperForecasts(historyDb,board,now);
+    if(historyDb)archive.status="ok";
+  } catch {archive.status="error";console.log("Paper forecast archive unavailable; KV tracking continues");}
   lastLines(state.rows,snapshot.offers,now);
   // One shared event queue under the existing single grading slot. A newly
   // captured side cannot bypass an earlier attempt's six-hour cooldown.
@@ -191,13 +201,13 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   const queued=[...due.values()].sort((a,b)=>a.checked-b.checked||
     Date.parse(a.row.eventStart)-Date.parse(b.row.eventStart)||Number(b.primary)-Number(a.primary));
   const first=queued[0]?.row;
-  const grading={dueEvents:queued.length,attempted:false,topTenOnly:false};
+  const grading={archive,dueEvents:queued.length,attempted:false,topTenOnly:false};
   if(grade && first) {
     grading.attempted=true;grading.topTenOnly=!queued[0].primary;
     paperChecks[eventKey(first)]=now;
     const box=await lookup(first.sport+"/events/"+first.eventId+"/stats");
-    try {await archivePaperSettlements(historyDb,box,now,settle);}
-    catch {console.log("Paper settlement archive unavailable; KV grading continues");}
+    try {grading.settlements=await archivePaperSettlements(historyDb,box,now,settle);}
+    catch {grading.settlementError=true;console.log("Paper settlement archive unavailable; KV grading continues");}
     try {settleConfidence(state.confidenceStudy,box,now,settle);}
     catch {console.log("Confidence paper settlement unavailable");}
     try {retainFinal(state,box,first,now);}

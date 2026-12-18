@@ -16,13 +16,13 @@ export function paperForecastRows(board,now){
         !/^[a-z0-9_]+$/.test(o.sport??"")||!/^[a-z0-9_-]+$/i.test(o.eventId)||
         o.period!=="Full game"||!mappedStat(o.sport,o.market)||!Number.isFinite(o.line)||
         !["MORE","LESS"].includes(o.side)||!timestamp(o.observedAt)||!timestamp(o.eventStart)||
-        !(Date.parse(o.observedAt)<=now&&now<Math.floor(Date.parse(o.eventStart)/1000)*1000&&o.quoteExpiry>now)||
+        !(Date.parse(o.observedAt)<=now&&now-Date.parse(o.observedAt)<1800000&&now<Math.floor(Date.parse(o.eventStart)/1000)*1000&&o.quoteExpiry>now)||
         !probability(o.consensus?.probability)||!Number.isInteger(o.consensus?.n)||o.consensus.n<1)continue;
       const id=key(o,propModelVersion);if(events.has(id))continue;events.add(id);
       const quotes=(Array.isArray(o.quotes)?o.quotes:[]).filter(q=>q&&typeof q.book==="string"&&probability(q.more)&&
-        timestamp(q.at)&&Date.parse(q.at)<=now).map(q=>({book:q.book,more:q.more,over:q.over??null,under:q.under??null,at:q.at}));
+        timestamp(q.at)&&Date.parse(q.at)<=now&&now-Date.parse(q.at)<1800000).map(q=>({book:q.book,more:q.more,over:q.over??null,under:q.under??null,at:q.at}));
       results.push([id,o.sport,o.league,String(o.eventId),new Date(o.eventStart).toISOString(),String(o.playerId),o.player,o.market,o.period,tier,
-        o.side,o.line,new Date(o.observedAt).toISOString(),now,propModelVersion,o.consensus.probability,o.consensus.n,Number(o.verified===true),index+1,
+        o.side,o.line,new Date(o.observedAt).toISOString(),now,propModelVersion,o.consensus.probability,o.consensus.n,Number(o.verified===true&&!o.blockers?.length&&[o.expiresAt,o.confirmedUntil].every(t=>t==null||t>now)),index+1,
         JSON.stringify(quotes)]);
     }
   }

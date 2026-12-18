@@ -126,6 +126,19 @@ export function gameProfile(summary,game,code) {
     pace:(values[0]+values[1])/2}));
 }
 
+// Evaluate separately until there are paired finals. Production probabilities stay unchanged.
+export function roleWorkload(rows,indices,starter) {
+  if(typeof starter!=="boolean")return;
+  const games=rows.filter(g=>g.starter===starter && Number.isFinite(g.minutes) && g.minutes>0 && g.minutes<=48 &&
+    indices.every(i=>Number.isFinite(g.values?.[i])));
+  if(games.length<4)return;
+  const sample=games.slice(0,6);
+  const total=sample.reduce((s,g)=>s+g.minutes,0);
+  const rate=sample.reduce((s,g)=>s+indices.reduce((n,i)=>n+g.values[i],0),0)/total;
+  const minutes=sample.map(g=>g.minutes).sort((a,b)=>a-b);
+  const median=(minutes[Math.floor(minutes.length/2)]+minutes[Math.floor((minutes.length-1)/2)])/2;
+  return {starter,n:sample.length,minutes:median,per36:36*rate,forecast:median*rate};
+}
 export function workload(rows,indices) {
   const sample=rows.filter(g=>g.minutes>0&&indices.every(i=>Number.isFinite(g.values?.[i])));
   if(sample.length<4) return;
@@ -167,7 +180,18 @@ export function compareModels(rows,now) {
   }
   const final=rows.filter(r=>Date.parse(r.eventStart)<=now && Date.parse(r.lastAt)<Date.parse(r.eventStart)&&
     Date.parse(r.eventStart)-Date.parse(r.lastAt)<=30*minute&&Number.isFinite(r.lastLine));
-  return {paired:[...groups.values()].map(a=>({...a,base:a.base/a.n,adjusted:a.adjusted/a.n,minutesForecast:a.minutesForecast/a.n})),
+  const prices=final.filter(r=>r.tier==="standard" && r.books>=2 && r.lastPrice?.books>=2 &&
+    r.lastPrice.line===r.line && r.lastPrice.at===r.lastAt && r.lastLine===r.line &&
+    Date.parse(r.lastAt)>r.capturedAt && [r.consensus,r.lastPrice.p].every(p=>Number.isFinite(p)&&p>0&&p<1));
+  const closing={n:prices.length,points:prices.length?
+    100*prices.reduce((s,r)=>s+r.lastPrice.p-r.consensus,0)/prices.length:null};
+  const roleGroups=new Map();
+  for(const r of settled)if(r.league==="NBA" && Number.isFinite(r.roleForecast)){
+    const g=roleGroups.get(r.market)??{market:r.market,n:0,baseline:0,role:0};
+    g.n++;g.baseline+=Math.abs(r.actual-r.minutesForecast);g.role+=Math.abs(r.actual-r.roleForecast);
+    roleGroups.set(r.market,g);
+  }
+  return {closing,roles:[...roleGroups.values()].map(g=>({...g,baseline:g.baseline/g.n,role:g.role/g.n})),paired:[...groups.values()].map(a=>({...a,base:a.base/a.n,adjusted:a.adjusted/a.n,minutesForecast:a.minutesForecast/a.n})),
     late:final.length,better:final.filter(r=>(r.lastLine-(r.opening?.line??r.line))*(r.side==="MORE"?1:-1)>0).length,
     same:final.filter(r=>r.lastLine===(r.opening?.line??r.line)).length};
 }

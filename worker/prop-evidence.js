@@ -197,7 +197,8 @@ export function assessOffers(lines,context,now) {
       Date.parse(report.eventStart)===row.start && fresh(report.updatedAt,now));
     const injuryHold=riskyAvailabilityStatus(injuryStatus) &&
       (injuryAge<=36*3600000 || (outAvailabilityStatus(injuryStatus) && Date.parse(injury.returnDate)>row.start && injuryAge<30*day));
-    const held=injuryHold || gameReports.some(report=>riskyAvailabilityStatus(report.status));
+    const held=injuryHold || injuries.some(r=>Date.parse(r.eventStart)===row.start &&
+      fresh(r.updatedAt,now) && riskyAvailabilityStatus(r.status)) || gameReports.some(report=>riskyAvailabilityStatus(report.status));
     const clearanceTimes=gameReports.filter(report=>confirmsAvailability(report.status))
       .map(report=>Date.parse(report.updatedAt)+ageLimit);
     const current=gamesBefore.slice(0,2), prior=gamesBefore.slice(2);
