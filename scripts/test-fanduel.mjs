@@ -903,3 +903,15 @@ test("portfolio reduces overlap on equal gains while preserving superior simulat
   const result=selectTournamentPortfolio(ranked,limits,3,1,false);
   assert.deepEqual(result.lineups.map(l=>[...l.ids].join("")),["ab","fg","de"]);
 });
+
+test("Adjacent NBA positions require exact salary, name and matchup and preserve FanDuel eligibility",()=>{
+  const now=Date.now(),date="2026-12-18";
+  const p={name:"Example Guard",team:"PHX",positions:["PG"],salary:7900,game:"MIL/PHX",points:35};
+  const pool={date,players:[p,{...p,name:"Opponent",team:"MIL"}]};
+  const run=(edits={})=>addNBAProjections(pool,{updatedAt:new Date(now).toISOString(),
+    rows:[{...p,date,team:"PHO",opponent:"MIL",positions:"SG",points:40,...edits}]},now);
+  assert.equal(run().players[0].points,40);
+  assert.deepEqual(run().players[0].positions,["PG"]);
+  for(const patch of [{salary:8000},{positions:"C"},{opponent:"NYK"},{name:"Example Guard Jr."}])
+    assert.equal(run(patch),pool);
+});
