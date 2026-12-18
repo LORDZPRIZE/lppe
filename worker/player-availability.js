@@ -1,3 +1,4 @@
+import {freeHeadroom} from "./propline-markets.js";
 import {matchName,teamCode} from "../fanduel-optimizer.js";
 const ORIGIN = "https://lppe.pages.dev";
 const SLOT_MS = 60 * 60 * 1000;
@@ -291,10 +292,21 @@ async function fetchLeagueAvailability(env, leagueKey, sportKey, completedAt) {
     if (!Number.isSafeInteger(reportCount) || reportCount < 0 || records.length !== reportCount) {
       throw new Error("PropLine injury rows did not match the reported record count.");
     }
-    return {status:"ok",sourceUrl,records};
+    return {status:"ok",sourceUrl,records,freeHeadroom:freeHeadroom(response.headers)};
   } catch (error) {
     return {status:"error",sourceUrl,error:String(error?.message ?? error).slice(0,300)};
   }
+}
+
+// An idle quarter-hour can reuse quota evidence from this exact scheduled poll only.
+export async function slotHasFreeQuota(kv,slot,now){
+  if(now<slot||now-slot>=600000)return false;
+  try {
+    const sample=await kv.get(liveAvailabilityKey(slot),"json");
+    const at=Date.parse(sample?.observedAt);
+    return at>=slot&&at<=now&&Object.keys(PROPLINE_SPORTS).every(k=>
+      sample.reports?.[k]?.status==="ok"&&sample.reports[k].freeHeadroom===true);
+  } catch {return false;}
 }
 
 async function pollLiveAvailability(env,time,completedAt) {
