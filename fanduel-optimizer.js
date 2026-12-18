@@ -10,10 +10,70 @@ export const AVAILABILITY_SYNC_MAX_AGE_MS = 45 * 60 * 1000;
 export const AUTOMATIC_BUILD_PROJECTION_COVERAGE = 0.5;
 export const NBA_PROJECTION_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
+export const NBA_MODEL_SOURCE="LPPE matchup v1 (experimental)";
+const modelAge=30*60000;
+
+// Pre-lock challenger. No prediction of accuracy is implied by a recent input timestamp.
+export function matchupForecasts(pool,context,now=Date.now()) {
+  const observed=Date.parse(context?.observedAt);
+  if (!(observed<=now+120000 && observed>=now-modelAge) ||
+      !Array.isArray(context?.dfs) || !Array.isArray(context.schedule)) return pool;
+  const key=(name,team)=>teamCode(team)+":"+nameVariant(name);
+  const rows=new Map(), ids=new Set(), duplicates=new Set();
+  for (const p of pool) {
+    const k=key(p.name,p.team);
+    if (ids.has(k)) duplicates.add(k);
+    ids.add(k);
+  }
+  for (const r of context.dfs) {
+    const k=key(r.player,r.team);
+    rows.set(k,rows.has(k)?null:r);
+  }
+  const schedule=new Map();
+  for (const g of context.schedule) {
+    if (g.teams?.length!==2 || !(Date.parse(g.start)>Math.max(now,observed))) continue;
+    const k=g.teams.map(t=>teamCode(t)).sort().join("/")+"@"+Date.parse(g.start);
+    schedule.set(k,schedule.has(k)?null:g);
+  }
+  const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+  return pool.map(p=>{
+    if (p.source!=="FanDuel FPPG" || !(p.points>0) || !Number.isFinite(p.points) ||
+        p.selection==="exclude" || playerHeld(p)) return p;
+    const k=key(p.name,p.team), row=rows.get(k);
+    const game=schedule.get(p.game+"@"+p.gameStart);
+    const implied=game?.implied?.[teamCode(p.team)];
+    if (duplicates.has(k) || !row || !samePlayerName(p.name,row.player) ||
+        !Number.isFinite(implied) || implied<70 || implied>170 || !Array.isArray(row.games)) return p;
+    const seen=new Set();
+    const recent=row.games.filter(g=>{
+      const at=Date.parse(g.date);
+      if (!Number.isFinite(g.fd) || !Number.isFinite(g.minutes) || g.minutes<1 || g.minutes>68 ||
+          !(at<observed && observed-at<=14*86400000) || seen.has(at)) return false;
+      seen.add(at);return true;
+    }).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).slice(0,6);
+    if (recent.length<2 || observed-Date.parse(recent[0].date)>7*86400000) return p;
+    let points=0,minutes=0,weight=0;
+    for (const [i,g] of recent.entries()) {
+      const w=.8**i;
+      points+=w*g.fd;minutes+=w*g.minutes;weight+=w;
+    }
+    if (minutes<12) return p;
+    const role=recent.filter(g=>typeof p.confirmedStarter==="boolean" && g.starter===p.confirmedStarter);
+    const expectedMinutes=role.length>=2 ? role.reduce((sum,g)=>sum+g.minutes,0)/role.length : minutes/weight;
+    const recentForecast=points/minutes*clamp(expectedMinutes,1,44);
+    // Five prior games of shrinkage, then a bounded adjustment for the projected team total.
+    const blend=(5*p.points+recent.length*recentForecast)/(5+recent.length);
+    const forecast=blend*clamp(1+.5*(implied/113-1),.90,1.10);
+    if (!(forecast>0) || !Number.isFinite(forecast)) return p;
+    return {...p,points:Math.round(forecast*100)/100,historicalPoints:p.points,source:NBA_MODEL_SOURCE,
+      modelGames:recent.length,projectionUpdatedAt:new Date(observed).toISOString()};
+  });
+}
+
 export function useCurrentNBAProjection(player, now = Date.now()) {
-  if (player.source !== "Daily Fantasy Fuel") return player;
+  if (player.source !== "Daily Fantasy Fuel" && player.source!==NBA_MODEL_SOURCE) return player;
   const age = now - Date.parse(player.projectionUpdatedAt);
-  if (age >= -120000 && age <= NBA_PROJECTION_MAX_AGE_MS) return player;
+  if (age >= -120000 && age <= (player.source===NBA_MODEL_SOURCE ? modelAge : NBA_PROJECTION_MAX_AGE_MS)) return player;
   if (!Number.isFinite(player.historicalPoints)) return {...player,selection:"exclude"};
   return {...player,points:player.historicalPoints,source:"FanDuel FPPG",
     projectionUpdatedAt:null,ceiling:undefined,ownership:undefined};
@@ -33,7 +93,7 @@ export function projectionCoverageStatus(players, now = Date.now()) {
     player?.selection !== "exclude" && player && !playerHeld(player) && Number.isFinite(player?.points)) : [];
   const projected = eligible.filter(player => {
     const age = now - Date.parse(player.projectionUpdatedAt);
-    return player.source && player.source !== "FanDuel FPPG" && age >= -120000 && age <= NBA_PROJECTION_MAX_AGE_MS;
+    return player.source && player.source !== "FanDuel FPPG" && age >= -120000 && age <= (player.source===NBA_MODEL_SOURCE ? modelAge : NBA_PROJECTION_MAX_AGE_MS);
   }).length;
   const ratio = eligible.length ? projected/eligible.length : 0;
   return {
