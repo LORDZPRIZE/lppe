@@ -19,7 +19,7 @@ test("operations telemetry distinguishes stale, missing and failed sports withou
  const env={PRIZEPICKS_BOARD:{async get(k){keys.push(k);return k==="free-board/v1"?{checkedAt:iso(-1000),quota:{freeHeadroom:true}}:archive}},
  PRIZEPICKS_HISTORY_DB:{prepare(sql){assert.match(sql,/^SELECT EXISTS/);return {first:async()=>({forecasts:1,settlements:0})}}}};
  const result=await dataHealth(env,["basketball_nba","hockey_nhl","football_nfl"],now);
- assert.deepEqual(keys,["free-board/v1","prop-tracker/v1"]);
+ assert.deepEqual(keys,["free-board/v1","prop-tracker/v1","target-checks/v1"]);
  assert.deepEqual(result.sports.map(x=>[x.sport,x.status,x.freshness]),[["basketball_nba","checked","recent"],["football_nfl","not_observed","unknown"],["hockey_nhl","failed","stale"]]);
  assert.equal(result.quota.freeHeadroom,"headroom_confirmed");
  assert.equal(result.history.status,"populated");

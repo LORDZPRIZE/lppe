@@ -13,7 +13,7 @@ import {track,replayThresholds} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
 import {normal,priceIndex,consensus,confirmed,evaluate} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
-import {latestLiveAvailability,PROPLINE_SPORTS} from "./player-availability.js";
+import {slotHasFreeQuota,latestLiveAvailability,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team,canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
 import {readPropResearchFeed} from "./prop-research-feed.js";
 
@@ -204,6 +204,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   const candidates=[],coverageChecks=[];
   let headroom=initialHeadroom,shardFailure=false;
   let targets,rotation,sgo,attempted=[],last={};
+  let idle=false;
   let previous=focus&&!only?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
   if(focus==="coverage") {
     if(!previous||previous.slot>=slot||!(previous.slot>=slot-7200000)) return;
@@ -214,13 +215,22 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     if(await extraTarget(storage,slot,available).catch(()=>false))width=2;
     ({targets,rotation}=rotateTargets(previous,slot,width,last));
     focus=targets[0];
-    if(!focus) return;
+    if(!focus) {
+      const reservation=await storage.get("coverageReads");
+      if(reservation?.slot!==slot||!storage.transaction||!env.PROPLINE_API_KEY||
+         !await slotHasFreeQuota(env.PRIZEPICKS_BOARD,slot,Date.now()))return;
+      idle=true;
+      focus="idle";
+      headroom=true;
+    }
     oddsOnly=true;
   }
   if(focus && !only && !oddsOnly && (!previous||previous.slot!==slot-900000||!Object.values(feeds).includes(focus))) return;
+  let idleRead=false;
   async function extra(path,root=false) {
-    if(oddsOnly||Date.now()<Number(await storage.get("propLineResume")??0)) return null;
+    if(idleRead||(oddsOnly&&!idle)||Date.now()<Number(await storage.get("propLineResume")??0)) return null;
     try {
+      if(idle)idleRead=true;
       const r=await fetch("https://api.prop-line.com/v1/"+(root?"":"sports/")+path,{headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(6000)});
       headroom=freeHeadroom(r.headers);
       if([429,503].includes(r.status)) {
@@ -235,7 +245,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   // Only the scheduled writer can reserve an event. Read only the selected
   // sport locally, leaving all other collectors in their isolated shards.
   let chosen;
-  if(collectSport&&!only&&env.SPORTSGAMEODDS_API_KEY)try {
+  if(!idle&&collectSport&&!only&&env.SPORTSGAMEODDS_API_KEY)try {
     const selected=targets?.map(s=>Object.keys(feeds).find(k=>feeds[k]===s)).find(k=>leagueIDs[k])
       ??(focus?Object.keys(feeds).find(k=>feeds[k]===focus):await storage.get("sgo:next")??"nba");
     if(leagueIDs[selected]&&await reserveEvent(env,storage,slot,Date.now()))chosen=selected;
@@ -532,11 +542,16 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   // Only use the documented free plan and observed daily quota headers.
   let exploration=0;
   let rotationCheck=focus?"targeted":reserved?"reserved":"quota_unconfirmed";
-  if(!focus&&!reserved) {
+  if(idle||(!focus&&!reserved)) {
 
-    reports.soccer=reports.tennis=reports.mma=reports.pga=reports.motorsport=reports.cricket="not selected in current rotation";
+    if(!idle)reports.soccer=reports.tennis=reports.mma=reports.pga=reports.motorsport=reports.cricket="not selected in current rotation";
     if(!shardFailure&&headroom&&Date.now()>=Number(await storage.get("propLineResume")??0)) {
-      const sport=await claimFeed(storage,slot);
+      let seed;
+      try {
+        if(!await storage.get("exploration:attempts:v1"))
+          seed=(await env.PRIZEPICKS_BOARD.get("prop-tracker/v1","json"))?.coverageLedger;
+      } catch { /* Missing history starts an ordinary fair rotation. */ }
+      const sport=await claimFeed(storage,slot,seed);
       if(!sport)rotationCheck="slot_unavailable";
       else {
       rotationCheck=sport;
@@ -580,11 +595,24 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       rotationCheck=shardFailure?"collector_failure":headroom?"cooldown":"quota_unconfirmed";
     }
   }
+  // Keep attempts observable even when no publishable lines exist. Never re-date old offers.
+  if(targets&&coverageChecks.length){
+    try {
+      const kv=env.PRIZEPICKS_BOARD;
+      const prior=await kv.get("target-checks/v1","json");
+      const ledger=mergeCoverage(prior?.ledger,coverageChecks);
+      await kv.put("target-checks/v1",JSON.stringify({checkedAt,rotationCheck,ledger}),{expirationTtl:86400});
+    } catch {console.log("Target check diagnostics unavailable");}
+  }
+  if(idle){
+    if(!offers.some(o=>o.tier==="standard"&&o.quoteExpiry>Date.now()))return;
+    targets=[rotationCheck];
+  }
   const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),focus?0:reserved?1:3-exploration);
   historyStats.exploration=exploration;
   candidates.length=0;
   if(focus) {
-    const updated=new Set((targets??[focus]).filter(s=>["current","no events","no fresh matching lines"].includes(reports[Object.keys(feeds).find(k=>feeds[k]===s)])));
+    const updated=idle?new Set(targets):new Set((targets??[focus]).filter(s=>["current","no events","no fresh matching lines"].includes(reports[Object.keys(feeds).find(k=>feeds[k]===s)])));
     if(!updated.size)return;
     // Keep expired targets out of rotation when all of their games have ended.
     if(rotation&&targets)rotation=rotation.filter(s=>!updated.has(s)||offers.some(o=>o.sport===s&&Date.parse(o.eventStart)>slot))

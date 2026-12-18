@@ -7,13 +7,22 @@ const safeKey=v=>typeof v==="string"&&/^[a-z0-9_]{1,80}$/i.test(v);
 const success=new Set(["current","no events","no fresh matching lines","no matching PrizePicks lines","prizepicks_markets_reported","no_prizepicks_props_reported","no_events_reported"]);
 const freshness=(at,now)=>!at?"unknown":now-Date.parse(at)<45*minute?"recent":"stale";
 export async function dataHealth(env,expectedSports,now=Date.now()){
-  let board=null,archive=null,cacheStatus=env.PRIZEPICKS_BOARD?"available":"not_configured";
+  let board=null,archive=null,target=null,cacheStatus=env.PRIZEPICKS_BOARD?"available":"not_configured";
   if(env.PRIZEPICKS_BOARD){
-    const reads=await Promise.allSettled(["free-board/v1","prop-tracker/v1"].map(async key=>env.PRIZEPICKS_BOARD.get(key,"json")));
-    [board,archive]=reads.map(r=>r.status==="fulfilled"?r.value:null);
+    const reads=await Promise.allSettled(["free-board/v1","prop-tracker/v1","target-checks/v1"].map(async key=>env.PRIZEPICKS_BOARD.get(key,"json")));
+    [board,archive,target]=reads.map(r=>r.status==="fulfilled"?r.value:null);
     if(reads.some(r=>r.status==="rejected"))cacheStatus="degraded";
   }
   const ledger={...(object(archive?.coverageLedger)?archive.coverageLedger:{})};
+  for(const [key,entry] of Object.entries(object(target?.ledger)?target.ledger:{})){
+    const row=entry?.latest;
+    if(!safeKey(row?.sport)||key!==row.sport+":"+row.kind||!["odds","provider_inventory"].includes(row.kind)||!timestamp(row.checkedAt,now))continue;
+    const prior=ledger[key];
+    if(timestamp(prior?.latest?.checkedAt,now)&&Date.parse(prior.latest.checkedAt)>=Date.parse(row.checkedAt))continue;
+    const lastSuccessful=[prior?.lastSuccessful,entry.lastSuccessful].filter(x=>x?.sport===row.sport&&x.kind===row.kind&&success.has(x.status)&&timestamp(x.checkedAt,Date.parse(row.checkedAt)))
+      .sort((a,b)=>Date.parse(b.checkedAt)-Date.parse(a.checkedAt))[0];
+    ledger[key]={latest:row,lastSuccessful};
+  }
   // A board may have arrived before the historical archive is updated.
   for(const row of Array.isArray(board?.coverageChecks)?board.coverageChecks:[]){
     if(!safeKey(row?.sport)||!["odds","provider_inventory"].includes(row.kind)||!timestamp(row.checkedAt,now))continue;
@@ -53,5 +62,5 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
     }catch{}
   }
   const rotationCheck=[...explorationPlan,"reserved","targeted","slot_unavailable","collector_failure","cooldown","quota_unconfirmed"].includes(board?.rotationCheck)?board.rotationCheck:null;
-  return {source:"cache_only",rotationCheck,checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:freshness(captured,now)},sports,quota:{freeHeadroom:freeQuota},history:{status:history}};
+  return {source:"cache_only",targetCheckedAt:timestamp(target?.checkedAt,now),targetFeed:explorationPlan.includes(target?.rotationCheck)?target.rotationCheck:null,rotationCheck,checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:freshness(captured,now)},sports,quota:{freeHeadroom:freeQuota},history:{status:history}};
 }
