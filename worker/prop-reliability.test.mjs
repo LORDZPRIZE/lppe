@@ -84,3 +84,8 @@ test("a conflicting scratch suppresses the verified list and research across sou
  assert.equal(data.picks.length+data.research.length+data.topTen.length,0);
  assert.equal(cleared.score,.6);
 });
+test("alias names cannot bypass a hold on the same player ID",()=>{
+ const data=publishPicks({status:"current",offers:[{...a,score:.6,books:2,reference:.6},
+   {...a,player:"Different Name",blockers:["availability_hold"]}]},now);
+ assert.equal(data.picks.length+data.research.length+data.topTen.length,0);
+});

@@ -13,8 +13,8 @@ const o={sport:"basketball_nba",league:"NBA",eventId:"123",player:"A Player",pla
   blockers:["availability_unverified"],rosterIssue:"lineup_expected"};
 const board=offers=>publishPicks({status:"current",checkedAt:iso(0),offers},now);
 test("funnel conserves counts, independent threshold and eligibility remain separate",()=>{
-  const data=board([o,{...o,player:"Other",tier:"demon"},{...o,player:"Held",blockers:["availability_hold"]},
-    {...o,player:"Confirmed",confirmedUntil:now+10000,score:.61,blockers:[]},{...o,player:"Started",eventStart:iso(-1)}]);
+  const data=board([o,{...o,player:"Other",playerId:"other",tier:"demon"},{...o,player:"Held",playerId:"held",blockers:["availability_hold"]},
+    {...o,player:"Confirmed",playerId:"confirmed",confirmedUntil:now+10000,score:.61,blockers:[]},{...o,player:"Started",eventStart:iso(-1)}]);
   assert.equal(data.funnel.above,3);
   assert.equal(data.funnel.cleared,1);
   assert.equal(data.funnel.stages.at(-1).passed,1);

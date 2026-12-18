@@ -1,0 +1,184 @@
+# LPPE prop reliability plan
+
+Keep the original item numbers. Work through the first ten priorities below before completing the remainder in numbered order. When a priority needs additional live observations, collect them in parallel with independent work. Keep all personal entry data private.
+
+## First ten priorities
+
+| Order | Items | Current work in PR #290 | Evidence still needed |
+|---|---|---|---|
+| 1 | 1–7, 11, 15 | Hold conflicting scratches, reported restrictions and inconsistent NBA clubs across lists. | Check multiple live slates against starters, inactive players and unknowns. Measure false clearances and missed confirmations. |
+| 2 | 31–37, 41 | Reject stale archive inputs and expose eligible vs newly inserted counts. | Reconcile each scheduled tier with the archive. Account for repeats, missing IDs, source evidence and gaps. |
+| 3 | 38–40 | Derive NBA steals plus blocks only from complete unique final stats. Surface write failures. | Reconcile full-game finals, voids, corrections and unresolved backlog. |
+| 4 | 16–25 | Match equivalent time zones without relaxing exact event and price identity. | Report coverage by sport, excluded pairs and mistaken matches on real boards. |
+| 5 | 46–54 | Test an NBA same-role minutes and production forecast separately. | Validate rate changes, usage, teammates and mixed roles on future games before promotion. |
+| 6 | 121–125 | Split primary paper outcomes by sport, market and direction. | Accumulate independent games, disclose missing grades and bound uncertainty. |
+| 7 | 88, 130–131 | Show actual minus predicted rates and Brier score per group. | Compare calibration with consensus on untouched future games. |
+| 8 | 26–29 | Compare same-line multi-book probabilities near start with the original selection. | Check for changes in contributing books. A late snapshot is only a proxy for the close. |
+| 9 | 95, 112–114 | Compare all-hit chance against required chance at actual Power payout. | Validate payout fixtures, Flex schedules, voids and actual returns separately. |
+| 10 | 106–111 | Block repeated players, event aliases and overlapping clubs in payout checks. | Measure residual dependence and evaluate joint probabilities against naive multiplication. |
+
+## Evidence rules
+
+- Leave a box open until a reproducible test and relevant operational evidence are linked. Reviews should include the release SHA, rollback target, date, sample size and limitations.
+- Preserve pregame records. Track personal entries separately. Exclude pending, disputed and void outcomes from wins and losses and report missing coverage.
+- Keep pricing and role experiments in paper mode. Use chronological evaluation, group by event and compare against independent market prices. Test scoring and calibration before changing rankings. Avoid tuning on held-out data.
+- Target full pregame recording, zero known inactive or expired recommendations, and at least 98% of gradeable selections settled. Review at 1,000 and 5,000 graded selections. Estimate uncertainty by event before interpreting calibration gaps or profitability.
+- Use only authorized free data and existing budget limits. Keep provider calls out of dashboard reads. No wagering or paid services.
+
+## 1–15 · Availability and feed reliability
+- [ ] 1. Verify player availability with fresh, game-specific evidence
+- [ ] 2. Integrate official injury reports where available
+- [ ] 3. Confirm starting lineups
+- [ ] 4. Classify uncertain availability and game-time decisions
+- [ ] 5. Detect minutes or workload restrictions
+- [ ] 6. Resolve player identities across providers
+- [ ] 7. Validate team and matchup identity
+- [ ] 8. Detect missing sports
+- [ ] 9. Recover failed scheduled refreshes
+- [ ] 10. Recheck before game time within free quotas
+- [ ] 11. Invalidate suspended and removed offers
+- [ ] 12. Show projection and price ages
+- [ ] 13. Separate research from actionable recommendations
+- [ ] 14. Leave weak recommendation slots empty
+- [ ] 15. Show NO PLAY when nothing qualifies
+
+## 16–30 · Market comparisons
+
+- [ ] 16. Compare all independent available books
+- [ ] 17. Expand free coverage
+- [ ] 18. Score each book historically
+- [ ] 19. Validate book weights on future events
+- [ ] 20. Remove bookmaker margin
+- [ ] 21. Deduplicate shared price sources
+- [ ] 22. Measure disagreement
+- [ ] 23. Flag outlier prices
+- [ ] 24. Compare lines to the market median
+- [ ] 25. Quantify the threshold difference
+- [ ] 26. Record opening and closing lines
+- [ ] 27. Track intraday movement
+- [ ] 28. Detect delayed board adjustments
+- [ ] 29. Measure closing-line value for every recommendation
+- [ ] 30. Refresh rankings after material moves
+
+## 31–45 · Research records
+
+- [ ] 31. Archive every published recommendation
+- [ ] 32. Archive rejected candidates and reasons
+- [ ] 33. Freeze pregame probabilities
+- [ ] 34. Store exact line and direction
+- [ ] 35. Retain all contributing sportsbook prices
+- [ ] 36. Freeze injury and lineup evidence
+- [ ] 37. Record model and ranking versions
+- [ ] 38. Retrieve final player statistics
+- [ ] 39. Grade both directions
+- [ ] 40. Handle pushes, DNPs, cancellations and voids
+- [ ] 41. Prevent duplicate observations
+- [ ] 42. Distinguish personal picks from LPPE recommendations
+- [ ] 43. Import historical screenshots with provenance
+- [ ] 44. Reconcile entry costs and payouts
+- [ ] 45. Maintain daily, weekly and monthly totals
+
+## 46–75 · Sport models
+
+- [ ] 46. Project NBA minutes
+- [ ] 47. Measure teammate-dependent usage
+- [ ] 48. Analyze on and off court splits
+- [ ] 49. Adjust for defensive matchups
+- [ ] 50. Model pace
+- [ ] 51. Measure rest and back-to-backs
+- [ ] 52. Estimate blowout minutes risk
+- [ ] 53. Estimate rebound chances and potential assists
+- [ ] 54. Separate starts and bench roles
+- [ ] 55. Track rotation and coaching changes
+- [ ] 56. Analyze football snap percentages
+- [ ] 57. Estimate target and carry shares
+- [ ] 58. Analyze routes and receiving opportunities
+- [ ] 59. Account for weather and playing conditions
+- [ ] 60. Model game scripts and scoring opportunities
+- [ ] 61. Analyze red-zone usage
+- [ ] 62. Track line and defense injuries
+- [ ] 63. Project NHL ice time
+- [ ] 64. Confirm starting goalies
+- [ ] 65. Measure power-play roles
+- [ ] 66. Track line assignments
+- [ ] 67. Analyze shot attempts and scoring chances
+- [ ] 68. Measure opponent shot suppression
+- [ ] 69. Build pitcher and batter matchup models
+- [ ] 70. Confirm batting orders
+- [ ] 71. Estimate soccer minutes and starters
+- [ ] 72. Model tennis surfaces
+- [ ] 73. Model esports by map
+- [ ] 74. Build college basketball rotation models
+- [ ] 75. Define validation by sport
+
+## 76–90 · Probabilities
+
+- [ ] 76. Fit sport-specific distributions
+- [ ] 77. Simulate supported markets
+- [ ] 78. Model minutes uncertainty
+- [ ] 79. Model production uncertainty
+- [ ] 80. Separate MORE, LESS and ties
+- [ ] 81. Validate recent and season weights
+- [ ] 82. Control outlier influence
+- [ ] 83. Shrink small samples
+- [ ] 84. Compare model vs market
+- [ ] 85. Detect model disagreement
+- [ ] 86. Quantify uncertainty
+- [ ] 87. Flag unreliable forecasts
+- [ ] 88. Calibrate forecasts on future outcomes
+- [ ] 89. Validate each market separately
+- [ ] 90. Prevent leakage and overfitting
+
+## 91–105 · Rankings
+
+- [ ] 91. Rank overall props across sports
+- [ ] 92. Keep per-sport rankings
+- [ ] 93. Separate MORE and LESS rankings
+- [ ] 94. Separate Standard, Goblin and Demon
+- [ ] 95. Use actual payout for expected value
+- [ ] 96. Incorporate validated model reliability
+- [ ] 97. Penalize excessive book disagreement
+- [ ] 98. Penalize uncertain availability
+- [ ] 99. Penalize inadequate historical support
+- [ ] 100. Identify avoid candidates
+- [ ] 101. Explain selections
+- [ ] 102. Explain exclusions
+- [ ] 103. Separate historical frequency and forecast
+- [ ] 104. Withdraw lost advantages
+- [ ] 105. Allow short lists
+
+## 106–117 · Entries
+
+- [ ] 106. Analyze two through six picks
+- [ ] 107. Estimate joint probabilities
+- [ ] 108. Model player dependence
+- [ ] 109. Detect overlapping stats
+- [ ] 110. Control repeated-player exposure
+- [ ] 111. Control repeated-game exposure
+- [ ] 112. Compare Power and Flex
+- [ ] 113. Calculate break-even requirements
+- [ ] 114. Calculate expected net returns
+- [ ] 115. Handle altered tier payouts
+- [ ] 116. Reject stale and unavailable combinations
+- [ ] 117. Measure portfolio drawdown and performance
+
+## 118–135 · Ongoing evaluation
+
+- [ ] 118. Run postgame reviews
+- [ ] 119. Publish daily accuracy reports
+- [ ] 120. Publish weekly reviews
+- [ ] 121. Measure results by sport
+- [ ] 122. Measure results by player
+- [ ] 123. Measure results by market
+- [ ] 124. Measure results by book count
+- [ ] 125. Measure results by probability band
+- [ ] 126. Measure results by time to lock
+- [ ] 127. Compare MORE and LESS outcomes
+- [ ] 128. Flag persistently weak markets
+- [ ] 129. Compare challenger models
+- [ ] 130. Run chronological walk-forward tests
+- [ ] 131. Track Brier score and log loss
+- [ ] 132. Detect degradation
+- [ ] 133. Maintain model and deployment history
+- [ ] 134. Maintain rollback instructions
+- [ ] 135. Require validated improvement before promotion
