@@ -68,6 +68,11 @@ export async function paperReport(db,now=Date.now(),kv=null){
  if(cache?.db===db&&cache.kv===kv&&now>=cache.time&&now-cache.time<60000)return cache.value;
  const {results}=await db.prepare(query).bind(propModelVersion).all();
  const value=report(results,now);
- cache={db,time:now,value};
+ if(kv)try{
+   const state=await kv.get("prop-tracker/v1","json");
+   const summary=topTenPerformance(state?.topTenRows??[],now)[0];
+   if(summary)value.rollingStandard=summary;
+ }catch{ /* D1 reports stay available if the rolling cache is down. */ }
+ cache={db,kv,time:now,value};
  return value;
 }
