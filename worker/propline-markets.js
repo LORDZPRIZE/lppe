@@ -8,7 +8,11 @@ export const propLineMarkets=Object.freeze({
     player_points:["Points","points"],player_rebounds:["Rebounds","rebounds"],player_assists:["Assists","assists"],
     player_threes:["Three-pointers","threes"],player_points_rebounds_assists:["Points + Rebounds + Assists","points_rebounds_assists"]
   },{
-    player_steals:["Steals","steals"],player_blocks:["Blocks","blocks"],player_turnovers:["Turnovers","turnovers"]
+    player_steals:["Steals","steals"],player_blocks:["Blocks","blocks"],player_turnovers:["Turnovers","turnovers"],
+    player_blocks_steals:["Steals + Blocks","blocks_steals"],
+    player_threes_attempted:["Three-pointers attempted","threes_attempted"],
+    player_offensive_rebounds:["Offensive rebounds","offensive_rebounds"],
+    player_defensive_rebounds:["Defensive rebounds","defensive_rebounds"]
   }),
   football:group({
     player_pass_yds:["Passing yards","passing_yards"],player_rush_yds:["Rushing yards","rushing_yards"],
@@ -22,7 +26,10 @@ export const propLineMarkets=Object.freeze({
     player_pass_rush_yds:["Passing + rushing yards","pass_rush_yds"],player_rush_reception_yds:["Rushing + receiving yards","rush_reception_yds"],
     player_sacks:["Sacks","sacks"],player_field_goals_made:["Field goals made","field_goals_made"],
     player_extra_points_made:["Extra points made","extra_points_made"],player_kicking_points:["Kicking points","kicking_points"],
-    player_fumbles_lost:["Fumbles lost","fumbles_lost"]
+    player_fumbles_lost:["Fumbles lost","fumbles_lost"],
+    player_solo_tackles:["Solo tackles","solo_tackles"],
+    player_tackles_assists:["Tackles + assists","tackles_assists"],
+    player_defensive_interceptions:["Defensive interceptions","defensive_interceptions"]
   }),
   hockey:group({
     player_shots_on_goal:["Shots on goal","shots_on_goal"],player_points:["Points","points_nhl"],player_assists:["Assists","assists"],
@@ -53,9 +60,9 @@ export const propLineMarkets=Object.freeze({
 // Documented free-tier prop markets only. Never request paid-only books.
 const coreBooks=["draftkings","fanduel","betmgm","fanatics","betrivers","pinnacle","hardrock","bovada","betonlineag"];
 const extraBooks=Object.freeze({
-  basketball:["unibet","lottomatica","eplay24","williamhill_it"],
-  football:["thescorebet"],baseball:["thescorebet","betus"],
-  hockey:["unibet","thescorebet"],soccer:["unibet","thescorebet","eplay24","williamhill_it"]
+  basketball:["unibet","ballybet","betparx","lottomatica","eplay24","williamhill_it"],
+  football:["thescorebet","ballybet","betparx"],baseball:["thescorebet","betus"],
+  hockey:["unibet","ballybet","betparx","thescorebet"],soccer:["unibet","ballybet","betparx","thescorebet","eplay24","williamhill_it"]
 });
 export const propLineBooks=Object.freeze([...new Set([...coreBooks,...Object.values(extraBooks).flat()])]);
 export const propLineBooksFor=sport=>[...coreBooks,...(extraBooks[sport.split("_")[0]]??[])];

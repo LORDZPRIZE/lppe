@@ -115,3 +115,14 @@ test("expansion uses no more than the original three discretionary reads with a 
   assert.equal(calls.filter(path=>path.includes("/players/")).length,2);
   assert.equal(calls.length,13);
 });
+
+test("one NBA payload includes all independent books while shared and copied prices count once",t=>{
+  t.mock.method(globalThis,"fetch",()=>{throw Error("Unexpected request");});
+  const m=market("player_threes_attempted");
+  const books=["prizepicks","draftkings","fanduel","betmgm","bovada","unibet","ballybet","betparx"];
+  const rows=[event("basketball_nba",[...books.map(key=>({key,markets:[m]})),{key:"fanatics",same_prices_as:"draftkings",markets:[m]}])];
+  const {lines,quotes}=parseSport(rows,"nba",now,true);
+  assert.equal(lines[0].expanded,true);
+  assert.equal(quotes.length,14);
+  assert.equal(consensus(lines[0],priceIndex(quotes,now),now).prices.length,5);
+});

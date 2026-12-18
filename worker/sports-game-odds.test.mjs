@@ -131,3 +131,9 @@ test("a second sport is only requested after fresh free headroom is confirmed",a
     assert.deepEqual(calls,entitlement?["nba","nhl"]:["nba"]);
   }
 });
+
+test("failed sports rejoin existing rotation without retrying tomorrow-only feeds or cooldowns",()=>{
+ const previous={reports:{nba:"collector failed",nfl:"current",cfb:"cooldown"},rotation:["hockey_nhl"],offers:[]};
+ assert.deepEqual(rotateTargets(previous,t,2).targets,["basketball_nba","hockey_nhl"]);
+ assert.deepEqual(rotateTargets(previous,t,1,{basketball_nba:t-900000}).targets,["hockey_nhl"]);
+});
