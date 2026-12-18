@@ -915,3 +915,32 @@ test("Adjacent NBA positions require exact salary, name and matchup and preserve
   for(const patch of [{salary:8000},{positions:"C"},{opponent:"NYK"},{name:"Example Guard Jr."}])
     assert.equal(run(patch),pool);
 });
+
+test("NBA matchup forecasts require current evidence and preserve overrides, eligibility and historical values",async()=>{
+  const {matchupForecasts,projectionCoverageStatus,NBA_MODEL_SOURCE}=await import("../fanduel-optimizer.js");
+  const now=Date.parse("2026-12-18T23:30Z"), iso=offset=>new Date(now+offset).toISOString();
+  const player={id:"1",name:"Sample Player",team:"NYK",game:"NYK/WAS",gameStart:now+1800000,
+    points:29,source:"FanDuel FPPG",selection:"available"};
+  const games=[1,3].map(n=>({date:iso(-n*86400000),minutes:30,fd:35,starter:true}));
+  const row={player:player.name,team:"NY",games};
+  const event={teams:["NY","WSH"],start:iso(1800000),implied:{NYK:119,WAS:102}};
+  const ctx={observedAt:iso(0),dfs:[row],schedule:[event]};
+  const project=(patch={},p=player)=>matchupForecasts([p],{...ctx,...patch},now)[0];
+  const f=project();
+  assert.equal(f.source,NBA_MODEL_SOURCE);
+  assert.equal(f.historicalPoints,29);
+  assert(f.points>29 && f.points<35);
+  assert.equal(f.projectionUpdatedAt,ctx.observedAt);
+  assert.equal(projectionCoverageStatus([f,player],now).projected,1);
+  assert.equal(projectionCoverageStatus([f],now+1800001).projected,0);
+  assert.equal(useCurrentNBAProjection(f,now+1800001).points,29);
+  for (const patch of [{observedAt:iso(-1800001)},{observedAt:iso(120001)},{dfs:[row,row]},
+    {dfs:[{...row,games:[games[0],games[0]]}]},{dfs:[{...row,games:[games[0],{...games[1],date:iso(1000)}]}]},
+    {schedule:[event,event]},{schedule:[{...event,start:iso(120000)}]},{schedule:[{...event,implied:null}]},
+    {dfs:[{...row,team:"BOS"}]}]) assert.equal(project(patch),player);
+  for (const patch of [{selection:"exclude"},{status:"out"},{source:"Daily Fantasy Fuel"},{source:"Projection CSV"}]) {
+    const p={...player,...patch};
+    assert.equal(project({},p),p);
+  }
+  assert.equal(matchupForecasts([player,{...player,id:"2"}],ctx,now)[0],player);
+});
