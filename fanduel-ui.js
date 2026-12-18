@@ -833,6 +833,13 @@ function renderLineups(result,requested,highCeiling) {
   const currentLineups=new Set(lineups);
   for (const checked of checkedLineups) if (!currentLineups.has(checked)) checkedLineups.delete(checked);
   updateBulkExport();
+  if (sport.value==="NBA" && lineups.length) {
+    const slots=lineups.flatMap(l=>l.picks.map(p=>p.player));
+    const fresh=projectionCoverageStatus(slots).projected;
+    const historical=slots.filter(p=>p.source==="FanDuel FPPG").length;
+    status.textContent+=" Fresh projections in "+fresh+"/"+slots.length+" slots. Historical FPPG in "+historical+
+      " slots."+(fresh<slots.length*0.9 ? " Below 90% coverage. Review projections before entry." : "");
+  }
   if (lineups.length > 1) output.append(compareLineups(highCeiling,result.simulation));
   for (const [index,lineup] of lineups.entries()) {
     const details = document.createElement("details");
@@ -1029,6 +1036,10 @@ async function buildCurrentLineups(news=null,{automaticBuild=false}={}) {
   }
   return buildVerifiedLineups(news,projectionNotice);
 }
+function limitHistoricalExposure(player) {
+  if (player.source!=="FanDuel FPPG" || player.selection==="lock") return player;
+  return {...player,maxExposure:Math.min(25,player.maxExposure??100)};
+}
 function buildVerifiedLineups(news=null,projectionNotice="") {
   news=news?.original ? news : null;
   if (slateLockAt && slateLockAt <= Date.now()) {
@@ -1083,7 +1094,8 @@ function buildVerifiedLineups(news=null,projectionNotice="") {
   const options = {recentRate:byId("fdRate").value==="recent",target:byId("fdTarget").value,fieldSize:Number(byId("fdFieldSize").value),exactFirst:objective.value === "projection",
     exposure:gpp ? exposure.valueAsNumber : 100,stack:byId("fdFootballStack").hidden ? 0 : Number(stack.value)};
   if (news && tournament && sport.value==="NBA") options.originalIds=news.original.lineups.map(roster=>roster.map(p=>p.id));
-  const pool = gpp ? candidates : candidates.map(player => ({...player,maxExposure:100}));
+  const pool = !gpp ? candidates.map(player => ({...player,maxExposure:100})) :
+    sport.value==="NBA" && requested>=5 ? candidates.map(limitHistoricalExposure) : candidates;
   const payload={players:pool,highCeiling,tournament,count:requested,difference:gpp ? difference.valueAsNumber : 1,
     sport:sport.value,deep:gpp && depth.value === "deep",options};
   const nflCapture=payload.sport==="NFL" && loadedLiveSlate && Number.isFinite(slateLockAt) && Date.now()<slateLockAt ? {
@@ -1475,7 +1487,7 @@ function applySport() {
   positionFilter.replaceChildren(new Option("All positions",""),
     ...positions.map(position => new Option(position,position)));
   difference.max = profile.roster.length;
-  difference.value = Math.min(difference.valueAsNumber || 2,profile.roster.length);
+  difference.value = sport.value==="NBA" ? 3 : Math.min(difference.valueAsNumber || 2,profile.roster.length);
 }
 autoLoad.addEventListener("click",() => loadPublicPool(false,null,"",{requestedBuild:true}));
 refreshSlates.addEventListener("click",() => loadPublicPool(true));
@@ -1546,6 +1558,10 @@ function applyMode() {
   for (const label of document.querySelectorAll("[data-gpp]")) label.hidden = cash;
   byId("fdFootballStack").hidden = cash || !["NFL","CFB"].includes(sport.value);
   byId("fdExposureHint").hidden = cash;
+  const hint=byId("fdExposureHint");
+  hint.dataset.original ??= hint.textContent;
+  hint.textContent=hint.dataset.original+(sport.value==="NBA" ?
+    " For 5 or more lineups, unlocked players using historical FanDuel FPPG are capped at 25%." : "");
   byId("fdDepthHint").hidden = cash || depth.value !== "deep";
   build.textContent = cash ? "Build cash lineup" : "Build GPP lineups";
   clearLineups();
