@@ -65,7 +65,7 @@ export function settle(row,box,now) {
   const same=box?.sport_key===row.sport && String(box.id)===String(row.eventId) &&
     Date.parse(box.commence_time)===Date.parse(row.eventStart) && row.capturedAt<Date.parse(row.eventStart);
   if(row.result==="pending"&&same&&["cancelled","canceled"].includes(box.status)) {
-    row.result="void";row.gradedAt=now;row.reason="cancelled";return;
+    delete row.actual;row.result="void";row.gradedAt=now;row.reason="cancelled";return;
   }
   if(row.result!=="pending" || !(row.capturedAt<Date.parse(row.eventStart) && Date.parse(row.eventStart)<now) ||
      box?.status!=="final" || box.sport_key!==row.sport || String(box.id)!==String(row.eventId) ||
@@ -79,7 +79,7 @@ export function settle(row,box,now) {
   // is unresolved, not a win, loss or automatic void.
   if(playerStats.some(s=>s.did_not_play===true)) {
     if(playerStats.some(s=>s.did_not_play===false||Number.isFinite(s.stat_value)&&s.stat_value>0)) return;
-    row.result="void";row.gradedAt=now;row.reason="did_not_play";return;
+    delete row.actual;row.result="void";row.gradedAt=now;row.reason="did_not_play";return;
   }
   if(row.league==="NBA" && row.period==="Full game" && row.playerId && row.market==="Steals + Blocks" && !matches.length) {
     const components=["steals","blocks"].map(stat=>playerStats.filter(s=>s.stat_type===stat));
@@ -102,9 +102,25 @@ export function settle(row,box,now) {
       actual=parts.reduce((n,a)=>n+a[0].stat_value,0);
   }
   if(!Number.isFinite(actual)||actual<0&&!signedStat(row.sport,row.market)) return;
+  delete row.reason;
   row.actual=actual;
   row.result=actual===row.line?"push":(actual>row.line)===(row.side==="MORE")?"win":"loss";
   row.gradedAt=now;
+}
+// Evaluate later exact boxes using a clean settlement, not the previous
+// outcome. Preserve the immutable prediction and retain prior grades as
+// corrections. Missing or conflicting evidence never overwrites a result.
+function applySettlement(row,box,now) {
+  const next={...row,result:"pending"};
+  delete next.actual;delete next.reason;delete next.gradedAt;
+  settle(next,box,now);
+  if(next.result==="pending"||next.gradedAt!==now) return;
+  if(row.result===next.result&&row.actual===next.actual&&row.reason===next.reason) return;
+  if(["win","loss","push","void"].includes(row.result))
+    (row.corrections??=[]).push({actual:row.actual,result:row.result,reason:row.reason,gradedAt:row.gradedAt});
+  row.result=next.result;row.gradedAt=next.gradedAt;
+  if(Number.isFinite(next.actual))row.actual=next.actual;else delete row.actual;
+  if(next.reason)row.reason=next.reason;else delete row.reason;
 }
 export function summarize(rows) {
   const result={};
@@ -216,30 +232,12 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     for(const row of state.topTenRows??[]) {
       if(eventKey(row)!==eventKey(first)) continue;
       row.lastCheck=now;
-      const updated={...row,result:"pending"};
-      settle(updated,box,now);
-      if(updated.result==="pending") continue;
-      if(row.result==="pending"||row.result==="unresolved"||
-         (Number.isFinite(updated.actual)&&Number.isFinite(row.actual)&&updated.actual!==row.actual)) {
-        if(Number.isFinite(row.actual)&&row.actual!==updated.actual)
-          (row.corrections??=[]).push({actual:row.actual,result:row.result,gradedAt:row.gradedAt});
-        Object.assign(row,updated);
-      }
+      applySettlement(row,box,now);
     }
-    // A single final can settle multiple rows, including ones on cooldown.
+    // A single final can settle or correct multiple rows, including ones on cooldown.
     for(const row of state.rows) if(eventKey(row)===eventKey(first)) {
       row.lastCheck=now;
-      if(row.result!=="pending") {
-        // A later final fetched for another stat may contain a correction.
-        const check={...row,result:"pending"};
-        settle(check,box,now);
-        if(Number.isFinite(check.actual)&&check.gradedAt===now && check.actual!==row.actual) {
-          (row.corrections??=[]).push({actual:row.actual,result:row.result,gradedAt:row.gradedAt});
-          Object.assign(row,{actual:check.actual,result:check.result,gradedAt:now});
-        }
-        continue;
-      }
-      settle(row,box,now);
+      applySettlement(row,box,now);
       if(row.result==="pending" && now-Date.parse(row.eventStart)>72*hour) row.result="unresolved";
     }
   }
@@ -248,7 +246,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   for(const row of state.rows) {
     lifetime[row.result]=(lifetime[row.result]??0)+1;
     for(const e of row.editions??[]) {
-      e.result=Number.isFinite(row.actual)?row.actual===e.line?"push":
+      e.result=["win","loss","push"].includes(row.result)&&Number.isFinite(row.actual)?row.actual===e.line?"push":
         (row.actual>e.line)===(e.side==="MORE")?"win":"loss":row.result;
     }
   }
