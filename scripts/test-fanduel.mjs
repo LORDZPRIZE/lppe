@@ -944,3 +944,28 @@ test("NBA matchup forecasts require current evidence and preserve overrides, eli
   }
   assert.equal(matchupForecasts([player,{...player,id:"2"}],ctx,now)[0],player);
 });
+
+test("NBA rotation evidence respects availability, identities, distinct dates and expiry",async()=>{
+  const {combineNBAHistory,matchupForecasts,NBA_ROTATION_SOURCE,projectionCoverageStatus}=await import("../fanduel-optimizer.js");
+  const now=Date.parse("2026-12-18T23:30Z"),day=86400000;
+  const p={id:"8",name:"Bench Guard",team:"NYK",game:"NYK/WAS",gameStart:now+600000,source:"FanDuel FPPG",points:15};
+  const bench=n=>({id:"42",team:"NY",player:p.name,date:new Date(now-n*day).toISOString()});
+  const ctx={observedAt:new Date(now).toISOString(),dfs:[],bench:[bench(1)],
+    schedule:[{start:new Date(p.gameStart).toISOString(),teams:["NY","WSH"],implied:{NYK:110}}]};
+  const project=(other,player=p)=>matchupForecasts([player],combineNBAHistory(ctx,other,now),now)[0];
+  const additional={...ctx,bench:[bench(2),bench(3)]};
+  const r=project(additional);
+  assert.equal(r.source,NBA_ROTATION_SOURCE);
+  assert.equal(r.modelGames,0);
+  assert.equal(r.coachDecisions,3);
+  assert(r.points>0 && r.points<5);
+  assert.equal(useCurrentNBAProjection(r,now+1800001).points,15);
+  assert.equal(projectionCoverageStatus([r],now+1800001).projected,0);
+  assert.equal(project(undefined),p);
+  assert.equal(project({...additional,observedAt:new Date(now-1800001).toISOString()}),p);
+  assert.equal(project({...additional,bench:[bench(1),bench(1)]}),p);
+  assert.equal(project({...additional,bench:additional.bench.map(x=>({...x,id:"99"}))}),p);
+  for(const patch of [{selection:"exclude"},{status:"out"},{confirmedStarter:true},{source:"Daily Fantasy Fuel"}]){
+    const player={...p,...patch}; assert.equal(project(additional,player),player);
+  }
+});
