@@ -1,3 +1,5 @@
+import {paperReport} from "./paper-test.js";
+import {paperPage} from "./paper-page.js";
 import {explorationPlan} from "./propline-markets.js";
 import {dataHealth} from "./data-health.js";
 import {historicalCoverage} from "./historical-prop-study.js";
@@ -1002,6 +1004,15 @@ export default {
     const path = new URL(request.url).pathname;
     if (path === "/" || path === "/health") return json({
       app:"LPPE",status:"online",version:"0.7",revision:env.LPPE_VERSION?.id ?? null,tag:env.LPPE_VERSION?.tag ?? null,paperHistoryConfigured:Boolean(env.PRIZEPICKS_HISTORY_DB),message:"LPPE API is running"});
+    if(path==="/paper-test"||path==="/api/paper-test"){
+      try {
+        const report=await paperReport(env.PRIZEPICKS_HISTORY_DB);
+        if(path==="/api/paper-test")return json(report);
+        return new Response(paperPage(report,new URL(request.url).searchParams),{headers:{
+          "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",
+          "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"}});
+      }catch{return json({error:"Paper archive temporarily unavailable. No score calculated."},503);}
+    }
     if (path === "/api/data-health") return json(await dataHealth(env,[...Object.values(PROPLINE_SPORTS),"esports",...explorationPlan]));
     if (path.startsWith("/api/availability")) return handleAvailabilityRequest(request,env);
     if (path === "/api/dfs/prelock/nba") {
