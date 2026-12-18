@@ -10,15 +10,16 @@ export function paperForecastRows(board,now){
   if(!Number.isSafeInteger(now))return results;
   for(const tier of ["standard","goblin","demon"]){
     const rows=board?.topTenByTier?.[tier]??(tier==="standard"?board?.topTen:[])??[];
+    if(!Array.isArray(rows))continue;
     for(const [index,o] of rows.slice(0,10).entries()){
-      if(o.tier!==tier||!o.player||!o.playerId||!o.eventId||!o.league||!o.market||
+      if(!o||o.tier!==tier||!o.player||!o.playerId||!o.eventId||!o.league||!o.market||
         !/^[a-z0-9_]+$/.test(o.sport??"")||!/^[a-z0-9_-]+$/i.test(o.eventId)||
         o.period!=="Full game"||!mappedStat(o.sport,o.market)||!Number.isFinite(o.line)||
         !["MORE","LESS"].includes(o.side)||!timestamp(o.observedAt)||!timestamp(o.eventStart)||
         !(Date.parse(o.observedAt)<=now&&now<Math.floor(Date.parse(o.eventStart)/1000)*1000&&o.quoteExpiry>now)||
         !probability(o.consensus?.probability)||!Number.isInteger(o.consensus?.n)||o.consensus.n<1)continue;
       const id=key(o,propModelVersion);if(events.has(id))continue;events.add(id);
-      const quotes=(o.quotes??[]).filter(q=>typeof q.book==="string"&&probability(q.more)&&
+      const quotes=(Array.isArray(o.quotes)?o.quotes:[]).filter(q=>q&&typeof q.book==="string"&&probability(q.more)&&
         timestamp(q.at)&&Date.parse(q.at)<=now).map(q=>({book:q.book,more:q.more,over:q.over??null,under:q.under??null,at:q.at}));
       results.push([id,o.sport,o.league,String(o.eventId),new Date(o.eventStart).toISOString(),String(o.playerId),o.player,o.market,o.period,tier,
         o.side,o.line,new Date(o.observedAt).toISOString(),now,propModelVersion,o.consensus.probability,o.consensus.n,Number(o.verified===true),index+1,

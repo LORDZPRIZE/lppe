@@ -1,0 +1,63 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {dataHealth} from "./data-health.js";
+import {oddsObservation,providerObservation} from "./provider-coverage.js";
+import worker from "./lppe-api.js";
+import {paperForecastRows} from "./paper-history-d1.js";
+const now=Date.parse("2026-12-17T16:00Z"),iso=n=>new Date(now+n).toISOString();
+test("operations telemetry distinguishes stale, missing and failed sports without provider or raw-history access",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("network unavailable in cache-only health"));
+ const mk=(sport,delta,status)=>({sport,kind:"odds",checkedAt:iso(delta),status});
+ const failure=mk("hockey_nhl",-1000,"request failed");
+ const current=mk("basketball_nba",-1000,"current");
+ const archive={coverageLedger:{
+   "basketball_nba:odds":{latest:current,lastSuccessful:current},
+   "hockey_nhl:odds":{latest:failure,lastSuccessful:mk("hockey_nhl",-3600000,"current")},
+   "golf:odds":{latest:mk("golf",1,"current")},
+ },rows:[{private:"not exported"}]};
+ const keys=[];
+ const env={PRIZEPICKS_BOARD:{async get(k){keys.push(k);return k==="free-board/v1"?{checkedAt:iso(-1000),quota:{freeHeadroom:true}}:archive}},
+ PRIZEPICKS_HISTORY_DB:{prepare(sql){assert.match(sql,/^SELECT EXISTS/);return {first:async()=>({forecasts:1,settlements:0})}}}};
+ const result=await dataHealth(env,["basketball_nba","hockey_nhl","football_nfl"],now);
+ assert.deepEqual(keys,["free-board/v1","prop-tracker/v1"]);
+ assert.deepEqual(result.sports.map(x=>[x.sport,x.status,x.freshness]),[["basketball_nba","checked","recent"],["football_nfl","not_observed","unknown"],["hockey_nhl","failed","stale"]]);
+ assert.equal(result.quota.freeHeadroom,"headroom_confirmed");
+ assert.equal(result.history.status,"populated");
+ assert.doesNotMatch(JSON.stringify(result),/not exported/);
+});
+test("missing and failed storage never imply fresh sport coverage or available quota",async()=>{
+ let r=await dataHealth({},["golf"],now);assert.equal(r.cache.status,"not_configured");assert.equal(r.history.status,"not_configured");
+ r=await dataHealth({PRIZEPICKS_BOARD:{get(){throw Error("secret-error")}},PRIZEPICKS_HISTORY_DB:{prepare(){throw Error("secret-error")}}},["golf"],now);
+ assert.equal(r.cache.status,"degraded");assert.equal(r.sports[0].freshness,"unknown");assert.equal(r.quota.freeHeadroom,"unknown");assert.equal(r.history.status,"unavailable");
+ assert.doesNotMatch(JSON.stringify(r),/secret-error/);
+});
+test("aggregate deduplication does not let stale duplicate evidence suppress recent evidence",()=>{
+ const o={sport:"golf",eventId:"fixture",player:"Fixture",market:"Test",period:"Full game",tier:"standard",line:1,side:"MORE"};
+ const a={...o,quoteExpiry:now-1,consensus:{n:3}},b={...o,quoteExpiry:now+1,consensus:{n:1}};
+ for(const rows of [[a,b],[b,a]]){const result=oddsObservation("golf",rows,"current",now);assert.equal(result.sides,1);assert.equal(result.priced,1);assert.equal(result.multiBook,0);}
+});
+test("partial malformed provider inventory is unavailable rather than presented as complete",()=>{
+ const r=providerObservation("golf",{sport_key:"golf",events:1,bookmakers:[{key:"prizepicks",props:[{market:"valid",events:1,markets:1},null]}]},now);
+ assert.equal(r.status,"unavailable");
+});
+test("malformed historical cache rows do not block valid batches or fabricate history",()=>{
+ assert.deepEqual(paperForecastRows({topTenByTier:{standard:{},goblin:[null],demon:[null]}},now),[]);
+});
+
+test("public health route is cache-only and represents expected core and exploratory sports",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected network"));
+ const response=await worker.fetch(new Request("https://fixture.example/api/data-health"),{});
+ assert.equal(response.status,200);
+ assert.match(response.headers.get("cache-control"),/no-store/);
+ const body=await response.json();
+ assert.equal(body.source,"cache_only");
+ assert.ok(body.sports.some(s=>s.sport==="football_nfl"));
+ assert.ok(body.sports.some(s=>s.sport==="golf"));
+ assert.ok(body.sports.every(s=>s.status==="not_observed"));
+});
+test("new cache observation wins without erasing prior success after failure",async()=>{
+ const row={sport:"golf",kind:"provider_inventory",checkedAt:iso(-1000),status:"unavailable"};
+ const old={...row,checkedAt:iso(-3000),status:"no_events_reported"};
+ const r=await dataHealth({PRIZEPICKS_BOARD:{get:async key=>key==="free-board/v1"?{checkedAt:iso(-1000),coverageChecks:[row]}:{coverageLedger:{"golf:provider_inventory":{latest:old,lastSuccessful:old}}}}},["golf"],now);
+ assert.equal(r.sports[0].status,"failed");assert.equal(r.sports[0].lastSuccessfulAt,old.checkedAt);
+});

@@ -7,10 +7,12 @@ export function oddsObservation(sport,offers,status,now) {
   if(!["current","no events","no fresh matching lines","no matching PrizePicks lines"].includes(status)) return {sport,kind:"odds",checkedAt:stamp(now),status};
   const rows=new Map();
   for(const o of offers) {
-    if(o.sport!==sport)continue;
+    if(!o||o.sport!==sport)continue;
     const k=JSON.stringify([o.eventId,o.playerId??o.player,o.market,o.period,o.tier,o.line,o.side]);
     const old=rows.get(k);
-    if(!old||(o.consensus?.n??0)>(old.consensus?.n??0))rows.set(k,o);
+    const fresh=x=>Number.isFinite(x?.quoteExpiry)&&x.quoteExpiry>now;
+    if(!old||Number(fresh(o))>Number(fresh(old))||
+      fresh(o)===fresh(old)&&(o.consensus?.n??0)>(old.consensus?.n??0))rows.set(k,o);
   }
   const values=[...rows.values()];
   return {sport,kind:"odds",checkedAt:stamp(now),status,sides:values.length,
@@ -26,7 +28,7 @@ export function providerObservation(sport,payload,now) {
   if(prize.length>1||prize.length===1&&!Array.isArray(prize[0].props))return unavailable;
   const rows=new Map();
   for(const r of prize[0]?.props??[]) {
-    if(!r||!safeKey(r.market)||!(r.period==null||safeKey(r.period))||!validCount(r.events)||!validCount(r.markets))continue;
+    if(!r||!safeKey(r.market)||!(r.period==null||safeKey(r.period))||!validCount(r.events)||!validCount(r.markets))return unavailable;
     const key=JSON.stringify([r.market,r.period??null]);
     if(rows.has(key))return unavailable;
     rows.set(key,{key:r.market,period:r.period??null,events:r.events,markets:r.markets,
