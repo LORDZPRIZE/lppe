@@ -1,7 +1,8 @@
+import {claimFeed} from "./feed-rotation.js";
 import {supplement,leagueIDs,reserveEvent,extraTarget} from "./sports-game-odds.js";
 import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
 import {oddsObservation,providerObservation,mergeCoverage} from "./provider-coverage.js";
-import {propLineMarkets as markets,propLineBooksFor,explorationSlot,explorationRotation,discoverySports,freeHeadroom} from "./propline-markets.js";
+import {propLineMarkets as markets,propLineBooksFor,explorationRotation,discoverySports,freeHeadroom} from "./propline-markets.js";
 import {topTenPerformance} from "./top-ten-performance.js";
 import {marketStrength,roleScenarios} from "./prop-validation.js";
 import {openingLines,target,comparisons,environment,workload} from "./board-review.js";
@@ -530,12 +531,16 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   // One exploratory sport replaces one history lookup, never a core poll.
   // Only use the documented free plan and observed daily quota headers.
   let exploration=0;
+  let rotationCheck=focus?"targeted":reserved?"reserved":"quota_unconfirmed";
   if(!focus&&!reserved) {
-    const sport=explorationSlot(slot),family=sport.split("_")[0];
+
     reports.soccer=reports.tennis=reports.mma=reports.pga=reports.motorsport=reports.cricket="not selected in current rotation";
-    const reportKey=sport==="golf"?"pga":family;
-    reports[reportKey]=headroom?"rotation waiting":"rotation skipped: free quota not confirmed";
     if(!shardFailure&&headroom&&Date.now()>=Number(await storage.get("propLineResume")??0)) {
+      const sport=await claimFeed(storage,slot);
+      if(!sport)rotationCheck="slot_unavailable";
+      else {
+      rotationCheck=sport;
+      const family=sport.split("_")[0],reportKey=sport==="golf"?"pga":family;
       exploration=1;
       if(discoverySports.includes(sport)){
         // Free, aggregate market inventory, not the paid graded-results API.
@@ -570,6 +575,9 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         reports[reportKey]=sport+": "+status;
         coverageChecks.push(oddsObservation(sport,offers,status,Date.now()));
       }
+      }
+    } else {
+      rotationCheck=shardFailure?"collector_failure":headroom?"cooldown":"quota_unconfirmed";
     }
   }
   const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),focus?0:reserved?1:3-exploration);
@@ -614,7 +622,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     } catch { /* Optional rotation metadata must not prevent publication. */ }
   }
   historyStats.sportsGameOdds=sgo??{status:env.SPORTSGAMEODDS_API_KEY?"idle":"not_configured"};
-  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,rotation,coverageChecks,quota:{freeHeadroom:headroom===true},version:4};
+  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,rotation,coverageChecks,rotationCheck,quota:{freeHeadroom:headroom===true},version:4};
   try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
   catch {console.log("Roster supplement unavailable");}
   // Make current lines durable before potentially expensive archive grading.
