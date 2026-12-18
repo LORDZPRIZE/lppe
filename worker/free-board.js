@@ -232,6 +232,22 @@ export function coverageOrder(previous,slot) {
 export function coverageTarget(previous,slot) {
   return coverageOrder(previous,slot)[0];
 }
+// Scheduling metadata only: retain the last known same-day event horizon
+// across focused polls, even when the actual offers have expired. Never use
+// these timestamps as prices or to extend row freshness.
+const rotationDay=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
+export function todaySportEnds(previous,slot) {
+  const day=rotationDay.format(slot),ends={},days=new Map(),sports=new Set(Object.values(feeds));
+  const add=(sport,start)=>{
+    if(!sports.has(sport)||!Number.isFinite(start)||start<=slot)return;
+    if(!days.has(start))days.set(start,rotationDay.format(start));
+    if(days.get(start)===day)ends[sport]=Math.max(ends[sport]??0,start);
+  };
+  for(const [sport,start] of Object.entries(previous?.todaySportEnds??{})) add(sport,start);
+  for(const o of previous?.offers??[]) add(o.sport,Date.parse(o.eventStart));
+  return ends;
+}
+
 export function rotateTargets(previous,slot,width,last={}) {
   const recent=coverageOrder(previous,slot);
   // A failed collector has no rows to seed the usual rotation. Retry
@@ -246,8 +262,13 @@ export function rotateTargets(previous,slot,width,last={}) {
     Object.hasOwn(feeds,league) && ((status==="current" && !freshSports.has(feeds[league])) ||
       /failed|timeout|unavailable|no fresh matching lines|unexpected odds format|^HTTP 5/.test(status)))
     .map(([league])=>feeds[league]);
-  const order=[...new Set([...retry,...(previous.rotation??[]),...recent])].filter(s=>Object.values(feeds).includes(s));
-  order.sort((a,b)=>(last[a]??0)-(last[b]??0));
+  const today=todaySportEnds(previous,slot);
+  const laterOnly=new Set((previous.offers??[]).filter(o=>Date.parse(o.eventStart)>slot&&!today[o.sport]).map(o=>o.sport));
+  const order=[...new Set([...retry,...(previous.rotation??[]),...recent,...Object.keys(today)])].filter(s=>Object.values(feeds).includes(s));
+  // An expired quote for a game today is more urgent than a future-only
+  // slate. Fair rotation within each priority still honors the slot ledger.
+  const priority=s=>today[s]?0:laterOnly.has(s)?2:1;
+  order.sort((a,b)=>priority(a)-priority(b)||(last[a]??0)-(last[b]??0));
   return {targets:order.slice(0,width),rotation:order.slice(width).concat(order.slice(0,width))};
 }
 
@@ -261,6 +282,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   let targets,rotation,sgo,attempted=[],last={};
   let idle=false;
   let previous=focus&&!only?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
+  const priorToday=todaySportEnds(previous,slot);
   if(focus==="coverage") {
     if(!previous||previous.slot>=slot||!(previous.slot>=slot-7200000)) return;
     // Track attempts independently of publication: an empty/failed sport
@@ -670,6 +692,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   if(focus) {
     const updated=idle?new Set(targets):new Set((targets??[focus]).filter(s=>["current","no events","no fresh matching lines"].includes(reports[Object.keys(feeds).find(k=>feeds[k]===s)])));
     if(!updated.size)return;
+    for(const sport of updated)if(reports[Object.keys(feeds).find(k=>feeds[k]===sport)]==="no events")delete priorToday[sport];
     // Keep expired targets out of rotation when all of their games have ended.
     if(rotation&&targets)rotation=rotation.filter(s=>!updated.has(s)||offers.some(o=>o.sport===s&&Date.parse(o.eventStart)>slot))
       .sort((a,b)=>(last[a]??0)-(last[b]??0));
@@ -710,7 +733,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     } catch { /* Optional rotation metadata must not prevent publication. */ }
   }
   historyStats.sportsGameOdds=sgo??{status:env.SPORTSGAMEODDS_API_KEY?"idle":"not_configured"};
-  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,rotation,coverageChecks,rotationCheck,quota:{freeHeadroom:headroom===true},version:4};
+  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,rotation,coverageChecks,rotationCheck,
+    todaySportEnds:todaySportEnds({todaySportEnds:priorToday,offers},slot),quota:{freeHeadroom:headroom===true},version:4};
   try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
   catch {console.log("Roster supplement unavailable");}
   // Make current lines durable before potentially expensive archive grading.

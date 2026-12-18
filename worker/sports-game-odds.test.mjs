@@ -146,3 +146,30 @@ test("expired current feed gets another turn without extra slots",()=>{
  assert.deepEqual(targets,["basketball_nba"]);
  assert.deepEqual(rotation,["hockey_nhl","basketball_nba"]);
 });
+
+test("today's stale sports take precedence over expired tomorrow-only NFL quotes",()=>{
+ const now=Date.parse("2026-12-18T20:15:00Z");
+ const quote=(sport,start,observedAt)=>({sport,eventStart:start,observedAt,tier:"standard",consensus:{n:2}});
+ const previous={reports:{nfl:"current",nba:"current",nhl:"current"},rotation:["football_nfl","basketball_nba","hockey_nhl"],offers:[
+   quote("football_nfl","2026-12-19T22:00:00Z","2026-12-18T19:35:00Z"),
+   quote("basketball_nba","2026-12-19T00:30:00Z","2026-12-18T19:44:00Z"),
+   quote("hockey_nhl","2026-12-19T01:00:00Z","2026-12-18T20:00:00Z")]};
+ const last={basketball_nba:now-1800000,hockey_nhl:now-900000};
+ assert.deepEqual(rotateTargets(previous,now,1,last).targets,["basketball_nba"]);
+ assert.deepEqual(rotateTargets(previous,now,2,last).targets,["basketball_nba","hockey_nhl"]);
+ // Preserve fairness among today's sports even if one does not return fresh odds.
+ assert.deepEqual(rotateTargets(previous,now,1,{...last,basketball_nba:now}).targets,["hockey_nhl"]);
+});
+
+test("same-day event metadata survives expired quotes but not the event or local midnight",async()=>{
+ const {todaySportEnds}=await import("./free-board.js");
+ const now=Date.parse("2026-12-18T20:15:00Z"),start=Date.parse("2026-12-19T00:30:00Z");
+ const todaySportEndsValue=todaySportEnds({offers:[
+   {sport:"basketball_nba",eventStart:new Date(start).toISOString()},
+   {sport:"football_nfl",eventStart:"2026-12-19T22:00:00Z"}]},now);
+ assert.deepEqual(todaySportEndsValue,{basketball_nba:start});
+ const prior={todaySportEnds:todaySportEndsValue,offers:[],rotation:["football_nfl"],reports:{nfl:"current"}};
+ assert.deepEqual(rotateTargets(prior,now+900000,1).targets,["basketball_nba"]);
+ assert.deepEqual(todaySportEnds(prior,start),{});
+ assert.deepEqual(todaySportEnds(prior,Date.parse("2026-12-19T08:01:00Z")),{});
+});
