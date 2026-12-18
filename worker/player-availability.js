@@ -324,26 +324,30 @@ async function pollLiveAvailability(env,time,completedAt) {
   return reports;
 }
 
-export async function latestLiveAvailability(env,leagueKey,now=Date.now()) {
+// The full injury snapshot is shared by all leagues in the same scheduled poll.
+export async function latestLiveAvailabilitySnapshot(env,now=Date.now()) {
   try {
-    const snapshots = await Promise.all([0,1,2,3].map(offset =>
-      env.PRIZEPICKS_BOARD.get(liveAvailabilityKey(now-offset*liveAvailabilitySlotMs),"json")));
-    for (let i=0;i<snapshots.length;i++) {
-      const snapshot = snapshots[i];
-      const time = Date.parse(snapshot?.observedAt);
-      if (!Number.isFinite(time) || time>now || now-time>liveAvailabilityMaxAgeMs ||
-          liveAvailabilityKey(time)!==liveAvailabilityKey(now-i*liveAvailabilitySlotMs)) continue;
-      const report = snapshot.reports?.[leagueKey];
-      // A newer failed provider check supersedes any older successful report.
-      if (report?.status === "ok" && Array.isArray(report.records)) {
-        return {...report,observedAt:snapshot.observedAt};
-      }
-      return {status:"error",observedAt:snapshot.observedAt,records:[],sourceUrl:report?.sourceUrl};
+    for(let i=0;i<4;i++) {
+      const slot=liveAvailabilityKey(now-i*liveAvailabilitySlotMs);
+      const snapshot=await env.PRIZEPICKS_BOARD.get(slot,"json");
+      const time=Date.parse(snapshot?.observedAt);
+      if(Number.isFinite(time) && time<=now && now-time<=liveAvailabilityMaxAgeMs &&
+         liveAvailabilityKey(time)===slot) return snapshot;
     }
   } catch {
-    // D1 remains a fallback. The browser still requires a fresh successful run.
+    // Never reload a provider or grant clearance on a storage failure.
   }
   return null;
+}
+
+export async function latestLiveAvailability(env,leagueKey,now=Date.now()) {
+  const snapshot=await latestLiveAvailabilitySnapshot(env,now);
+  if(!snapshot)return null;
+  const report=snapshot.reports?.[leagueKey];
+  // A newer failed provider check supersedes any older successful report.
+  if(report?.status==="ok" && Array.isArray(report.records))
+    return {...report,observedAt:snapshot.observedAt};
+  return {status:"error",observedAt:snapshot.observedAt,records:[],sourceUrl:report?.sourceUrl};
 }
 
 export async function syncPlayerAvailability(env, scheduledTime = Date.now(), onLiveReady) {

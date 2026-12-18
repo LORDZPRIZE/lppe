@@ -51,16 +51,25 @@ export function consensus(line,index,now) {
     spread:sorted.at(-1)-sorted[0],until:Math.min(...prices.map(p=>when(p.at)+age))};
 }
 
+// A report can forbid participation, but an empty injury list never proves it.
+export function availabilityReportHold(row) {
+  const restrictions=/\b(?:minutes? (?:limit|restriction|cap)|limited minutes|restricted minutes|snap count restriction|workload restriction|pitch count restriction)\b/i;
+  const details=(row.status??"")+" "+(row.details??"");
+  if(restrictions.test(details) && !/\b(?:no|without) (?:a )?(?:minutes?|workload|snap count|pitch count) (?:limit|restriction|cap)\b/i.test(row.details??""))
+    return "workload_restriction";
+  if(!["available","active"].includes(row.statusCategory))return row.statusCategory||"injury_conflict";
+  const raw=String(row.status??"").trim().toLowerCase().replace(/[_-]+/g," ");
+  const adverse=/^(out|inactive|suspended|scratch(?:ed)?|healthy scratch|late scratch|questionable|doubtful|probable|injured|gtd|day to day|game time decision|will not play)\b/.exec(raw);
+  if(adverse)return adverse[1].replaceAll(" ","_");
+  return null;
+}
+
 export function confirmed(line,roster,injuries,now) {
   const reports=injuries?.status==="ok" && Array.isArray(injuries.records)?
-    injuries.records.filter(r=>normal(r.athlete)===normal(line.player)):[];
-  const restrictions=/\b(?:minutes? (?:limit|restriction|cap)|limited minutes|restricted minutes|snap count restriction)\b/i;
-  if(reports.some(r=>restrictions.test((r.status??"")+" "+(r.details??"")) &&
-      !/\b(?:no|without) (?:a )?minutes? (?:limit|restriction|cap)\b/i.test(r.details??"")))
-    return {reason:"availability_hold",detail:"workload_restriction"};
-  const adverse=reports.find(r=>!["available","active"].includes(r.statusCategory) ||
-    /^(out|inactive|suspended|scratched|questionable|doubtful|probable|injured|gtd)\b/i.test(r.status));
-  if(adverse) return {reason:"availability_hold",detail:adverse.statusCategory||"injury_conflict"};
+    injuries.records.filter(r=>normal(r.athlete)===normal(line.player) ||
+      (line.playerId!=null && r.athleteId!=null && String(r.athleteId)===String(line.playerId))):[];
+  const adverse=reports.map(availabilityReportHold).find(Boolean);
+  if(adverse)return {reason:"availability_hold",detail:adverse};
   const official=reports.filter(r=>line.league==="NBA" && r.official &&
     when(r.official.game)===when(line.eventStart));
   const risk=official.find(r=>!/^available$/i.test(r.official.status));

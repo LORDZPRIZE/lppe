@@ -182,3 +182,7 @@ Keep the original item numbers. Work through the first ten priorities below befo
 - [ ] 133. Maintain model and deployment history
 - [ ] 134. Maintain rollback instructions
 - [ ] 135. Require validated improvement before promotion
+
+## December 18 follow-up · retained availability
+
+See [development status and first-ten audit](LPPE-DEVELOPMENT-STATUS.md). The retained multi-sport board now rechecks cached scheduled injury reports without further sports-provider traffic. The original stale-clearance fixture failed; seven new regression tests and the 440 existing tests passed locally. Positive participation coverage and production acceptance still need observation, so no boxes have been closed.
