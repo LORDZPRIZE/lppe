@@ -10,7 +10,7 @@ const start=Date.parse("2026-12-16T21:15:00Z"),iso=dt=>new Date(start+dt).toISOS
 const row={player:"Example Player",playerId:"p",league:"NBA",eventId:"g",market:"Points",period:"Full game",
   eventStart:iso(3600000),observedAt:iso(-60000),line:15.5,tier:"standard",side:"MORE",books:2,
   quoteExpiry:start+20000,consensus:{n:2,probability:.55,agree:2,spread:.02},reference:.55,
-  quotes:[{book:"unibet",over:-120,under:105,at:iso(-60000)},{book:"fanduel",over:-125,under:110,at:iso(-60000)}],
+  quotes:[{book:"unibet",over:-120,under:105,more:.528,at:iso(-60000)},{book:"fanduel",over:-125,under:110,more:.538,at:iso(-60000)}],
   blockers:["history_unverified"]};
 
 test("large cached board is isolated from collection, cache reads never fetch a provider",async t=>{
@@ -52,7 +52,7 @@ test("large cached board is isolated from collection, cache reads never fetch a 
 });
 
 test("documented free book expansion is sport-specific and shared platforms count only once",()=>{
-  assert.equal(propLineBooks.length,15);
+  assert.equal(propLineBooks.length,17);
   assert.ok(propLineBooksFor("basketball_nba").includes("unibet"));
   assert.ok(propLineBooksFor("football_nfl").includes("thescorebet"));
   assert.ok(propLineBooksFor("baseball_mlb").includes("betus"));

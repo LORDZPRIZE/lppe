@@ -35,9 +35,10 @@ test("current-line probability research uses earlier samples only and never inve
   assert.ok(Math.abs(a.fullProbability+b.fullProbability-1)<1e-12);
 });
 test("availability hold cannot be bypassed by a duplicate source missing the athlete ID",()=>{
-  const held={...priced,playerId:"known",blockers:["availability_hold"]};
-  const alternate={...priced,player:"EXAMPLE",market:"Receiving yards"};
-  const other={...priced,player:"Other",market:"Receiving yards"};
+  const comparable={...priced,consensus:{probability:.72,n:2,agree:2,spread:.01}};
+  const held={...comparable,playerId:"known",blockers:["availability_hold"]};
+  const alternate={...comparable,player:"EXAMPLE",market:"Receiving yards"};
+  const other={...comparable,player:"Other",market:"Receiving yards"};
   const result=publishPicks({status:"current",offers:[held,alternate,other]},now);
   assert.deepEqual(result.topTen.map(o=>o.player),["Other"]);
   assert.equal(result.coverageInventory.find(o=>o.league==="NFL").topTen,1);
