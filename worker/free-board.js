@@ -193,8 +193,15 @@ export function rotateTargets(previous,slot,width,last={}) {
   const recent=coverageOrder(previous,slot);
   // A failed collector has no rows to seed the usual rotation. Retry
   // transient failures in a reserved slot, never bypass provider backoff.
+  // A carried-forward "current" report can outlive its prices. Keep
+  // genuinely fresh future boards out of today's recovery queue.
+  const freshSports=new Set();
+  for(const o of previous.offers??[]){
+    if(Date.parse(o.eventStart)>slot && fresh(o.observedAt,slot))freshSports.add(o.sport);
+  }
   const retry=Object.entries(previous.reports??{}).filter(([league,status])=>
-    Object.hasOwn(feeds,league) && /failed|timeout|unavailable|no fresh matching lines|unexpected odds format|^HTTP 5/.test(status))
+    Object.hasOwn(feeds,league) && ((status==="current" && !freshSports.has(feeds[league])) ||
+      /failed|timeout|unavailable|no fresh matching lines|unexpected odds format|^HTTP 5/.test(status)))
     .map(([league])=>feeds[league]);
   const order=[...new Set([...retry,...(previous.rotation??[]),...recent])].filter(s=>Object.values(feeds).includes(s));
   order.sort((a,b)=>(last[a]??0)-(last[b]??0));

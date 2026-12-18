@@ -133,7 +133,16 @@ test("a second sport is only requested after fresh free headroom is confirmed",a
 });
 
 test("failed sports rejoin existing rotation without retrying tomorrow-only feeds or cooldowns",()=>{
- const previous={reports:{nba:"collector failed",nfl:"current",cfb:"cooldown"},rotation:["hockey_nhl"],offers:[]};
+ const previous={reports:{nba:"collector failed",nfl:"current",cfb:"cooldown"},rotation:["hockey_nhl"],offers:[{sport:"football_nfl",observedAt:iso(-60000),eventStart:iso(86400000)}]};
  assert.deepEqual(rotateTargets(previous,t,2).targets,["basketball_nba","hockey_nhl"]);
  assert.deepEqual(rotateTargets(previous,t,1,{basketball_nba:t-900000}).targets,["hockey_nhl"]);
+});
+
+test("expired current feed gets another turn without extra slots",()=>{
+ const previous={reports:{nba:"current",nfl:"current"},rotation:["hockey_nhl"],offers:[
+   {sport:"basketball_nba",observedAt:iso(-1800000),eventStart:iso(3600000)},
+   {sport:"football_nfl",observedAt:iso(-60000),eventStart:iso(86400000)}]};
+ const {targets,rotation}=rotateTargets(previous,t,1);
+ assert.deepEqual(targets,["basketball_nba"]);
+ assert.deepEqual(rotation,["hockey_nhl","basketball_nba"]);
 });
