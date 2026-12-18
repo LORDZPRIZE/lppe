@@ -5,7 +5,7 @@ import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-
 import {makeNflSnapshot,saveNflSnapshot,readStoredNflSnapshots} from "./fanduel-nfl-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,comparePairedNBAResults,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
-import { fieldSignals, replaySubsets, batchSensitivity, AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, playerHeld, blockedPlayerIds, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, nbaReportHoldIds, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, matchupForecasts, NBA_MODEL_SOURCE, projectionCoverageStatus, useCurrentNBAProjection, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
+import { fieldSignals, replaySubsets, batchSensitivity, AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, playerHeld, blockedPlayerIds, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, nbaReportHoldIds, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, combineNBAHistory, matchupForecasts, NBA_MODEL_SOURCE, NBA_ROTATION_SOURCE, projectionCoverageStatus, useCurrentNBAProjection, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
@@ -418,8 +418,9 @@ function renderSlateCheck() {
     (warnings.join(" ") || "Confirm these games match your FanDuel contest.");
   if (sport.value==="NBA" && loadedLiveSlate?.salaryFeed) {
     const coverage=projectionCoverageStatus(pool);
+    const rotations=pool.filter(p=>p.selection!=="exclude" && p.source===NBA_ROTATION_SOURCE).length;
     byId("fdSlateCheck").textContent+=" Fresh pool coverage including experimental forecasts: "+
-      coverage.projected+"/"+coverage.eligible+" ("+(100*coverage.ratio).toFixed(1)+"%).";
+      coverage.projected+"/"+coverage.eligible+" ("+(100*coverage.ratio).toFixed(1)+"%). Includes "+rotations+" rotation estimates for limited minutes or coach decisions.";
   }
   byId("fdGames").hidden = !games.length;
   byId("fdGameList").replaceChildren(...games.map(game => {
@@ -846,10 +847,11 @@ function renderLineups(result,requested,highCeiling) {
     const slots=lineups.flatMap(l=>l.picks.map(p=>p.player));
     const fresh=projectionCoverageStatus(slots).projected;
     const historical=slots.filter(p=>p.source==="FanDuel FPPG").length;
+    const rotation=slots.filter(p=>p.source===NBA_ROTATION_SOURCE).length;
     const modeled=slots.filter(p=>p.source===NBA_MODEL_SOURCE).length;
     const fuel=slots.filter(p=>p.source==="Daily Fantasy Fuel").length;
     status.textContent+=" Fresh projections in "+fresh+"/"+slots.length+" slots ("+(100*fresh/slots.length).toFixed(1)+"%). "+
-      fuel+" Daily Fantasy Fuel, "+modeled+" experimental LPPE matchup estimates. Historical FPPG in "+historical+
+      fuel+" Daily Fantasy Fuel, "+modeled+" experimental LPPE matchup estimates, "+rotation+" experimental rotation estimates. Historical FPPG in "+historical+
       " slots."+(fresh<slots.length*0.9 ? " Below 90% coverage. Review projections before entry." : "");
   }
   if (lineups.length > 1) output.append(compareLineups(highCeiling,result.simulation));
@@ -1049,7 +1051,7 @@ async function buildCurrentLineups(news=null,{automaticBuild=false}={}) {
   return buildVerifiedLineups(news,projectionNotice);
 }
 function limitHistoricalExposure(player) {
-  if (!["FanDuel FPPG",NBA_MODEL_SOURCE].includes(player.source) || player.selection==="lock") return player;
+  if (!["FanDuel FPPG",NBA_MODEL_SOURCE,NBA_ROTATION_SOURCE].includes(player.source) || player.selection==="lock") return player;
   return {...player,maxExposure:Math.min(25,player.maxExposure??100)};
 }
 function buildVerifiedLineups(news=null,projectionNotice="") {
@@ -1573,7 +1575,7 @@ function applyMode() {
   const hint=byId("fdExposureHint");
   hint.dataset.original ??= hint.textContent;
   hint.textContent=hint.dataset.original+(sport.value==="NBA" ?
-    " For 5 or more lineups, unlocked players using historical FanDuel FPPG or experimental matchup estimates are capped at 25%." : "");
+    " For 5 or more lineups, unlocked players using historical FanDuel FPPG or experimental LPPE estimates are capped at 25%." : "");
   byId("fdDepthHint").hidden = cash || depth.value !== "deep";
   build.textContent = cash ? "Build cash lineup" : "Build GPP lineups";
   clearLineups();
@@ -2345,8 +2347,9 @@ async function refreshNBAContext(slate,initial,changes=[]) {
     return response.json();
   };
   try {
-    const [health,history,starters]=await Promise.allSettled([
-      read("?availability=1"),refreshHistory ? read(slate.salaryFeed ? "?dfs=1&slateDate="+slate.date.replaceAll("-","") : "") : Promise.resolve(null),read("?starters=1")
+    const [health,history,starters,older]=await Promise.allSettled([
+      read("?availability=1"),refreshHistory ? read(slate.salaryFeed ? "?dfs=1&slateDate="+slate.date.replaceAll("-","") : "") : Promise.resolve(null),read("?starters=1"),
+      refreshHistory && slate.salaryFeed ? read("?dfs=2&slateDate="+slate.date.replaceAll("-","")) : Promise.resolve(null)
     ]);
     if (loadedLiveSlate!==slate || sport.value!=="NBA" || Date.now()>=slateLockAt) return false;
     let changed=false;
@@ -2358,7 +2361,7 @@ async function refreshNBAContext(slate,initial,changes=[]) {
     }
     if (slate.salaryFeed && Array.isArray(history.value?.dfs) &&
         Date.parse(history.value.observedAt)>(slate.historyAt||0)) {
-      slate.dfsContext=history.value;
+      slate.dfsContext=combineNBAHistory(history.value,older.value);
       slate.historyAt=Date.parse(history.value.observedAt);
       changed=true;
     }
