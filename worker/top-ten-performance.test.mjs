@@ -24,6 +24,11 @@ test("Top 10 grades using only the tracker request already made, never adds a lo
   const snapshot={offers:[offer,{...offer,player:"Player Two",playerId:"p2",eventId:"game2",blockers:["books_disagree"]}]};
   await track(kv,snapshot,lookup,now);
   assert.equal(calls,0);
+  // Disputed props no longer enter the overall list. Preserve the
+  // ungraded second event as an earlier publication in the archive.
+  const archive=mem.get("prop-tracker/v1");
+  assert.equal(archive.topTenRows.length,1);
+  captureTopTen(archive,{topTen:[{...snapshot.offers[1],blockers:[]}]},now);
   const later={offers:[]};
   await track(kv,later,lookup,now+21600000);
   assert.equal(calls,1);

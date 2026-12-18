@@ -46,16 +46,21 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   const pool=candidates.filter(c=>day.format(Date.parse(c.line.eventStart))===day.format(now) &&
     Date.parse(c.line.eventStart)>now && c.price.until>now && c.price.spread<=.1 &&
     !["availability_hold","player_id_conflict","ambiguous_player"].includes(c.availability.reason));
-  const eligible=pool.sort((a,b)=>priority(b)-priority(a));
+  // Spend scarce lookups on comparable standard lines first. A single
+  // player log is still applied to every eligible market for that player.
+  const comparable=c=>c.offer.books>=2 && !c.line.expanded && c.line.id &&
+    !c.offer.blockers?.includes("books_disagree");
+  const eligible=pool.sort((a,b)=>Number(!!comparable(b))-Number(!!comparable(a))||priority(b)-priority(a));
   // Give each sport one turn before a second player in any sport.
   const sports=[...new Set(eligible.map(c=>c.sport))];
   const offset=Math.floor(now/1800000)%Math.max(1,sports.length);
   // Use the first existing slot for a confirmed candidate missing only
   // history. Continue rotating sports with the remaining budget.
-  const ready=eligible.find(c=>c.availability.until>now && c.price.score>=.60 &&
+  const ready=eligible.find(c=>comparable(c) && c.availability.until>now && c.price.score>=.60 &&
     c.offer.books>=2 && c.line.id && !saved.has(identity(c)));
   const leading=[...sports.slice(offset),...sports.slice(0,offset)].map(s=>
     eligible.find(c=>c.sport===s&&!saved.has(identity(c)))).filter(Boolean);
+  leading.sort((a,b)=>Number(!!comparable(b))-Number(!!comparable(a)));
   if(ready) {
     const i=leading.findIndex(c=>c.sport===ready.sport);
     if(i>=0) leading.splice(i,1);
@@ -76,6 +81,13 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
       seen.add(id);
       calls++;
       const log=await lookup(sport+"/players/"+encodeURIComponent(player)+"/games?limit=30");
+      if(line.playerId && log?.player_id && String(log.player_id)!==String(line.playerId)){
+        // Never cache a name lookup belonging to another player.
+        misses.set("player_id_conflict",(misses.get("player_id_conflict")??0)+1);
+        offer.blockers=[...new Set([...(offer.blockers??[]),"player_id_conflict"])];
+        delete offer.score;
+        continue;
+      }
       if(!Array.isArray(log?.games) || log.sport_key!==sport || normal(log.player_name)!==normal(line.player)) {
         const reason=log?.failure??(log?"history_identity_mismatch":"history_unavailable");
         misses.set(reason,(misses.get(reason)??0)+1);

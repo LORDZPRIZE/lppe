@@ -132,13 +132,31 @@ export function renderSportViews(doc,data,now,current) {
     status.textContent=!current||!(boardExpiry>t)?"Waiting for fresh board evidence.":
       !values.length?"Sport views pending the updated cached feed.":
       list.children.length+" of 10 · "+verified+" verified · "+(list.children.length-verified)+" unverified"+
-      (research?" · Experimental evidence ranking, not proven more accurate.": " · Market-ranked within sport; no forced quotas.");
+      (research?" · Experimental evidence ranking, not proven more accurate.": " · Single-book rows are research only.");
     if(current&&!research){
       const perf=(data.models?.topTenPerformance??[]).find(g=>g.label==="Sport · "+select.value.slice(6));
       if(perf)status.textContent+=" · Past overall Top 10 paper record: "+perf.n+" independent games graded"+
         (perf.n?" · "+perf.eventWins+"/"+perf.n+" won · Brier "+num(perf.brier):" · accuracy not established");
     }
   };
+  const shortcuts=doc.getElementById("sportShortcuts");
+  if(shortcuts){
+    shortcuts.replaceChildren();
+    const view=doc.getElementById("sportTopTenViews");
+    const button=(title,value)=>{
+      const b=add(doc,shortcuts,"button",title);
+      b.type="button";
+      b.onclick=()=>{
+        view.open=!!value;
+        if(value){select.value=value;show();}
+        (value?view:overall).scrollIntoView({block:"nearest"});
+      };
+    };
+    if(current){
+      button("Overall Top 10","");
+      for(const g of choices)button(g.league+" · "+g.rows.filter(r=>usable(r,now)).length,"sport:"+g.league);
+    }
+  }
   select.onchange=show;show();
   return expiry;
 }

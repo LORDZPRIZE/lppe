@@ -108,12 +108,17 @@ export async function readPropResearchFeed(env,now=Date.now()) {
 const day = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 export function publishPicks(feed,now=Date.now()) {
   const today=day.format(now),eventDays=new Map();
+  const upcoming=new Map();
   let later=0,nextEvent=null;
   const offers=feed.status==="current" ? feed.offers.filter(o=>{
     if(!fresh(o,now)) return false;
     if(!eventDays.has(o.eventStart)) eventDays.set(o.eventStart,day.format(time(o.eventStart)));
     if(eventDays.get(o.eventStart)===today) return true;
     later++;
+    const group=upcoming.get(o.league)??{league:o.league,count:0,start:o.eventStart};
+    group.count++;
+    if(time(o.eventStart)<time(group.start))group.start=o.eventStart;
+    upcoming.set(o.league,group);
     if(!nextEvent||time(o.eventStart)<time(nextEvent)) nextEvent=o.eventStart;
     return false;
   }) : [];
@@ -159,10 +164,15 @@ export function publishPicks(feed,now=Date.now()) {
       if(research.length+unique.size===10) break;
     }
   }
-  // Prefer corroborated exact prices over extreme single-book probabilities.
-  // Rank within coverage bands by the unchanged market estimate, not verification.
-  // Preserve existing safety holds, verified/lean publication, and tier separation.
-  const coverageBand=o=>Math.min(3,o.consensus.n);
+  // Avoid treating the number of books as a probability. Never alter
+  // the estimate or promote a research row to verified through sorting.
+  function evidenceBand(o) {
+    if(o.tier!=="standard")return Math.min(3,o.consensus.n);
+    if(o.consensus.n<2)return 0;
+    if(eligible(o))return 3;
+    if(o.blockers?.some(b=>["history_opposes","stats_opposes","models_disagree","research_market_unvalidated"].includes(b)))return 1;
+    return 2;
+  }
   const hardHolds=new Set(["availability_hold","player_id_conflict","ambiguous_player"]);
   const personKeys=o=>[JSON.stringify([prizePicksLeague(o.league),time(o.eventStart),String(o.player).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"")]),
     ...(o.playerId==null?[]:[JSON.stringify([prizePicksLeague(o.league),time(o.eventStart),"id:"+o.playerId])])];
@@ -173,12 +183,17 @@ export function publishPicks(feed,now=Date.now()) {
     const {probability:p,n}=o.consensus??{};
     return Object.hasOwn(topTenByTier,o.tier)&&Number.isFinite(p)&&p>0&&p<1&&Number.isInteger(n)&&n>0&&o.quoteExpiry>now&&
       Number.isFinite(o.line)&&["MORE","LESS"].includes(o.side)&&
+      (o.tier!=="standard" || (p>.5 && !o.blockers?.includes("books_disagree") &&
+        !(o.consensus.spread>.10) && !(n>=2 && o.consensus.agree*2<=n))) &&
       !personKeys(o).some(key=>hardKeys.has(key));
-  }).sort((a,b)=>coverageBand(b)-coverageBand(a)||b.consensus.probability-a.consensus.probability||
+  }).sort((a,b)=>evidenceBand(b)-evidenceBand(a)||b.consensus.probability-a.consensus.probability||
+    Number(b.confirmedUntil>now)-Number(a.confirmedUntil>now)||
+    Number(b.history?.games>=4)-Number(a.history?.games>=4)||
     b.consensus.n-a.consensus.n||b.observedAt.localeCompare(a.observedAt));
   for(const o of ordered){
     const tierRows=topTenByTier[o.tier];
-    if(tierRows.length===10) continue;
+    if(tierRows.length===10 || (o.tier==="standard" && o.consensus.n<2)) continue;
+    if(o.tier==="standard" && Array.isArray(o.quotes) && !retainedPairs(o,now).length)continue;
     const id=JSON.stringify([o.league,o.eventStart,o.playerId??o.player,o.market,o.period,o.line,o.tier]);
     if(seenTop.has(id)) continue;
     seenTop.add(id);
@@ -215,10 +230,10 @@ export function publishPicks(feed,now=Date.now()) {
   const exclusions=Object.fromEntries([...reasons].sort((a,b)=>b[1]-a[1]));
   return {funnel:funnel(feed.received??feed.offers?.length??0,offers,later,ranked,unique,now),
     leaders:leaders(picks,candidates,now),reports:feed.reports,partial:feed.partial,status:feed.status,checkedAt:feed.checkedAt,offerCount:offers.length,sports,
-    later,nextEvent,validation:feed.validation?.slice(0,24),
+    later,nextEvent,upcoming:[...upcoming.values()],validation:feed.validation?.slice(0,24),
     latestObservation:offers.map(o=>o.observedAt).sort().at(-1)??null,
     missing:commonPrizePicksLeagues.filter(s=>!sports.includes(s)),
     unranked:sports.filter(s=>!ranked.some(o=>o.league===s)),
-    coverage,historicalCoverage:feed.historicalCoverage,coverageLedger:feed.coverageLedger,coverageInventory:coverageInventory(offers,feed.reports,now,eligible,topTen),bookCoverage:sourceCoverage(offers,now),models:feed.models,focus:feed.focus,audit:feed.audit,historyStats:feed.historyStats,results:feed.results,research,exclusions,picks,topTen,topTenByTier,topTenBySport,confidenceView,topTenPolicy:"multi-book-first-v1"};
+    coverage,historicalCoverage:feed.historicalCoverage,coverageLedger:feed.coverageLedger,coverageInventory:coverageInventory(offers,feed.reports,now,eligible,topTen),bookCoverage:sourceCoverage(offers,now),models:feed.models,focus:feed.focus,audit:feed.audit,historyStats:feed.historyStats,results:feed.results,research,exclusions,picks,topTen,topTenByTier,topTenBySport,confidenceView,topTenPolicy:"verified-consensus-v2"};
 }
 

@@ -53,7 +53,7 @@ test("confidence view keeps original probability, favors better supported eviden
   const stronger={...nba,history:{games:12,hits:8},confirmedUntil:now+120000,blockers:["insufficient_games"]};
   const opposing={...nhl,blockers:["history_opposes"],modelGap:.25,consensus:{...nhl.consensus,probability:.56}};
   const board=publish([stronger,opposing]);
-  assert.equal(board.topTen[0].league,"NHL");
+  assert.equal(board.topTen[0].league,"NBA");
   assert.equal(board.confidenceView.mode,"research_only");
   assert.equal(board.confidenceView.rows[0].league,"NBA");
   assert.equal(board.confidenceView.rows[0].consensus.probability,.54);
@@ -81,4 +81,12 @@ test("selector keeps selected league across polls, labels confidence as research
   renderSportViews(d,board,now+1800000,true);assert.equal(list.children.length,0);
   assert.match(status.textContent,/Waiting for fresh/);
   renderSportViews(d,board,now,false);assert.equal(list.children.length,0);
+});
+
+test("two-book NBA outranks a weaker deep hockey board and tomorrow stays separate",()=>{
+  const strong={...nba,quotes:nba.quotes.slice(0,2),books:2,consensus:{n:2,agree:2,probability:.63,spread:.01}};
+  const board=publish([...Array.from({length:12},(_,i)=>offer("NHL","h"+i)),strong,{...nfl,eventStart:iso(86400000)}]);
+  assert.equal(board.topTen[0].league,"NBA");
+  assert.deepEqual(board.upcoming,[{league:"NFL",count:1,start:iso(86400000)}]);
+  assert.ok(!board.sports.includes("NFL"));
 });

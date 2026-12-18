@@ -43,8 +43,14 @@ test("prioritize independent multi-book evidence within each tier and fill short
     make(tier,12,.99,{consensus:{probability:.99,n:9},blockers:["availability_hold"]})
   ]);
   const data=publishPicks(feed(offers),now);
-  assert.equal(data.topTenPolicy,"multi-book-first-v1");
+  assert.equal(data.topTenPolicy,"verified-consensus-v2");
   for(const [tier,rows] of Object.entries(data.topTenByTier)){
+    if(tier==="standard"){
+      assert.equal(rows.length,9);
+      assert.equal(rows[0].consensus.n,2);
+      assert.ok(rows.every(r=>r.consensus.n>=2));
+      continue;
+    }
     assert.equal(rows.length,10);
     assert.ok(rows.slice(0,8).every(r=>r.consensus.n>=3));
     assert.ok(rows.slice(0,7).every((r,i)=>r.consensus.probability>=rows[i+1].consensus.probability));
@@ -58,8 +64,8 @@ test("prioritize independent multi-book evidence within each tier and fill short
   const nodes={},node=()=>({children:[],append(n){this.children.push(n)},replaceChildren(){this.children=[]}});
   const doc={getElementById:id=>nodes[id]??=node(),createElement:node};
   renderTopTen(doc,data,now,true);
-  assert.match(nodes.probabilityTopTenStatus.textContent,/9 multi-book · 1 single-book/);
-  assert.match(JSON.stringify(nodes.probabilityTopTen.children.at(-1)),/Single-book estimate · no independent comparison/);
+  assert.match(nodes.probabilityTopTenStatus.textContent,/9 multi-book · 0 single-book/);
+  assert.doesNotMatch(JSON.stringify(nodes.probabilityTopTen.children),/Single-book estimate/);
 });
 test("cached public Worker response delivers three distinct lists with no provider fetch",async t=>{
   t.mock.method(Date,"now",()=>now);

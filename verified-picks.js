@@ -1,4 +1,4 @@
-import {panels,evidenceLines} from "./prop-panels.js?v=walk-forward-20261215";
+import {panels,evidenceLines} from "./prop-panels.js?v=verified-consensus-20261218";
 const clock=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",
   month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
 const readable=s=>s.replaceAll("_"," ");
@@ -104,7 +104,7 @@ export function tierRows(data,tier) {
   const rows=data.topTenByTier?.[tier]??data.topTen??[];
   return Array.isArray(rows)?rows.filter(row=>row.tier===tier).slice(0,10):[];
 }
-// Current market estimates within each tier; server prioritizes independent book coverage.
+// Preserve the server order within each tier.
 function renderTier(doc,data,now,current,tier,listId,statusId) {
   const list=doc.getElementById(listId),status=doc.getElementById(statusId);
   if(!list||!status) return Infinity;
@@ -139,6 +139,7 @@ function renderTier(doc,data,now,current,tier,listId,statusId) {
   status.textContent=current?list.children.length+" of 10 · "+verified+" verified · "+(list.children.length-verified)+" unverified"+
     " · "+multiBook+" multi-book · "+singleBook+" single-book"+
     (list.children.length<10?" · Fewer current priced "+tier+" selections available.":"")+
+    (tier==="standard"&&data.topTenPolicy==="verified-consensus-v2"&&!verified?" · Research only. No verified props.":"")+
     (!data.topTenByTier?" · Tier-separated feed pending; showing matching cached rows only.":""):
     "Waiting for a fresh board. No stale estimates shown.";
   return next;
@@ -299,6 +300,12 @@ export function renderVerified(doc,data,now) {
         "Next targeted check "+clock.format(Date.parse(data.nextCoverageCheckAt)):"",
       Date.parse(data.nextScheduledCheckAt)>now?"Next scheduled scan "+clock.format(Date.parse(data.nextScheduledCheckAt)):"",
       current&&!data.offerCount&&later?"Later games stay off today’s list.":"",data.partial?"Partial coverage":""].filter(Boolean).join(" · ");
+  }
+  const future=doc.getElementById("futureSports");
+  if(future){
+    const laterOnly=current?(data.upcoming??[]).filter(g=>!data.sports.includes(g.league)&&Date.parse(g.start)>now):[];
+    future.hidden=!laterOnly.length;
+    future.textContent=laterOnly.length?"Later dates only · "+laterOnly.map(g=>g.league+" · "+g.count+" sides from "+clock.format(Date.parse(g.start))).join(" | "):"";
   }
   doc.getElementById("verifiedCoverage").textContent=current ? [
     "Fresh boards",data.sports.join(", ")||"None",

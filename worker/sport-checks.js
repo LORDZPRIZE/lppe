@@ -71,6 +71,10 @@ export function confirmed(line,roster,injuries,now) {
       entries.push({team,player});
     }
   }
+  // A matching name with a conflicting provider ID must not clear
+  // a different player via the official report fallback.
+  if(line.playerId && entries.some(({player})=>String(player.player_id)===String(line.playerId) &&
+     normal(player.player_name)!==normal(line.player))) return {reason:"player_id_conflict"};
   const exact=entries.filter(({player})=>line.playerId && String(line.playerId)===String(player.player_id));
   if(exact.length===1) entries.splice(0,entries.length,exact[0]);
   // A general injury-list entry, return date or projected starter cannot

@@ -191,7 +191,12 @@ export function coverageTarget(previous,slot) {
 }
 export function rotateTargets(previous,slot,width,last={}) {
   const recent=coverageOrder(previous,slot);
-  const order=[...new Set([...(previous.rotation??[]),...recent])].filter(s=>Object.values(feeds).includes(s));
+  // A failed collector has no rows to seed the usual rotation. Retry
+  // transient failures in a reserved slot, never bypass provider backoff.
+  const retry=Object.entries(previous.reports??{}).filter(([league,status])=>
+    Object.hasOwn(feeds,league) && /failed|timeout|unavailable|no fresh matching lines|unexpected odds format|^HTTP 5/.test(status))
+    .map(([league])=>feeds[league]);
+  const order=[...new Set([...retry,...(previous.rotation??[]),...recent])].filter(s=>Object.values(feeds).includes(s));
   order.sort((a,b)=>(last[a]??0)-(last[b]??0));
   return {targets:order.slice(0,width),rotation:order.slice(width).concat(order.slice(0,width))};
 }
@@ -626,7 +631,10 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         o.blockers=[...new Set([...(o.blockers??[]),"availability_hold"])];
         delete o.score;delete o.confirmedUntil;
       }
-      if(!offers.some(o=>o.tier==="standard"&&o.quoteExpiry>Date.now())) return;
+      const priorSports=new Set(previous.offers.filter(o=>fresh(o.observedAt,Date.now())).map(o=>o.sport));
+      if(!offers.some(o=>o.tier==="standard"&&o.quoteExpiry>Date.now()) &&
+         !offers.some(o=>o.tier==="standard" && fresh(o.observedAt,Date.now()) &&
+           !priorSports.has(o.sport))) return;
     }
     for(const o of previous.offers) if(!updated.has(o.sport) && fresh(o.observedAt,Date.now())&&Date.parse(o.eventStart)>Date.now()) offers.push(o);
     for(const [k,v] of Object.entries(previous.reports??{})) if(!Object.hasOwn(reports,k)) reports[k]=v;
