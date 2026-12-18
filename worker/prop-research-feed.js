@@ -122,6 +122,18 @@ export function publishPicks(feed,now=Date.now()) {
     if(!nextEvent||time(o.eventStart)<time(nextEvent)) nextEvent=o.eventStart;
     return false;
   }) : [];
+  const hardHolds=new Set(["availability_hold","player_id_conflict","ambiguous_player"]);
+  const personKeys=o=>[JSON.stringify([prizePicksLeague(o.league),time(o.eventStart),String(o.player).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"")]),
+    ...(o.playerId==null?[]:[JSON.stringify([prizePicksLeague(o.league),time(o.eventStart),"id:"+o.playerId])])];
+  const hardKeys=new Set(offers.filter(o=>o.blockers?.some(b=>hardHolds.has(b))).flatMap(personKeys));
+  // A conflicting source must also suppress verified-first picks, research,
+  // and downstream leader lists. Preserve the original stored snapshot.
+  if(hardKeys.size)for(let i=0;i<offers.length;i++){
+    const o=offers[i];
+    if(!o.blockers?.some(b=>hardHolds.has(b)) && personKeys(o).some(key=>hardKeys.has(key))){
+      offers[i]={...o,score:undefined,confirmedUntil:undefined,blockers:[...(o.blockers??[]),"availability_hold"]};
+    }
+  }
   const blocked=new Set(["availability_hold","player_id_conflict","ambiguous_player","books_disagree","evidence_expired"]);
   const eligible=o=>Number.isFinite(o.score)&& !o.blockers?.length &&
     [o.expiresAt,o.confirmedUntil,o.quoteExpiry].every(t=>t===undefined||t>now);
@@ -173,10 +185,6 @@ export function publishPicks(feed,now=Date.now()) {
     if(o.blockers?.some(b=>["history_opposes","stats_opposes","models_disagree","research_market_unvalidated"].includes(b)))return 1;
     return 2;
   }
-  const hardHolds=new Set(["availability_hold","player_id_conflict","ambiguous_player"]);
-  const personKeys=o=>[JSON.stringify([prizePicksLeague(o.league),time(o.eventStart),String(o.player).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"")]),
-    ...(o.playerId==null?[]:[JSON.stringify([prizePicksLeague(o.league),time(o.eventStart),"id:"+o.playerId])])];
-  const hardKeys=new Set(offers.filter(o=>o.blockers?.some(b=>hardHolds.has(b))).flatMap(personKeys));
   const topTenByTier={standard:[],goblin:[],demon:[]};
   const seenTop=new Set();
   const ordered=offers.filter(o=>{

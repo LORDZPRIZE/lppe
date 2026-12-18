@@ -5,7 +5,7 @@ import {oddsObservation,providerObservation,mergeCoverage} from "./provider-cove
 import {propLineMarkets as markets,propLineBooksFor,explorationRotation,discoverySports,freeHeadroom} from "./propline-markets.js";
 import {topTenPerformance} from "./top-ten-performance.js";
 import {marketStrength,roleScenarios} from "./prop-validation.js";
-import {openingLines,target,comparisons,environment,workload} from "./board-review.js";
+import {openingLines,target,comparisons,environment,workload,roleWorkload} from "./board-review.js";
 import {distribution,roleSplits,splits,movement,contextEstimate,rollingNBA} from "./prop-insights.js";
 import {researchQuality} from "./research-quality.js";
 import {measurements,firstPublications} from "./prop-performance.js";
@@ -479,6 +479,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
               const values=h.history.map(g=>indices.reduce((sum,j)=>sum+g.values[j],0)).filter(Number.isFinite);
               offer.opponent=line.opponent;
               offer.workload=workload(h.history,indices);
+              if(offer.tier==="standard" && price.score>.5)offer.roleWorkload=roleWorkload(h.history,indices,h.starter);
               offer.environment=environment(profiles,line.team,h.start);
               offer.opposingEnvironment=environment(profiles,line.opponent,h.start);
               offer.defense=defense.find(d=>d.club===line.opponent);

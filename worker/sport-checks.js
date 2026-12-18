@@ -5,7 +5,7 @@ import {historicalLineResearch} from "./prop-coverage-inventory.js";
 import {gameFeatures,matchup} from "./prop-matchups.js";
 import {splits,assists,distribution} from "./prop-insights.js";
 export const normal=x=>String(x??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
-const identity=o=>JSON.stringify([o.league,String(o.eventId),o.eventStart,normal(o.player),o.period,o.market,o.line]);
+const identity=o=>JSON.stringify([o.league,String(o.eventId),when(o.eventStart),normal(o.player),o.period,o.market,o.line]);
 const age=1800000;
 const when=s=>typeof s==="string" && /(?:Z|[+-]\d\d:\d\d)$/.test(s)?Date.parse(s):NaN;
 const implied=n=>n>0?100/(100+n):-n/(100-n);
@@ -14,7 +14,7 @@ export function priceIndex(quotes,now) {
   const index=new Map();
   for(const q of quotes) {
     const t=when(q.updatedAt),book=canonicalPropBook(q);
-    if(!q.eventId || !normal(q.player) || !(t<=now&&now-t<age) || !Number.isFinite(q.americanOdds) ||
+    if(!Number.isFinite(when(q.eventStart)) || !q.eventId || !normal(q.player) || !(t<=now&&now-t<age) || !Number.isFinite(q.americanOdds) ||
       Math.abs(q.americanOdds)<100 || !["MORE","LESS"].includes(q.side) || !book || book==="prizepicks") continue;
     const key=identity(q);
     if(!index.has(key)) index.set(key,new Map());
@@ -54,6 +54,10 @@ export function consensus(line,index,now) {
 export function confirmed(line,roster,injuries,now) {
   const reports=injuries?.status==="ok" && Array.isArray(injuries.records)?
     injuries.records.filter(r=>normal(r.athlete)===normal(line.player)):[];
+  const restrictions=/\b(?:minutes? (?:limit|restriction|cap)|limited minutes|restricted minutes|snap count restriction)\b/i;
+  if(reports.some(r=>restrictions.test((r.status??"")+" "+(r.details??"")) &&
+      !/\b(?:no|without) (?:a )?minutes? (?:limit|restriction|cap)\b/i.test(r.details??"")))
+    return {reason:"availability_hold",detail:"workload_restriction"};
   const adverse=reports.find(r=>!["available","active"].includes(r.statusCategory) ||
     /^(out|inactive|suspended|scratched|questionable|doubtful|probable|injured|gtd)\b/i.test(r.status));
   if(adverse) return {reason:"availability_hold",detail:adverse.statusCategory||"injury_conflict"};
@@ -75,15 +79,19 @@ export function confirmed(line,roster,injuries,now) {
   // a different player via the official report fallback.
   if(line.playerId && entries.some(({player})=>String(player.player_id)===String(line.playerId) &&
      normal(player.player_name)!==normal(line.player))) return {reason:"player_id_conflict"};
+  // Preserve an adverse declaration even when another team entry has a better ID match.
+  if(entries.some(({player})=>[player.role,player.status].some(s=>
+    /^(?:inactive|scratch(?:ed)?|out|injured|suspended|doubtful|questionable|gtd|day.to.day|game.time.decision)$/i.test(s))))
+    return {reason:"availability_hold",detail:"roster_hold"};
   const exact=entries.filter(({player})=>line.playerId && String(line.playerId)===String(player.player_id));
   if(exact.length===1) entries.splice(0,entries.length,exact[0]);
   // A general injury-list entry, return date or projected starter cannot
   // confirm participation. Accept explicit current game-specific clearance.
   const entry=entries.length===1 ? entries[0] : null;
   const rosterTime=when(entry?.team.updated_at);
-  if(entries.some(({player})=>[player.role,player.status].some(s=>
-    ["inactive","scratch","scratched","out","injured","suspended","doubtful","questionable"].includes(s))))
-    return {reason:"availability_hold",detail:"roster_hold"};
+  if(entry && line.team && line.opponent && entry.team.team_abbr &&
+      ![line.team,line.opponent].some(c=>normal(c)===normal(entry.team.team_abbr)) && line.league==="NBA")
+    return {reason:"player_id_conflict",detail:"wrong_matchup"};
   if(line.league==="NHL" && line.market==="Saves" &&
      !(entry && ["starting_goalie","goalie_starter","starter"].includes(entry.player.role) &&
        entry.team.status==="confirmed" && entry.player.status==="confirmed" &&
@@ -118,7 +126,8 @@ export function confirmed(line,roster,injuries,now) {
       ["active","available"].includes(r.statusCategory) && /^(active|available)$/i.test(r.status));
     if(cleared.length===1) {
       const row=cleared[0],t=when(row.sourceUpdatedAt),checked=when(injuries.observedAt);
-      const sameClub=!entry || normal(row.team)===normal(entry.team.team_abbr);
+      const sameClub=(!entry || normal(row.team)===normal(entry.team.team_abbr)) &&
+        (line.league!=="NBA" || !line.team || !line.opponent || [line.team,line.opponent].some(c=>normal(c)===normal(row.team)));
       if(sameClub && (!projected || t>=rosterTime) && t<=now && checked<=now && now-Math.min(t,checked)<age)
         return {until:Math.min(t,checked)+age,club:row.team,playerId:line.playerId,source:"Game report available"};
     }

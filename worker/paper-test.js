@@ -31,6 +31,8 @@ function sample(rows,now){
  return {primary:{...s,interval:wilsonInterval(s.wins,s.graded)},all:summarize(rows),
    overdue:rows.filter(r=>!r.result&&now-Date.parse(r.event_start)>86400000).length,
    calibration:breakdown(primary,r=>r.p<.5?"<50%":r.p<.55?"50–<55%":r.p<.6?"55–<60%":r.p<.65?"60–<65%":r.p<.7?"65–<70%":"70%+"),
+   directions:breakdown(primary,r=>r.side),
+   marketDirections:breakdown(primary,r=>r.sport+" · "+r.market+" · "+r.side),
    sports:breakdown(rows,r=>r.sport),markets:breakdown(rows,r=>r.sport+" · "+r.market),
    books:breakdown(rows,r=>r.books>=3?"3+ books":r.books===2?"2 books":"1 book"),
    verification:breakdown(rows,r=>r.verified?"Verified":"Unverified")};

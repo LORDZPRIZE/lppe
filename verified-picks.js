@@ -75,6 +75,10 @@ function explain(doc,li,row,now) {
   }
   const gap=row.lineComparison;
   if(gap?.until>now) note("Median line "+gap.median+" at "+gap.count+" books · "+Math.abs(gap.gap)+" "+(gap.gap>0?"easier":"harder")+" on this side. Prices may differ.");
+  if(row.roleWorkload){
+    const w=row.roleWorkload;
+    note("Research only · "+w.n+" prior "+(w.starter?"starts":"bench games")+" · "+w.minutes.toFixed(1)+" median minutes · "+w.per36.toFixed(1)+" per 36 minutes · "+w.forecast.toFixed(1)+" projected");
+  }
   if(row.workload) note("Recent workload · "+row.workload.minutes.toFixed(1)+" projected minutes · "+row.workload.forecast.toFixed(1)+" at that workload");
   for(const [label,a] of [["Team",row.environment],["Opponent",row.opposingEnvironment]]) if(a)
     note(label+" · "+a.pace.toFixed(1)+" estimated possessions per game · margin of 15+ in "+a.large+" of "+a.n+" recent regulation games");
@@ -139,7 +143,7 @@ function renderTier(doc,data,now,current,tier,listId,statusId) {
   status.textContent=current?list.children.length+" of 10 · "+verified+" verified · "+(list.children.length-verified)+" unverified"+
     " · "+multiBook+" multi-book · "+singleBook+" single-book"+
     (list.children.length<10?" · Fewer current priced "+tier+" selections available.":"")+
-    (tier==="standard"&&data.topTenPolicy==="verified-consensus-v2"&&!verified?" · Research only. No verified props.":"")+
+    (tier==="standard"&&data.topTenPolicy==="verified-consensus-v2"&&!verified?" · NO PLAY · No verified standard props. Research only.":"")+
     (!data.topTenByTier?" · Tier-separated feed pending; showing matching cached rows only.":""):
     "Waiting for a fresh board. No stale estimates shown.";
   return next;
@@ -151,8 +155,22 @@ export function renderTopTen(doc,data,now,current) {
 // All-hit entry math, not individual PrizePicks payout odds. Never invent a payout.
 export function entryPayoutEstimate(rows,multiplier,now) {
   if(!Array.isArray(rows)||rows.length<2||rows.length>6) return {error:"Select 2–6 current lines."};
-  const events=new Set();
+  const events=new Set(),people=new Set(),clubs=new Set();
+  const norm=v=>String(v??"").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]/g,"");
   for(const row of rows) {
+    if(!row || !norm(row.player) || !row.league || row.blockers?.some(b=>["availability_hold","player_id_conflict","ambiguous_player","books_disagree"].includes(b)))
+      return {error:"Remove held, disputed or unidentified selections."};
+    const ids=[norm(row.player),...(row.playerId?["id:"+row.playerId]:[])];
+    for(const id of ids){
+      const k=JSON.stringify([row.league,id]);
+      if(people.has(k))return {error:"Select different players. Repeated player outcomes can be correlated."};
+      people.add(k);
+    }
+    for(const club of new Set([row.team,row.opponent].map(norm).filter(Boolean))){
+      const k=JSON.stringify([row.league,Date.parse(row.eventStart),club]);
+      if(clubs.has(k))return {error:"These events share a team and start time. Check for duplicate games."};
+      clubs.add(k);
+    }
     if(!row.eventId||Math.abs(row.line%1)!==.5||sideEstimate(row,now)==="Market estimate unavailable")
       return {error:"A selection is expired or is missing an exact event or half-point line."};
     const key=JSON.stringify([row.league,String(row.eventId)]);
@@ -163,10 +181,12 @@ export function entryPayoutEstimate(rows,multiplier,now) {
   if(!Number.isFinite(probability)||probability<=0) return {error:"Unable to calculate this probability."};
   const breakEven=1/probability;
   if(!Number.isFinite(breakEven)) return {error:"Unable to calculate a finite break-even payout."};
-  const result={probability,breakEven};
+  const research=rows.some(r=>!r.verified||r.consensus.n<2||r.blockers?.length||
+    !(r.confirmedUntil>now && r.expiresAt>now));
+  const result={probability,breakEven,research};
   if(!Number.isFinite(multiplier)||multiplier<1) return result;
   const net=probability*multiplier-1;
-  return {...result,net:Number.isFinite(net)?net:null};
+  return {...result,required:1/multiplier,net:Number.isFinite(net)?net:null};
 }
 
 export function renderVerified(doc,data,now) {
@@ -238,6 +258,12 @@ export function renderVerified(doc,data,now) {
   ).join(" | ")||"No tracked pregame selections yet.";
   if(results && data.models) {
     const m=data.models;
+    const archive=m.gradingQueue?.archive;
+    if(archive)results.textContent+=" | Scheduled paper archive · "+clock.format(archive.at)+" · "+archive.status+
+      " · "+(archive.supported??0)+" of "+archive.listed+" eligible · "+(archive.inserted??0)+" new · repeated selections keep their first record";
+    if(m.gradingQueue?.settlementError)results.textContent+=" | Settlement archive failed. Recheck before interpreting the results.";
+    if(m.closing?.n)results.textContent+=" | Same-line price movement · "+m.closing.n+" selections · "+m.closing.points.toFixed(2)+" percentage points on average from capture to last observation within 30 minutes of start";
+    for(const a of m.roles??[])results.textContent+=" | NBA "+a.market+" · "+a.n+" paired finals · mean absolute error for minutes "+a.baseline.toFixed(2)+" vs role "+a.role.toFixed(2);
     if(m.byPublication?.verified) {
       const v=m.byPublication.verified;
       results.textContent+=" | First verified per market including promotions · "+v.win+" won, "+v.loss+" lost, "+v.pending+" pending, "+v.push+" ties, "+(v.void??0)+" void, "+v.unresolved+" unresolved";
@@ -353,7 +379,9 @@ if (typeof document!=="undefined") {
     const result=entryPayoutEstimate(rows,payoutInput.valueAsNumber,Date.now());
     if(result.error){payoutOutput.textContent=result.error;return;}
     const money=x=>x.toFixed(2),pct=x=>(100*x).toFixed(1)+"%";
-    payoutOutput.textContent="Estimated all-hit chance "+pct(result.probability)+
+    payoutOutput.textContent=(result.research?"Research only · unverified evidence · ":"")+
+      "Assuming independent outcomes · estimated all-hit chance "+pct(result.probability)+
+      (result.required?" · Required at this payout "+pct(result.required):"")+
       " · Break-even total payout "+money(Math.ceil(result.breakEven*100)/100)+"×"+
       (Number.isFinite(result.net)?" · Estimated net return "+pct(result.net)+" of stake (not validated)":
         " · Enter the exact displayed payout to compare estimated net return.");
@@ -364,6 +392,8 @@ if (typeof document!=="undefined") {
     const rows=current?tierPanels.flatMap(([tier])=>tierRows(data,tier)).filter(row=>
       row.eventId&&Math.abs(row.line%1)===.5&&sideEstimate(row,now)!=="Market estimate unavailable"):[];
     const signature=JSON.stringify(rows.map(r=>[r.league,r.eventId,r.eventStart,r.playerId??r.player,r.market,r.side,r.line,r.period,r.tier,r.consensus.probability,r.quoteExpiry,r.observedAt]));
+    // Even unchanged prices can acquire an injury hold or lose clearance.
+    payoutRows=rows;
     if(signature!==payoutSignature) {
       payoutSignature=signature;payoutRows=rows;payoutChoices.replaceChildren();payoutInput.value="";
       rows.forEach((row,i)=>{
