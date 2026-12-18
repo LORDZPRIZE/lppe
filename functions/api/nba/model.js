@@ -32,7 +32,7 @@ async function cachedNBA(request, path, seconds, load) {
   return data;
 }
 
-function playerBoxScores(summary) {
+function playerBoxScores(summary,includeFantasy=false) {
   if (!Array.isArray(summary.boxscore?.players)) throw new Error("Missing NBA box scores");
   const results = [];
   for (const team of summary.boxscore.players) {
@@ -47,13 +47,29 @@ function playerBoxScores(summary) {
         const played = minutes + seconds / 60;
         const counts = [points,rebounds,assists,String(threePointers).split("-")[0]];
         if (!(played > 0 && played <= 68) || seconds < 0 || seconds >= 60 || counts.some(value => !/^\d+$/.test(value))) continue;
-        results.push({id:row.athlete.id,player:row.athlete.displayName,
+        const extra=["steals","blocks","turnovers"].map(k=>row.stats?.[group.keys.indexOf(k)]);
+        const fd=extra.every(v=>/^\d+$/.test(v)) ?
+          Number(points)+1.2*rebounds+1.5*assists+3*(Number(extra[0])+Number(extra[1]))-extra[2] : null;
+        results.push({...(includeFantasy?{fd}:{}),id:row.athlete.id,player:row.athlete.displayName,
           team:team.team.abbreviation,minutes:played,starter:row.starter,values:counts.map(Number)});
       }
     }
   }
   if (!results.length) throw new Error("Missing NBA player stats");
   return results;
+}
+
+function impliedPoints(game) {
+  const competition=game.competitions?.[0];
+  const line=competition?.odds?.[0];
+  if (!Number.isFinite(line?.overUnder) || line.overUnder<150 || line.overUnder>320 ||
+      !Number.isFinite(line.spread) || Math.abs(line.spread)>40) return null;
+  const result={};
+  for (const side of competition.competitors) {
+    if (!["home","away"].includes(side.homeAway)) return null;
+    result[nbaTeamCode(side.team?.abbreviation)]=(line.overUnder+(side.homeAway==="home"?-1:1)*line.spread)/2;
+  }
+  return result;
 }
 
 function slateGames(events,today,through,part) {
@@ -97,7 +113,10 @@ async function recentNBA(request, now, part, matchup = null) {
   const dates = [...new Set(Array.from({length:matchup?22:15},(_,day) => nbaDate(now + (1-day) * 86400000)))];
   const today = pacificSlate.format(now);
   const through = pacificSlate.format(now + 36*3600000);
-  const scope = matchup ? "matchup/"+matchup : part ?? "all";
+  const dfs=!matchup && part===null && new URL(request.url).searchParams.get("dfs")==="1";
+  const target=new URL(request.url).searchParams.get("slateDate");
+  const day=dfs && [nbaDate(now),nbaDate(now+86400000)].includes(target) ? target : null;
+  const scope = dfs ? "dfs-v2-"+(day??"all") : matchup ? "matchup/"+matchup : part ?? "all";
   const cachePath = "model-v15/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + scope;
   return cachedNBA(request,cachePath,900,async () => {
     const boards = await Promise.allSettled(dates.map(date => getJson(espnNBA + "/scoreboard?dates=" + date)));
@@ -107,9 +126,10 @@ async function recentNBA(request, now, part, matchup = null) {
     const days = boards.filter(board => board.status === "fulfilled" && Array.isArray(board.value.events));
     const regular = game => [2,3].includes(game.season?.type);
     const schedule = slateGames(days.flatMap(board => board.value.events),today,through,part)
-      .filter(game => Date.parse(game.date) > now && game.status?.type?.state === "pre")
+      .filter(game => (!day || nbaDate(Date.parse(game.date))===day) && Date.parse(game.date) > now && game.status?.type?.state === "pre")
       .map(game => ({
         id:game.id,start:game.date,
+        ...(dfs ? {implied:impliedPoints(game)} : {}),
         teams:(game.competitions?.[0]?.competitors || []).map(entry => entry.team?.abbreviation).filter(Boolean)
       })).filter(game => game.teams.length === 2 && (!matchup || matchupKey(game.teams)===matchup));
     const teams = new Set(schedule.flatMap(game => game.teams.map(nbaTeamCode)));
@@ -132,16 +152,16 @@ async function recentNBA(request, now, part, matchup = null) {
       await Promise.all(games.slice(offset,offset+6).map(async game => {
         try {
           const summary=await getJson(espnNBA + "/summary?event=" + encodeURIComponent(game.id));
-          const rows = playerBoxScores(summary);
+          const rows = playerBoxScores(summary,dfs);
           profiles.push(...gameProfile(summary,game,nbaTeamCode));
           const absent=new Map(summary.boxscore.players.map(group=>[nbaTeamCode(group.team.abbreviation),
             (group.statistics??[]).flatMap(stat=>(stat.athletes??[]).filter(a=>a.didNotPlay===true&&a.athlete?.displayName).map(a=>a.athlete.displayName))]));
-          for (const {id,player,team,minutes,starter,values} of rows) {
+          for (const {id,player,team,minutes,starter,values,fd} of rows) {
             if (!teams.has(nbaTeamCode(team))) continue;
             const key = id + ":" + nbaTeamCode(team);
             if (!players.has(key)) players.set(key,{id:String(id),player,team,games:[]});
             const opponent = game.competitions?.[0]?.competitors?.find(entry => nbaTeamCode(entry.team?.abbreviation) !== nbaTeamCode(team));
-            players.get(key).games.push({date:game.date,minutes,starter,values,opponent:opponent?.team?.abbreviation,
+            players.get(key).games.push({date:game.date,minutes,starter,values,...(dfs?{fd}:{}),opponent:opponent?.team?.abbreviation,
               inactive:absent.get(nbaTeamCode(team)),home:opponent?.homeAway==="away"?true:opponent?.homeAway==="home"?false:undefined});
           }
         } catch {
@@ -149,7 +169,12 @@ async function recentNBA(request, now, part, matchup = null) {
         }
       }));
     }
-    return {profiles,defenses:defenses(days.flatMap(board=>board.value.events),now,nbaTeamCode),players:[...players.values()].map(player => ({
+    // Keep the four-game threshold for prop research. The DFS model shrinks sparse samples separately.
+    const detail=dfs ? {observedAt:new Date(now).toISOString(),dfs:[...players.values()].map(({player,team,games})=>({
+      player,team,games:pregameObservations(games,now,{limit:6}).filter(g=>Number.isFinite(g.fd))
+        .map(({date,minutes,starter,fd})=>({date,minutes,starter,fd}))
+    })).filter(p=>p.games.length)} : {};
+    return {...detail,profiles,defenses:defenses(days.flatMap(board=>board.value.events),now,nbaTeamCode),players:[...players.values()].map(player => ({
       ...player,games:pregameObservations(player.games,now,{limit:6,windowDays:matchup?21:14})
     })).filter(player => player.games.length >= 4 && (!matchup || pregameObservations(player.games,now).length>=2)),schedule,part,partial};
   });
