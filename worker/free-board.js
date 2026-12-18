@@ -11,9 +11,9 @@ import {researchQuality} from "./research-quality.js";
 import {measurements,firstPublications} from "./prop-performance.js";
 import {track,replayThresholds} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
-import {normal,priceIndex,consensus,confirmed,evaluate} from "./sport-checks.js";
+import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
-import {slotHasFreeQuota,latestLiveAvailability,PROPLINE_SPORTS} from "./player-availability.js";
+import {slotHasFreeQuota,latestLiveAvailability,latestLiveAvailabilitySnapshot,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team,canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
 import {readPropResearchFeed} from "./prop-research-feed.js";
 
@@ -25,6 +25,49 @@ const active=o=>o && !o.suspended_at && !o.suspended && !o.is_suspended && !o.re
 
 function contextHold(line,holds) {
   return holds.some(r=>normal(r.player)===normal(line.player)&&Date.parse(r.eventStart)===Date.parse(line.eventStart));
+}
+
+// Retained odds can survive a single-sport refresh, while an independent
+// scheduled injury poll covers all eight leagues. Apply fresh adverse
+// evidence before publication or archival, even if the odds were not fetched
+// again. This is one shared KV snapshot read (up to four existing slot keys),
+// not a provider request. Never grant new clearance here.
+export async function recheckRetainedAvailability(env,offers,now=Date.now()) {
+  const sports=new Map(Object.entries(PROPLINE_SPORTS).map(([league,sport])=>[sport,league]));
+  if(!offers.some(o=>sports.has(o.sport)))return offers;
+  const snapshot=await latestLiveAvailabilitySnapshot(env,now);
+  if(!fresh(snapshot?.observedAt,now))return offers;
+  const indexes=new Map();
+  for(const [sport,league] of sports) {
+    const report=snapshot.reports?.[league];
+    if(!report)continue;
+    const names=new Map(),ids=new Map();
+    if(report.status==="ok"&&Array.isArray(report.records))for(const r of report.records) {
+      const reason=availabilityReportHold(r);
+      if(!reason && !(league==="nba"&&r.official&& !/^available$/i.test(r.official.status)))continue;
+      const add=(index,k)=>{if(k){if(!index.has(k))index.set(k,[]);index.get(k).push({r,reason});}};
+      add(names,normal(r.athlete));add(ids,r.athleteId==null?"":String(r.athleteId));
+    }
+    indexes.set(sport,{report,names,ids});
+  }
+  for(let i=0;i<offers.length;i++) {
+    const o=offers[i],index=indexes.get(o.sport);
+    if(!index)continue;
+    const evidence=[...(index.names.get(normal(o.player))??[]),
+      ...(o.playerId==null?[]:index.ids.get(String(o.playerId))??[])];
+    const hold=evidence.find(({r,reason})=>
+      (!r.eventId || o.eventId==null || String(r.eventId)===String(o.eventId)) &&
+      (reason || (r.official && Date.parse(r.official.game)===Date.parse(o.eventStart))));
+    const newerFailure=(index.report.status!=="ok" || !Array.isArray(index.report.records)) && Number.isFinite(o.confirmedUntil) &&
+      Date.parse(snapshot.observedAt)>o.confirmedUntil-1800000;
+    if(!hold && !newerFailure)continue;
+    const blocker=hold?"availability_hold":"injury_report_unavailable";
+    const blocked={...o,blockers:[...new Set([...(o.blockers??[]),blocker])],
+      rosterIssue:hold?(hold.reason??"nba_official_"+String(hold.r.official.status).toLowerCase()):blocker};
+    delete blocked.score;delete blocked.confirmedUntil;delete blocked.clearance;
+    offers[i]=blocked;
+  }
+  return offers;
 }
 
 export function parseSport(rows,leagueKey,now,relevantOnly=false) {
@@ -649,6 +692,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     const priorHolds=await env.PRIZEPICKS_BOARD.get("roster-holds/v1","json");
     for(const [k,v] of Object.entries(priorHolds??{})) if(!holds[k]) holds[k]=v;
   }
+  await recheckRetainedAvailability(env,offers,Date.now());
   try {
     const prior=previous??await env.PRIZEPICKS_BOARD.get(key,"json");
     if(Array.isArray(prior?.offers)) {movement(offers,prior.offers);openingLines(offers,prior.offers);}
@@ -709,6 +753,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const native=flatten(rows,rows.map(row=>evidence.get(row.id)),now);
   const live=fresh(snapshot?.checkedAt,now);
   const supplemental=live&&Array.isArray(snapshot.offers)?snapshot.offers.filter(o=>fresh(o.observedAt,now) && Date.parse(o.eventStart)>now):[];
+  await recheckRetainedAvailability(env,supplemental,now);
   const offers=[...native,...supplemental];
   // Keep the independent paper record readable after the overnight board expires.
   let archive;
