@@ -164,6 +164,20 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   const due=new Map(),last=new Map();
   const fullRows=state.rows.filter(r=>validTrackedEvent(r,now));
   const topRows=(state.topTenRows??[]).filter(r=>validTrackedEvent(r,now));
+  // Include games unique to the immutable archive in the same one-box budget.
+  const paperChecks=Object.fromEntries(Object.entries(state.paperChecks??{}).filter(([,at])=>
+    Number.isFinite(at)&&at<=now&&now-at<6*hour));
+  state.paperChecks=paperChecks;
+  if(grade&&allowTopTenOnly&&historyDb){
+    try{
+      const {results}=await historyDb.prepare(`SELECT sport,event_id AS eventId,event_start AS eventStart,
+        MIN(captured_at) AS capturedAt FROM pp_paper_latest_results
+        WHERE result IS NULL AND event_start>=? AND event_start<?
+        GROUP BY sport,event_id,event_start ORDER BY event_start LIMIT 256`)
+        .bind(new Date(now-72*hour).toISOString(),new Date(now-5*hour).toISOString()).all();
+      for(const r of results)if(validTrackedEvent(r,now))topRows.push({...r,result:"pending",lastCheck:paperChecks[eventKey(r)]});
+    }catch{console.log("Paper queue unavailable; retaining existing grading queue");}
+  }
   for(const r of [...fullRows,...topRows]) {
     const k=eventKey(r);
     if(Number.isFinite(r.lastCheck)&&r.lastCheck<=now)last.set(k,Math.max(last.get(k)??0,r.lastCheck));
@@ -180,6 +194,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   const grading={dueEvents:queued.length,attempted:false,topTenOnly:false};
   if(grade && first) {
     grading.attempted=true;grading.topTenOnly=!queued[0].primary;
+    paperChecks[eventKey(first)]=now;
     const box=await lookup(first.sport+"/events/"+first.eventId+"/stats");
     try {await archivePaperSettlements(historyDb,box,now,settle);}
     catch {console.log("Paper settlement archive unavailable; KV grading continues");}

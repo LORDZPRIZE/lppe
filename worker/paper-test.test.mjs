@@ -40,3 +40,20 @@ test("real archive migration, first capture, grade corrections, public routes an
  assert.equal((await paperReport(db,now)).tiers.standard.forward.primary.losses,0);
  assert.equal((await worker.fetch(new Request("https://fixture.example/api/paper-test"),{})).status,503);
 });
+import {track} from "./pick-tracker.js";
+test("D1-only alternate games share one scheduled free lookup, cooldown and final grading",async()=>{
+ const sqlite=new DatabaseSync(":memory:");
+ sqlite.exec(readFileSync(new URL("../research-history/0001-paper-archive.sql",import.meta.url),"utf8"));
+ const db={prepare:sql=>({bind:(...p)=>({all:()=>({results:sqlite.prepare(sql).all(...p)}),run:()=>({meta:sqlite.prepare(sql).run(...p)})})}),batch:xs=>xs.map(x=>x.run())};
+ const offer={...row,tier:"demon",player:"Test Player",playerId:"id1",eventId:"e1",league:"NHL",eventStart:row.event_start,observedAt:row.observed_at,quoteExpiry:start+2000,period:"Full game",consensus:{n:2,probability:.65}};
+ await archivePaperForecasts(db,{topTenByTier:{demon:[offer]}},start);
+ const kv=new Map();kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+ const calls=[],time=start+7*3600000;
+ const lookup=async path=>{calls.push(path);return calls.length===1?null:{id:"e1",sport_key:row.sport,commence_time:row.event_start,status:"final",stats:[{player_id:"id1",player_name:"Test Player",stat_type:"shots_on_goal",stat_value:4}]}};
+ const run=(at,free)=>track(kv,{offers:[],checkedAt:new Date(at).toISOString()},lookup,at,true,db,free);
+ await run(time,false);assert.equal(calls.length,0);
+ await run(time,true);await run(time+900000,true);assert.equal(calls.length,1);
+ await run(time+7*3600000,true);assert.equal(calls.length,2);
+ assert.equal(sqlite.prepare("SELECT result FROM pp_paper_latest_results").get().result,"win");
+ sqlite.close();
+});

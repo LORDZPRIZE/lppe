@@ -1006,7 +1006,7 @@ export default {
       app:"LPPE",status:"online",version:"0.7",revision:env.LPPE_VERSION?.id ?? null,tag:env.LPPE_VERSION?.tag ?? null,paperHistoryConfigured:Boolean(env.PRIZEPICKS_HISTORY_DB),message:"LPPE API is running"});
     if(path==="/paper-test"||path==="/api/paper-test"){
       try {
-        const report=await paperReport(env.PRIZEPICKS_HISTORY_DB);
+        const report=await paperReport(env.PRIZEPICKS_HISTORY_DB,Date.now(),env.PRIZEPICKS_BOARD);
         if(path==="/api/paper-test")return json(report);
         return new Response(paperPage(report,new URL(request.url).searchParams),{headers:{
           "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",

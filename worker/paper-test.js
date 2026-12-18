@@ -1,3 +1,4 @@
+import {topTenPerformance} from "./top-ten-performance.js";
 import {wilsonInterval} from "../fanduel-contest-metrics.js";
 import {propModelVersion} from "./prop-validation.js";
 
@@ -62,9 +63,9 @@ export function report(rows,now){
  return {model:propModelVersion,start,asOf:now,lastCapture:valid.at(-1)?.captured_at??null,rejected,disputed,tiers};
 }
 let cache;
-export async function paperReport(db,now=Date.now()){
+export async function paperReport(db,now=Date.now(),kv=null){
  if(!db)throw Error("Missing archive");
- if(cache?.db===db&&now>=cache.time&&now-cache.time<60000)return cache.value;
+ if(cache?.db===db&&cache.kv===kv&&now>=cache.time&&now-cache.time<60000)return cache.value;
  const {results}=await db.prepare(query).bind(propModelVersion).all();
  const value=report(results,now);
  cache={db,time:now,value};
