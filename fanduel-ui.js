@@ -5,7 +5,7 @@ import {makeCfbSnapshot,saveCfbSnapshot,readStoredCfbSnapshots} from "./fanduel-
 import {makeNflSnapshot,saveNflSnapshot,readStoredNflSnapshots} from "./fanduel-nfl-snapshot.js";
 import {enteredNBAIds,reconcileNBAEntries,reviewPlayerCeilings,ownershipReview,comparePairedNBAResults,pairHeldOut,readNBAArchive,summarizeTop3Pairs} from "./fanduel-nba-review.js";
 import { addRotations, nbaRoleProjections } from "./fanduel-nba-tournament.js";
-import { fieldSignals, replaySubsets, batchSensitivity, AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, playerHeld, blockedPlayerIds, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, nbaReportHoldIds, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, projectionCoverageStatus, useCurrentNBAProjection, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
+import { fieldSignals, replaySubsets, batchSensitivity, AVAILABILITY_SYNC_MAX_AGE_MS, availabilityHold, playerHeld, blockedPlayerIds, availabilityHoldIds, availabilityLeagueForSport, availabilitySyncFreshness, automaticSlateChoice, cfbMatchupIssue, matchName, nameVariant, nbaReportHoldIds, samePlayerName, teamCode, applyPlayerProjections, importPlayers, inspectSalaryCSV, parseCSV, profiles, matchupForecasts, NBA_MODEL_SOURCE, projectionCoverageStatus, useCurrentNBAProjection, scoreSavedBuilds, reviewContest, summarizeReviewExport, reviewCSV, unavailable } from "./fanduel-optimizer.js";
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1});
@@ -280,10 +280,11 @@ function poolForBuild() {
   const now = Date.now();
   const useProjection = sport.value === "NBA" && loadedLiveSlate?.salaryFeed;
   const blocked=blockedPlayerIds(players);
-  return players.map(player => {
+  const pool=players.map(player => {
     if (blocked.has(player.id) || heldByAvailability(player)) return {...player,selection:"exclude"};
     return useProjection ? useCurrentNBAProjection(player,now) : player;
   });
+  return useProjection ? matchupForecasts(pool,loadedLiveSlate.dfsContext,now) : pool;
 }
 function availabilityLabel(player) {
   if (availabilityHolds.has(player.id)) return "Held by PropLine availability report";
@@ -406,7 +407,8 @@ function checkSlate(pool, profile, selectedSport) {
 
 function renderSlateCheck() {
   const profile = profiles[sport.value];
-  const {eligible,games,warnings} = checkSlate(poolForBuild(),profile,sport.value);
+  const pool=poolForBuild();
+  const {eligible,games,warnings} = checkSlate(pool,profile,sport.value);
   byId("fdQuestionableHint").hidden = !avoidQuestionable.checked;
   const slateName = loadedLiveSlate?.name || importedSlateName;
   byId("fdSlateCheck").textContent = (slateName ? slateName+" · " : "") +
@@ -414,6 +416,11 @@ function renderSlateCheck() {
     (games.length ? games.length + " listed games" : "game details unavailable") + " · " +
     dollars.format(profile.salaryCap) + " cap · " + profile.roster.length + " roster slots. " +
     (warnings.join(" ") || "Confirm these games match your FanDuel contest.");
+  if (sport.value==="NBA" && loadedLiveSlate?.salaryFeed) {
+    const coverage=projectionCoverageStatus(pool);
+    byId("fdSlateCheck").textContent+=" Fresh pool coverage including experimental forecasts: "+
+      coverage.projected+"/"+coverage.eligible+" ("+(100*coverage.ratio).toFixed(1)+"%).";
+  }
   byId("fdGames").hidden = !games.length;
   byId("fdGameList").replaceChildren(...games.map(game => {
     const item = document.createElement("li");
@@ -435,11 +442,12 @@ function renderPlayerRows() {
   const body = byId("fdPlayers");
   body.replaceChildren();
   const query = search.value.trim().toLowerCase();
+  const estimates=new Map(poolForBuild().map(p=>[p.id,p]));
   const visible = players.filter(player =>
     (player.name+" "+player.team).toLowerCase().includes(query) &&
     (!positionFilter.value || player.positions.includes(positionFilter.value)) &&
     (!selectionFilter.value || player.selection === selectionFilter.value));
-  visible.sort((a,b) => sortPlayers[playerSort.value](a,b) || a.name.localeCompare(b.name));
+  visible.sort((a,b) => sortPlayers[playerSort.value](estimates.get(a.id),estimates.get(b.id)) || a.name.localeCompare(b.name));
   const lastPage = Math.max(0,Math.ceil(visible.length/playersPerPage)-1);
   playerPage = Math.min(playerPage,lastPage);
   const first = playerPage*playersPerPage;
@@ -457,17 +465,18 @@ function renderPlayerRows() {
     const meta = document.createElement("small");
     meta.className = "player-mobile-meta";
     const injury = availabilityLabel(player);
-    const projectionAt = Date.parse(player.projectionUpdatedAt);
+    const estimate=estimates.get(player.id);
+    const projectionAt = Date.parse(estimate.projectionUpdatedAt);
     const projectionAge = Date.now() - projectionAt;
-    const projectionSource = player.source ? player.source + (Number.isFinite(projectionAt) ?
+    const projectionSource = estimate.source ? estimate.source + (Number.isFinite(projectionAt) ?
       " · "+new Date(projectionAt).toLocaleString()+(projectionAge > 7200000 ? " · stale" : "") :
-      player.source === "FanDuel FPPG" ? " · historical average" : " · update time unknown") : "Missing projection";
+      estimate.source === "FanDuel FPPG" ? " · historical average" : " · update time unknown") : "Missing projection";
     meta.textContent = [player.positions.join("/"),player.team,injury,projectionSource]
       .filter(Boolean).join(" · ");
     nameCell.append(meta);
     for (const [value,desktopOnly] of [
       [player.positions.join("/"),true],[player.team,true],[dollars.format(player.salary),false],
-      [Number.isFinite(player.points) ? player.points.toFixed(1) : "—",false],
+      [Number.isFinite(estimate.points) ? estimate.points.toFixed(1) : "—",false],
       [projectionSource,true],[injury,true]
     ]) {
       const cell = row.insertCell();
@@ -837,7 +846,10 @@ function renderLineups(result,requested,highCeiling) {
     const slots=lineups.flatMap(l=>l.picks.map(p=>p.player));
     const fresh=projectionCoverageStatus(slots).projected;
     const historical=slots.filter(p=>p.source==="FanDuel FPPG").length;
-    status.textContent+=" Fresh projections in "+fresh+"/"+slots.length+" slots. Historical FPPG in "+historical+
+    const modeled=slots.filter(p=>p.source===NBA_MODEL_SOURCE).length;
+    const fuel=slots.filter(p=>p.source==="Daily Fantasy Fuel").length;
+    status.textContent+=" Fresh projections in "+fresh+"/"+slots.length+" slots ("+(100*fresh/slots.length).toFixed(1)+"%). "+
+      fuel+" Daily Fantasy Fuel, "+modeled+" experimental LPPE matchup estimates. Historical FPPG in "+historical+
       " slots."+(fresh<slots.length*0.9 ? " Below 90% coverage. Review projections before entry." : "");
   }
   if (lineups.length > 1) output.append(compareLineups(highCeiling,result.simulation));
@@ -1037,7 +1049,7 @@ async function buildCurrentLineups(news=null,{automaticBuild=false}={}) {
   return buildVerifiedLineups(news,projectionNotice);
 }
 function limitHistoricalExposure(player) {
-  if (player.source!=="FanDuel FPPG" || player.selection==="lock") return player;
+  if (!["FanDuel FPPG",NBA_MODEL_SOURCE].includes(player.source) || player.selection==="lock") return player;
   return {...player,maxExposure:Math.min(25,player.maxExposure??100)};
 }
 function buildVerifiedLineups(news=null,projectionNotice="") {
@@ -1439,8 +1451,8 @@ async function loadPublicPool(listOnly = false,savedPool = null,savedMain = "",{
         players.length+"/"+data.listedPlayerCount+")." : "";
     const estimateSummary = coverage ?
       " Daily Fantasy Fuel projections matched "+coverage.matched+" of "+coverage.eligible+
-      " available players (updated "+new Date(coverage.updatedAt).toLocaleTimeString()+"). Other players use FanDuel FPPG when available." :
-      data.poolType === "salary feed" ? " Uses historical FPPG." : " Uses the public preview, which may omit players.";
+      " available players (updated "+new Date(coverage.updatedAt).toLocaleTimeString()+"). Remaining players use experimental LPPE matchup estimates when supported, then historical FPPG." :
+      data.poolType === "salary feed" ? (sport.value==="NBA" ? " Checking experimental matchup coverage." : " Uses historical FPPG.") : " Uses the public preview, which may omit players.";
     byId("fdStatus").textContent = data.label+" · "+data.date+" · "+players.length+" players across "+data.gameCount+
       " games · "+data.provider+updated+". First listed game: "+new Date(data.lockAt).toLocaleString()+"."+countSummary+estimateSummary+
       (injuries ? " authorized injury reports excluded "+injuries.excluded+" additional players." : "")+
@@ -1561,7 +1573,7 @@ function applyMode() {
   const hint=byId("fdExposureHint");
   hint.dataset.original ??= hint.textContent;
   hint.textContent=hint.dataset.original+(sport.value==="NBA" ?
-    " For 5 or more lineups, unlocked players using historical FanDuel FPPG are capped at 25%." : "");
+    " For 5 or more lineups, unlocked players using historical FanDuel FPPG or experimental matchup estimates are capped at 25%." : "");
   byId("fdDepthHint").hidden = cash || depth.value !== "deep";
   build.textContent = cash ? "Build cash lineup" : "Build GPP lineups";
   clearLineups();
@@ -2326,14 +2338,15 @@ if (prelockArchive) {
 async function refreshNBAContext(slate,initial,changes=[]) {
   if (slate.checking) return false;
   slate.checking=true;
+  const refreshHistory=initial || !slate.historyAt || Date.now()-slate.historyAt>=15*60000;
   const read = async path => {
-    const response=await fetch("/api/nba/model"+path,{signal:AbortSignal.timeout(7500)});
+    const response=await fetch("/api/nba/model"+path,{signal:AbortSignal.timeout(path.startsWith("?dfs=")?15000:7500)});
     if (!response.ok) throw new Error("Public context unavailable");
     return response.json();
   };
   try {
     const [health,history,starters]=await Promise.allSettled([
-      read("?availability=1"),initial || !slate.hasRotation ? read("") : Promise.resolve(null),read("?starters=1")
+      read("?availability=1"),refreshHistory ? read(slate.salaryFeed ? "?dfs=1&slateDate="+slate.date.replaceAll("-","") : "") : Promise.resolve(null),read("?starters=1")
     ]);
     if (loadedLiveSlate!==slate || sport.value!=="NBA" || Date.now()>=slateLockAt) return false;
     let changed=false;
@@ -2342,6 +2355,12 @@ async function refreshNBAContext(slate,initial,changes=[]) {
       players=addRotations(players,history.value.players,Date.now());
       slate.hasRotation=players.some(p=>p.rotation);
       changed=slate.hasRotation;
+    }
+    if (slate.salaryFeed && Array.isArray(history.value?.dfs) &&
+        Date.parse(history.value.observedAt)>(slate.historyAt||0)) {
+      slate.dfsContext=history.value;
+      slate.historyAt=Date.parse(history.value.observedAt);
+      changed=true;
     }
     for (const team of starters.value?.teams || []) {
       if (Date.parse(team.start)<slateLockAt || new Date(team.start).toLocaleDateString("en-CA",{timeZone:"America/New_York"})!==slate.date) continue;
