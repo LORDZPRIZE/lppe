@@ -56,8 +56,8 @@ export function firstPublications(rows) {
       seen.add(e.kind);
       if(e===parent) out.push(parent);
       else out.push({...e,league:parent.league,market:parent.market,player:parent.player,eventId:parent.eventId,
-        eventStart:parent.eventStart,playerId:parent.playerId,sport:parent.sport,period:parent.period,gradedAt:parent.gradedAt,actual:parent.actual,consensus:e.probability,
-        result:Number.isFinite(parent.actual)?parent.actual===e.line?"push":(parent.actual>e.line)===(e.side==="MORE")?"win":"loss":parent.result});
+        eventStart:parent.eventStart,playerId:parent.playerId,sport:parent.sport,period:parent.period,gradedAt:parent.gradedAt,actual:["win","loss","push"].includes(parent.result)?parent.actual:undefined,consensus:e.probability,
+        result:["win","loss","push"].includes(parent.result)&&Number.isFinite(parent.actual)?parent.actual===e.line?"push":(parent.actual>e.line)===(e.side==="MORE")?"win":"loss":parent.result});
     }
   }
   return out;

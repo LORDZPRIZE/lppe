@@ -143,3 +143,65 @@ test("lineup holds retain unique identities and match full team names on DFS",as
   assert.ok(availabilityHoldIds([{name:"Test Player",team:"JAX",id:"3"}],
     [{...inactive,leagueKey:"nfl",team:"Jacksonville Jaguars"}],"NFL").has("3"));
 });
+
+test("corrected exact final voids both rolling trackers and alternate editions, then can re-grade",async()=>{
+  const store=kv(),key="prop-tracker/v1",hour=3600000;
+  const row={...offer,kind:"lean",consensus:.56,capturedAt:now,gradedAt:now+6*hour,actual:3,result:"win",
+    editions:[{kind:"verified",side:"MORE",line:1.5,observedAt:offer.observedAt,capturedAt:now+1000,probability:.65}]};
+  const pending={...row,market:"Goals",result:"pending",actual:undefined,gradedAt:undefined,editions:[]};
+  await store.put(key,JSON.stringify({rows:[row,pending],topTenRows:[{...row,editions:undefined}]}));
+  const voidBox={...box,stats:[{...box.stats[0],stat_value:0,did_not_play:true}]};
+  let calls=0;
+  const run=async (final,at)=>track(store,{offers:[]},async()=>{calls++;return final;},at);
+  const read=async()=>store.get(key);
+  await run(voidBox,now+12*hour);
+  let state=await read();
+  for(const r of [state.rows[0],state.topTenRows[0]]){
+    assert.equal(r.result,"void");
+    assert.equal(r.actual,undefined);
+    assert.equal(r.reason,"did_not_play");
+    assert.equal(r.corrections.length,1);
+    assert.equal(r.corrections[0].actual,3);
+    assert.equal(r.line,2.5);
+  }
+  assert.equal(state.rows[0].editions[0].result,"void");
+  // Keep another market pending to drive the existing shared queue.
+  state.rows.push({...pending,market:"Assists"});
+  await store.put(key,JSON.stringify(state));
+  await run(box,now+19*hour);
+  state=await read();
+  for(const r of [state.rows[0],state.topTenRows[0]]){
+    assert.equal(r.result,"win");
+    assert.equal(r.actual,3);
+    assert.equal(r.reason,undefined);
+    assert.equal(r.corrections.length,2);
+    assert.equal(r.corrections[1].result,"void");
+    assert.equal(r.corrections[1].reason,"did_not_play");
+  }
+  assert.equal(state.rows[0].editions[0].result,"win");
+  await run(box,now+26*hour);
+  state=await read();
+  assert.equal(state.rows[0].corrections.length,2);
+  assert.equal(state.topTenRows[0].corrections.length,2);
+  assert.equal(state.rows[0].gradedAt,now+19*hour);
+  await run({...voidBox,id:"wrong"},now+33*hour);
+  state=await read();
+  assert.equal(state.rows[0].result,"win");
+  assert.equal(state.topTenRows[0].result,"win");
+  assert.equal(calls,4);
+});
+
+test("cancelled and legacy void records never produce numeric alternate-edition results",async()=>{
+  const {firstPublications}=await import("./prop-performance.js");
+  const row={...offer,kind:"lean",capturedAt:now,result:"pending",actual:3,
+    editions:[{kind:"verified",side:"MORE",line:1.5,observedAt:offer.observedAt,capturedAt:now+1000,probability:.65}]};
+  settle(row,{...box,status:"cancelled"},now+21600000);
+  assert.equal(row.result,"void");
+  assert.equal(row.actual,undefined);
+  const historical={...row,actual:3};
+  assert.equal(firstPublications([historical])[1].result,"void");
+  const store=kv();
+  await store.put("prop-tracker/v1",JSON.stringify({rows:[historical]}));
+  await track(store,{offers:[]},()=>assert.fail(),now+21600000,false);
+  assert.equal((await store.get("prop-tracker/v1")).rows[0].editions[0].result,"void");
+});
