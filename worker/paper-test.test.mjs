@@ -1,0 +1,42 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync} from "node:fs";
+import {start,report,paperReport} from "./paper-test.js";
+import {archivePaperForecasts} from "./paper-history-d1.js";
+import worker from "./lppe-api.js";
+const iso=n=>new Date(start+n).toISOString(),now=start+100000;
+const row={sport:"hockey_nhl",event_id:"e1",market:"Shots on goal",tier:"standard",captured_at:start,observed_at:iso(-1),event_start:iso(5000),p:.65,side:"MORE",line:2.5,books:2,verified:0,rank:1,result:"win",actual:3,graded_at:now};
+test("first pick remains pending even when a later pick wins, with overlapping games excluded",()=>{
+ const d=report([{...row,captured_at:start-1},row,{...row,event_id:"e2",result:null},{...row,event_id:"e2",rank:2}],now).tiers.standard;
+ assert.equal(d.overlap,1);assert.equal(d.historical.primary.wins,1);assert.equal(d.forward.primary.pending,1);
+ assert.equal(d.forward.primary.rate,null);assert.equal(d.forward.all.wins,1);
+});
+test("audits outcomes, timing, ties, tiers and scoring on graded games",()=>{
+ const d=report([row,{...row,event_id:"b",side:"LESS",result:"loss"},{...row,event_id:"c",actual:1},{...row,event_id:"d",line:3,result:"push"},{...row,event_id:"e",result:"void",actual:null},{...row,tier:"demon"},{...row,captured_at:start+6000}],now);
+ const p=d.tiers.standard.forward.primary;
+ assert.equal(p.rate,.5);assert.equal(p.pending,1);assert.equal(p.voids,1);assert.equal(p.pushes,1);
+ assert.equal(d.rejected,1);assert.equal(d.disputed,1);assert.equal(d.tiers.demon.forward.primary.wins,1);
+ assert.ok(Math.abs(p.brier-.2725)<1e-9);assert.ok(p.interval[0]<.5&&p.interval[1]>.5);
+ assert.equal(d.tiers.standard.forward.calibration[0].graded,2);
+});
+test("real archive migration, first capture, grade corrections, public routes and no provider access",async t=>{
+ const sqlite=new DatabaseSync(":memory:");t.after(()=>sqlite.close());
+ sqlite.exec(readFileSync(new URL("../research-history/0001-paper-archive.sql",import.meta.url),"utf8"));
+ const db={prepare:sql=>({bind:(...p)=>({all:()=>({results:sqlite.prepare(sql).all(...p)}),run:()=>({meta:sqlite.prepare(sql).run(...p)})})}),batch:xs=>xs.map(x=>x.run())};
+ const offer={...row,player:"Private fixture",playerId:"id1",eventId:"e1",league:"NHL",eventStart:row.event_start,observedAt:row.observed_at,quoteExpiry:start+2000,period:"Full game",consensus:{n:2,probability:.65}};
+ t.mock.method(globalThis,"fetch",()=>assert.fail("provider access"));
+ t.mock.method(Date,"now",()=>now);
+ assert.equal(await archivePaperForecasts(db,{topTen:[offer]},start),1);
+ assert.equal(await archivePaperForecasts(db,{topTen:[offer]},start+1),0);
+ const grade=sqlite.prepare("INSERT INTO pp_paper_settlements SELECT prediction_key,?,?,?,NULL FROM pp_paper_forecasts");
+ grade.run(now-1,1,"loss");grade.run(now,3,"win");
+ const env={PRIZEPICKS_HISTORY_DB:db};
+ const get=path=>worker.fetch(new Request("https://fixture.example"+path),env);
+ const page=await get("/paper-test");assert.equal(page.status,200);
+ assert.match(await page.text(),/100.0%/);
+ const body=await (await get("/api/paper-test")).text();assert.doesNotMatch(body,/Private fixture|prediction_key|player_id/);
+ assert.equal(JSON.parse(body).tiers.standard.forward.primary.wins,1);
+ assert.equal((await paperReport(db,now)).tiers.standard.forward.primary.losses,0);
+ assert.equal((await worker.fetch(new Request("https://fixture.example/api/paper-test"),{})).status,503);
+});
