@@ -1,3 +1,4 @@
+import {explorationPlan} from "./propline-markets.js";
 // Read-only operations telemetry: no network, refresh, or historical row export.
 const minute=60000;
 const object=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
@@ -36,7 +37,7 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
   }
   const sports=[...new Set([...expectedSports.filter(safeKey),...latest.keys()])].sort().map(sport=>{
     const row=latest.get(sport)??{sport,checkedAt:null,lastSuccessfulAt:null,status:"not_observed"};
-    return {...row,freshness:freshness(row.lastSuccessfulAt,now)};
+    return {...row,mode:explorationPlan.includes(sport)?"rotating":"core",freshness:freshness(row.lastSuccessfulAt,now)};
   });
   const captured=timestamp(board?.checkedAt,now);
   const quota=board?.quota?.freeHeadroom;
@@ -51,5 +52,6 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
       if(row&&[0,1].includes(row.forecasts)&&[0,1].includes(row.settlements))history=row.settlements&&!row.forecasts?"inconsistent":row.forecasts?"populated":"empty";
     }catch{}
   }
-  return {source:"cache_only",checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:freshness(captured,now)},sports,quota:{freeHeadroom:freeQuota},history:{status:history}};
+  const rotationCheck=[...explorationPlan,"reserved","targeted","slot_unavailable","collector_failure","cooldown","quota_unconfirmed"].includes(board?.rotationCheck)?board.rotationCheck:null;
+  return {source:"cache_only",rotationCheck,checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:freshness(captured,now)},sports,quota:{freeHeadroom:freeQuota},history:{status:history}};
 }
