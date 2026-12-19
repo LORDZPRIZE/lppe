@@ -273,11 +273,23 @@ function displayEntries(doc,data,now) {
     list.replaceChildren();
     buttons.forEach(b=>{
       const n=Number(b.value),entry=result.entries[n];
-      b.textContent=n+" players · "+(entry?pct(entry.probability):"—");
-      b.className=n===size?"":"secondary";
+      b.disabled=false;
+      b.textContent="Generate "+n+" picks";
+      if(entry) {
+        const chance=doc.createElement("span");
+        chance.textContent=pct(entry.probability)+" all hit";
+        b.append(chance);
+      }
+      b.className=!size||n===size?"":"secondary";
       b.setAttribute("aria-pressed",String(n===size));
       b.onclick=()=>{box.dataset.size=b.value;displayEntries(doc,data,Date.now());};
     });
+    if(!size) {
+      summary.textContent=result.unavailable?"Waiting for a fresh board.":result.games<3?
+        "Only "+result.games+" eligible game"+(result.games===1?"":"s")+" available. At least 3 are needed.":
+        "Select a button to generate your picks.";
+      return;
+    }
     const entry=result.entries[size];
     if(!entry) {
       summary.textContent=result.unavailable?"Waiting for a fresh board. Entries cleared.":
@@ -286,7 +298,7 @@ function displayEntries(doc,data,now) {
         ". Need "+size+" distinct players from different games and teams. No weaker lines added.";
       return;
     }
-    summary.textContent=(entry.research?"Research only":"All legs passed LPPE checks")+" · "+
+    summary.textContent=size+" picks generated · "+(entry.research?"Research only":"All legs passed LPPE checks")+" · "+
       pct(entry.probability)+" estimated chance all "+size+" hit · "+pct(1-entry.probability)+
       " chance of at least one miss · "+(Math.ceil(entry.breakEven*100)/100).toFixed(2)+"× break-even total return.";
     for(const row of entry.rows) {
@@ -298,7 +310,7 @@ function displayEntries(doc,data,now) {
     }
   }
   filter.onchange=()=>displayEntries(doc,data,Date.now());
-  draw(Number(box.dataset.size)||3);
+  draw(Number(box.dataset.size)||0);
   return result.until>now?result.until:Infinity;
 }
 
