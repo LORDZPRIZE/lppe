@@ -44,7 +44,7 @@ export function capture(state,snapshot,now) {
     const meta={modelVersion:propModelVersion,tier:o.tier,books:o.books,confirmedUntil:o.confirmedUntil,
       availability:o.confirmedUntil>now?o.clearance??"confirmed":"unconfirmed",
       issues:o.blockers??[],quoteExpiry:o.quoteExpiry,modelGap:o.modelGap,disagreement:o.consensus?.spread,
-      projection:o.context?.estimate??o.history?.forecast??scenarios?.mean,
+      trial:o.trial,projection:o.context?.estimate??o.history?.forecast??scenarios?.mean,
       simChance:side==="MORE"?scenarios?.more:scenarios?.less,
       prices:o.quotes?.map(q=>[q.book,side==="MORE"?q.more:1-q.more,q.over,q.under,q.at])};
     const version={kind,side,line,observedAt,capturedAt:now,probability:chance,...meta};

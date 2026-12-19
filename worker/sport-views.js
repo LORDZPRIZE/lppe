@@ -38,7 +38,7 @@ export function compactSportRow(o,pairs,now,verified=false) {
     quoteExpiry:Math.min(quoteExpiry,...pairs.map(q=>stamp(q.at)+age)),confirmedUntil,clearance,rosterIssue,expiresAt,
     consensus:{...consensus,n:pairs.length},books:pairs.length,quotes:pairs,
     ...(otherLines.length?{otherLines}:{}),verified,modelGap,blockers:verified?[]:blockers?.length?blockers:["evidence_unavailable"],
-    ...(history?{history:{games:history.games,hits:history.hits,rates:(Array.isArray(history.rates)?history.rates:[]).slice(0,6),
+    ...(o.trial?{trial:o.trial}:{}),...(history?{history:{games:history.games,hits:history.hits,rates:(Array.isArray(history.rates)?history.rates:[]).slice(0,6),
       forecast:history.forecast,reason:history.reason}}:{})};
 }
 // The input is the same safe, market-sorted candidate stream used by the

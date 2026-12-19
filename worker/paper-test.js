@@ -1,3 +1,4 @@
+import {auditEvidence} from "./evidence-audit.js";
 import {report as entryReport} from "./entry-study.js";
 import {topTenPerformance} from "./top-ten-performance.js";
 import {wilsonInterval} from "../fanduel-contest-metrics.js";
@@ -158,6 +159,7 @@ export async function paperReport(db,now=Date.now(),kv=null){
      ...r,event_id:r.eventId,event_start:r.eventStart,observed_at:r.observedAt,
      captured_at:r.capturedAt,graded_at:r.gradedAt,p:r.consensus})),now);
    value.entryStudy=await entryReport({PRIZEPICKS_BOARD:kv,PRIZEPICKS_HISTORY_DB:db},state);
+   value.evidence=auditEvidence(state?.rows??[],now);
  }catch{ /* D1 reports stay available if the rolling cache is down. */ }
  cache={db,kv,time:now,value};
  return value;

@@ -13,12 +13,13 @@ export function freeze(pairs,data,now,replay=false) {
   if(!missing.length)return [];
   const books=standardEntries(data,now,false,true).entries;
   const probability=standardEntries(data,now,false,false).entries;
+  const balanced=replay?{}:standardEntries(data,now,false,"balanced").entries;
   const added=[];
   for(const size of missing) {
     if(!books[size]||!probability[size])continue;
     const pair={day,size,at:now,checkedAt:data.checkedAt};
-    for(const mode of modes){
-      const entry=(mode==="books"?books:probability)[size];
+    for(const mode of balanced[size]?[...modes,"balanced"]:modes){
+      const entry=(mode==="balanced"?balanced:mode==="books"?books:probability)[size];
       pair[mode]=entry.rows.map(r=>{
         const {sport,league,eventId,eventStart,playerId,player,period,market,side,line}=r;
         return {sport,league,eventId,eventStart,playerId,player,period,market,side,line,
@@ -39,7 +40,7 @@ export async function daily(kv,read,now) {
   if(added.length)await kv.put(studyKey,JSON.stringify(pairs.concat(added)));
 }
 export function legs(pairs) {
-  return [...new Map(pairs.flatMap(p=>p.books.concat(p.probability)).map(r=>[identity(r),r])).values()];
+  return [...new Map(pairs.flatMap(p=>p.books.concat(p.probability,p.balanced??[])).map(r=>[identity(r),r])).values()];
 }
 export function gradeStudy(rows,results,box,now,settle){
   for(const r of rows) {
@@ -103,7 +104,22 @@ export async function report(env,state){
       .bind(propModelVersion,Date.parse("2026-12-19T03:20:00Z")).all();
     if(rows.length<=10000)historical=replay(rows);
   }catch{console.log("Entry replay unavailable");}
-  return {historical,daily:summary(pairs,results),lastCapture:pairs.at(-1)?.at??null};
+  return {historical,trial:threeWay(pairs,results),daily:summary(pairs,results),lastCapture:pairs.at(-1)?.at??null};
+}
+export function threeWay(pairs,results){
+  return sizes.map(size=>{
+    const counts={size,eligible:0,n:0,excluded:0,books:0,probability:0,balanced:0};
+    for(const p of pairs){
+      if(p.size!==size||!Array.isArray(p.balanced)||p.balanced.length!==size)continue;
+      counts.eligible++;
+      const outcomes=[...modes,"balanced"].map(m=>p[m].map(r=>results[identity(r)]??r.result));
+      if(outcomes.flat().some(x=>x==="void"||x==="push")){counts.excluded++;continue;}
+      if(outcomes.some(a=>a.length!==size||a.some(x=>x!=="win"&&x!=="loss")))continue;
+      counts.n++;
+      for(const [i,m] of [...modes,"balanced"].entries())if(outcomes[i].every(x=>x==="win"))counts[m]++;
+    }
+    return counts;
+  });
 }
 export function page(r){
   const rate=(w,n)=>n?w+"/"+n+" ("+(100*w/n).toFixed(1)+"%)":"—";
@@ -111,5 +127,7 @@ export function page(r){
     ${rows.map(x=>`<tr><td>${x.size}</td><td>${rate(x.books,x.n)}</td><td>${rate(x.probability,x.n)}</td><td>${x.pending}</td><td>${x.excluded}</td><td>${x.identical}</td></tr>`).join("")}</table></div>`;
   return `<section id="entry-study" style="overflow:auto"><h2>Daily paper entries · Coverage vs. percentage</h2><p>First eligible board per size from 9 am Pacific onward. Both rankings use the same standard props across sports, including unverified picks. Latest capture ${r.lastCapture?new Date(r.lastCapture).toLocaleString("en-US",{timeZone:"America/Los_Angeles"})+" PT":"pending"}.</p>
   ${table(r.daily)}<p>Every leg must hit. A day counts only when both entries have complete results. Pushes and voids exclude the pair. Missing finals stay pending. A dash means no graded pairs. Repeated players across dates can make results dependent. These are observed win rates, not profit or proof of an edge.</p>
+  ${r.trial?`<h2>Three-way trial · shared boards</h2><p>Only days with all three entries on the same scan. Every leg must settle. Prior two-way records stay separate.</p><div style="overflow:auto"><table><tr><th>Picks</th><th>Coverage</th><th>Percentage</th><th>Balanced</th><th>Pending</th><th>Excluded</th></tr>
+  ${r.trial.map(x=>`<tr><td>${x.size}</td><td>${rate(x.books,x.n)}</td><td>${rate(x.probability,x.n)}</td><td>${rate(x.balanced,x.n)}</td><td>${x.eligible-x.n-x.excluded}</td><td>${x.excluded}</td></tr>`).join("")}</table></div>`:""}
   <h2>Limited historical replay</h2>${r.historical?`<p>${r.historical.records} archived standard forecasts before Dec 18, 2026 at 7:20 pm Pacific. Only first-seen Top 10 lines from the same scan, earliest eligible pair per size per Pacific day at any hour. Full pools, team exclusions and eligibility flags were not archived. This sample cannot establish how the full buttons performed.</p>${table(r.historical.rows)}`:"Archive unavailable."}</section>`;
 }
