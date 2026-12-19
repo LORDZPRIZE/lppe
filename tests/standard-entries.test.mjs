@@ -47,3 +47,35 @@ test("research is separate and stale or failed boards clear immediately",()=>{
   for (const patch of [{status:"stale"},{readFailed:true},{checkedAt:new Date(now-1800000).toISOString()}])
     assert(standardEntries({...data,...patch},now).unavailable);
 });
+
+import {entryPool} from "../worker/sport-views.js";
+function researchLeg(i,p=.6) {
+ const r=leg(i,p);
+ return {...r,league:["NHL","NFL","CFB","NBA","CBB","MLB"][i%6],
+  team:undefined,eventStart:new Date(now+86400000).toISOString(),
+  verified:false,confirmedUntil:undefined,expiresAt:undefined,blockers:["availability_unverified","history_unverified"],
+  consensus:{probability:p,n:1,agree:1,spread:0},quotes:[{...r.quotes[0],more:r.side==="MORE"?p:1-p}]};
+}
+test("all four sizes use the best upcoming standard props across leagues without requiring verification",()=>{
+ const offers=Array.from({length:6},(_,i)=>researchLeg(i,.7-.02*i));
+ const data={...board(leg(9,.51)),entryPool:entryPool({status:"current",offers},now)};
+ const result=standardEntries(data,now);
+ for(const n of [3,4,5,6]){
+  const entry=result.entries[n];
+  assert.equal(entry.research,true);
+  assert.deepEqual(entry.rows.map(r=>r.league),offers.slice(0,n).map(r=>r.league));
+  assert.equal(entry.probability,offers.slice(0,n).reduce((a,r)=>a*r.consensus.probability,1));
+ }
+ assert.deepEqual(standardEntries(data,now,true).entries,{});
+ assert.deepEqual(standardEntries(data,now+120000).entries,{});
+});
+test("additional feed blocks cross-market injury holds, stale prices, promotions and duplicated quotes",()=>{
+ const r=researchLeg(0);
+ for(const patch of [{tier:"goblin"},{tier:"demon"},{quotes:[]},{quoteExpiry:now},{eventStart:stamp},
+   {suspended:true},{blockers:["ambiguous_player"]},{blockers:["books_disagree"]},{available:false},
+   {quotes:[{...r.quotes[0],at:new Date(now-1800001).toISOString()}]}])
+   assert.deepEqual(entryPool({status:"current",offers:[{...r,...patch}]},now),[]);
+ const hold={...r,market:"Shots",blockers:["availability_hold"]};
+ assert.deepEqual(entryPool({status:"current",offers:[r,hold]},now),[]);
+ assert.deepEqual(entryPool({status:"stale",offers:[r]},now),[]);
+});

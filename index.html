@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<link rel="modulepreload" href="/verified-picks.js?v=generate-20261218">
+<link rel="modulepreload" href="/verified-picks.js?v=all-sports-20261218">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#171528">
 <title>Lord's PrizePicks Prop Engine</title>
@@ -288,8 +288,8 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 <div data-view="today">
  <section class="section" id="today" aria-labelledby="verifiedHeading">
    <section class="section" id="entryBuilder" aria-labelledby="entryTitle">
-    <h2 id="entryTitle">Generate standard props</h2>
-    <p class="sub">Choose a size for the highest estimated all-hit chance among eligible props. The same board can produce the same picks.</p>
+    <h2 id="entryTitle">Generate standard props · All sports</h2>
+    <p class="sub">Ranks upcoming picks by estimated all-hit chance across sports, including unverified research. Check the date and availability on each pick.</p>
     <label><input type="checkbox"> Verified picks only</label>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:8px;margin:12px 0">
      <button type="button" value="3" disabled>Generate 3 picks</button><button type="button" value="4" disabled>Generate 4 picks</button>
@@ -298,7 +298,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
     <p role="status">Checking current games…</p>
     <ol class="daily-picks"></ol>
     <details><summary>How to read these percentages</summary>
-     <p class="sub">Standard half-point lines only. Each needs confirmed availability, at least two independent books at that line, majority support and no conflicting evidence. Each player comes from a different game and team. Prices can change.</p>
+     <p class="sub">Each pick needs a fresh two-sided price at the exact standard half-point line. Research can include single-book prices and unconfirmed availability. Verified-only mode requires confirmed availability and at least two books. Players and games cannot repeat. Check team restrictions in PrizePicks.</p>
      <p class="sub">All-hit estimates multiply market probabilities assuming independent results and no voids. They exclude partial Flex payouts. Break-even includes your stake and assumes zero return on any miss. Check the actual lines and payout in PrizePicks. These estimates have no proven edge.</p>
     </details>
    </section>
@@ -4302,6 +4302,6 @@ import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
 });
 
 </script>
-<script type="module" src="/verified-picks.js?v=generate-20261218"></script>
+<script type="module" src="/verified-picks.js?v=all-sports-20261218"></script>
 </body>
 </html>
