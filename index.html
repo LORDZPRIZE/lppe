@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<link rel="modulepreload" href="/verified-picks.js?v=entries-20261218">
+<link rel="modulepreload" href="/verified-picks.js?v=generate-20261218">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#171528">
 <title>Lord's PrizePicks Prop Engine</title>
@@ -247,6 +247,12 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 #propFunnel b,#propStudy b{color:var(--text)}
 #propView,#studyGroup{width:100%;max-width:100%;min-height:44px;margin-top:6px}
 #propExplorer,#propFunnel,#propStudy{overflow-wrap:anywhere}
+#entryBuilder{padding:14px;margin:0 0 18px;background:var(--panel2);border:1px solid var(--line);border-radius:14px;overflow-wrap:anywhere}
+#entryBuilder button{padding:12px 5px;min-height:56px}
+#entryBuilder button span{display:block;font-size:12px;margin-top:4px}
+#entryBuilder h2{margin:0 0 6px}
+#entryBuilder [role=status]{font-size:14px;line-height:1.55}
+#entryBuilder summary{cursor:pointer;color:var(--blue)}
 </style>
 </head>
 <body>
@@ -281,6 +287,21 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 
 <div data-view="today">
  <section class="section" id="today" aria-labelledby="verifiedHeading">
+   <section class="section" id="entryBuilder" aria-labelledby="entryTitle">
+    <h2 id="entryTitle">Generate standard props</h2>
+    <p class="sub">Choose a size for the highest estimated all-hit chance among eligible props. The same board can produce the same picks.</p>
+    <label><input type="checkbox"> Verified picks only</label>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:8px;margin:12px 0">
+     <button type="button" value="3" disabled>Generate 3 picks</button><button type="button" value="4" disabled>Generate 4 picks</button>
+     <button type="button" value="5" disabled>Generate 5 picks</button><button type="button" value="6" disabled>Generate 6 picks</button>
+    </div>
+    <p role="status">Checking current games…</p>
+    <ol class="daily-picks"></ol>
+    <details><summary>How to read these percentages</summary>
+     <p class="sub">Standard half-point lines only. Each needs confirmed availability, at least two independent books at that line, majority support and no conflicting evidence. Each player comes from a different game and team. Prices can change.</p>
+     <p class="sub">All-hit estimates multiply market probabilities assuming independent results and no voids. They exclude partial Flex payouts. Break-even includes your stake and assumes zero return on any miss. Check the actual lines and payout in PrizePicks. These estimates have no proven edge.</p>
+    </details>
+   </section>
   <h2 id="verifiedHeading">Today’s Top 10 Standard Props</h2>
   <p><a style="color:#d4baff" href="https://lppe-api.lord-joseph.workers.dev/paper-test">Paper test · See actual results and pending picks</a></p>
   <p id="boardSnapshot" class="sub"></p>
@@ -305,21 +326,6 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <div id="dailyStandardPanel">
    <div id="sportShortcuts" style="display:flex;flex-wrap:wrap;gap:8px"></div>
    <p id="futureSports" class="sub" hidden></p>
-   <section class="disclosure" id="entryBuilder" aria-labelledby="entryTitle">
-    <h3 id="entryTitle">3–6 player entries · Standard</h3>
-    <p class="sub">Each size shows the highest estimated chance of hitting every pick among eligible published props. The same players can appear in several sizes.</p>
-    <label><input type="checkbox"> Verified legs only</label>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px;margin:12px 0">
-     <button type="button" value="3">3 players</button><button type="button" value="4">4 players</button>
-     <button type="button" value="5">5 players</button><button type="button" value="6">6 players</button>
-    </div>
-    <p role="status">Checking current games…</p>
-    <ol class="daily-picks"></ol>
-    <details><summary>How to read these percentages</summary>
-     <p class="sub">Standard half-point lines only. Each needs confirmed availability, at least two independent books at that line, majority support and no conflicting evidence. Each player comes from a different game and team. Prices can change.</p>
-     <p class="sub">All-hit estimates multiply market probabilities assuming independent results and no voids. They exclude partial Flex payouts. Break-even includes your stake and assumes zero return on any miss. Check the actual lines and payout in PrizePicks. These estimates have no proven edge.</p>
-    </details>
-   </section>
    <p role="status" id="probabilityTopTenStatus">Checking all sports…</p>
    <ol class="daily-picks" id="probabilityTopTen"></ol>
   </div>
@@ -657,7 +663,7 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
 </div>
 <div data-view="builder" hidden>
  <section class="section" id="builder">
-  <h2>Smart GREEN-Only Builder</h2>
+  <h2>Manual GREEN-Only Builder</h2>
   <p class="sub">Build with 2–6 GREEN picks and one pick per player. The all-hit estimate assumes independent outcomes.</p>
   <div class="card">
    <div class="value" id="builderProbability">--</div>
@@ -787,6 +793,9 @@ function showDashboardView(moveFocus = false) {
   return;
  }
  const view = target?.closest("[data-view]") || dashboardViews[0];
+ const generator=document.getElementById("entryBuilder");
+ const host=document.getElementById(view.dataset.view==="builder"?"builder":"today");
+ if (generator && host && generator.parentElement!==host) host.prepend(generator);
  for (const panel of dashboardViews) panel.hidden = panel !== view;
  for (const link of dashboardLinks) {
   if (link.hash === "#" + view.dataset.view) link.setAttribute("aria-current","page");
@@ -4293,6 +4302,6 @@ import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
 });
 
 </script>
-<script type="module" src="/verified-picks.js?v=entries-20261218"></script>
+<script type="module" src="/verified-picks.js?v=generate-20261218"></script>
 </body>
 </html>
