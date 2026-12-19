@@ -193,13 +193,13 @@ export function entryPayoutEstimate(rows,multiplier,now) {
 // research feed, never a request for new sportsbook prices.
 export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
   const stamp=Date.parse(data?.checkedAt);
-  const result={games:0,entries:{},until:stamp+1800000};
+  const result={games:0,entries:{},until:stamp+1800000,coverage:{candidates:0,multiBook:0,maxBooks:0,sources:0}};
   if(data?.status!=="current"||data.readFailed||!(stamp<=now&&result.until>now))
     return {...result,unavailable:true};
   const rows=[...(data.entryPool??[]),...tierRows(data,"standard"),...(data.topTenBySport??[]).flatMap(s=>s.rows??[]),
     ...(data.confidenceView?.rows??[]),...(data.picks??[]).map(r=>({...r,verified:true})),...(data.research??[])];
   const norm=v=>String(v??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
-  const groups=new Map(),seen=new Set();
+  const groups=new Map(),seen=new Set(),sources=new Set();
   for(const row of rows) {
     const c=row?.consensus;
     if(row?.tier!=="standard"||!row.eventId||!row.league||!norm(row.player)||!row.market||
@@ -224,6 +224,12 @@ export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
     const id=JSON.stringify([event,norm(row.player),row.market,row.line,row.period,row.side]);
     if(seen.has(id)) continue;
     seen.add(id);
+    // Count only candidates that passed the same freshness and exact-price
+    // checks as the entry generator, never alternate lines or raw inventory.
+    result.coverage.candidates++;
+    if(books.size>=2) result.coverage.multiBook++;
+    result.coverage.maxBooks=Math.max(result.coverage.maxBooks,books.size);
+    for(const book of books) sources.add(book);
     result.until=Math.min(result.until,...times,row.quoteExpiry,row.confirmedUntil??Infinity,row.expiresAt??Infinity,
       Date.parse(row.observedAt)+1800000,Date.parse(row.eventStart));
     for(const q of currentOtherLines(row,now))result.until=Math.min(result.until,Date.parse(q.at)+1800000);
@@ -235,6 +241,7 @@ export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
     b.consensus.n-a.consensus.n||a.player.localeCompare(b.player);
   const games=[...groups.values()].map(group=>group.sort(order)).sort((a,b)=>order(a[0],b[0]));
   result.games=games.length;
+  result.coverage.sources=sources.size;
   // Maximize the weakest leg first, then the next weakest. Equal coverage
   // falls back to all-hit probability. Never multiply in another book as a leg.
   function improves(rows,probability,best) {
@@ -281,6 +288,14 @@ function displayEntries(doc,data,now) {
   const summary=box.querySelector("[role=status]"),list=box.querySelector("ol");
   const ranking=box.querySelector("select");
   const result=standardEntries(data,now,filter.checked,ranking?.value==="books");
+  const coverage=doc.getElementById("entryCoverageStatus");
+  if(coverage) {
+    const c=result.coverage;
+    coverage.textContent=result.unavailable?"Current entry coverage unavailable.":
+      c.candidates?c.candidates+" fresh upcoming standard candidates · "+c.multiBook+" multi-book · "+
+        c.sources+" independent sources across "+result.games+" games · up to "+c.maxBooks+" books per candidate.":
+        "No fresh priced standard candidates in this view.";
+  }
   const pct=x=>(100*x).toFixed(1)+"%";
   function draw(size) {
     list.replaceChildren();

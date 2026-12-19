@@ -113,3 +113,18 @@ test("shared platform, stale or incomplete prices never increase comparison coun
    assert.deepEqual(standardEntries(board(leg(0),leg(1),{...p,quotes:extra}),now,false,true).entries,{});
  function isoOld(){return new Date(now-1800000).toISOString()}
 });
+
+
+test("upcoming coverage counts only fresh independent candidate pairs, not duplicated or expired rows",()=>{
+ const a=priced(0,.6,4),b=priced(1,.6,1);
+ const future={...priced(2,.6,3),eventStart:new Date(now+86400000).toISOString()};
+ const data={...board(a,b),entryPool:[a,future,{...priced(3,.6,8),quoteExpiry:now},
+   {...priced(4,.6,2),quotes:[{...a.quotes[0],book:"unibet"},{...a.quotes[1],book:"betparx"}]}]};
+ const coverage={candidates:3,multiBook:2,maxBooks:4,sources:4};
+ assert.deepEqual(standardEntries(data,now,false,true).coverage,coverage);
+ assert.deepEqual(standardEntries(data,now,false,false).coverage,coverage);
+ assert.deepEqual(standardEntries(data,now,true,true).coverage,{candidates:2,multiBook:2,maxBooks:4,sources:4});
+ for(const d of [{...data,status:"stale"},{...data,readFailed:true}])
+   assert.deepEqual(standardEntries(d,now).coverage,{candidates:0,multiBook:0,maxBooks:0,sources:0});
+ assert.deepEqual(standardEntries(data,now+180000).coverage,{candidates:0,multiBook:0,maxBooks:0,sources:0});
+});
