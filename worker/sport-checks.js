@@ -64,9 +64,13 @@ export function availabilityReportHold(row) {
   return null;
 }
 
+export function eventApplies(r,line){
+  if(r.eventId!=null && line.eventId!=null && String(r.eventId)!==String(line.eventId)) return false;
+  return true;
+}
 export function confirmed(line,roster,injuries,now) {
   const reports=injuries?.status==="ok" && Array.isArray(injuries.records)?
-    injuries.records.filter(r=>normal(r.athlete)===normal(line.player) ||
+    injuries.records.filter(r=>eventApplies(r,line)).filter(r=>normal(r.athlete)===normal(line.player) ||
       (line.playerId!=null && r.athleteId!=null && String(r.athleteId)===String(line.playerId))):[];
   const adverse=reports.map(availabilityReportHold).find(Boolean);
   if(adverse)return {reason:"availability_hold",detail:adverse};
@@ -81,7 +85,14 @@ export function confirmed(line,roster,injuries,now) {
       if(!normal(line.player)) continue;
       const sameId=line.playerId && String(player.player_id)===String(line.playerId);
       if(!sameId && normal(player.player_name)!==normal(line.player)) continue;
-      entries.push({team,player});
+      const token=x=>String(x??"").trim().toLowerCase().replace(/[ -]+/g,"_");
+      if(game.commence_time!=null && when(game.commence_time)!==when(line.eventStart))
+        return {reason:"availability_unverified",detail:"event_time_conflict"};
+      if(player.minutes_limit!=null && Number(player.minutes_limit)>0 ||
+          player.workload_restriction===true || player.snap_count_limit>0 ||
+          availabilityReportHold({statusCategory:"active",details:player.details??player.note})==="workload_restriction")
+        return {reason:"availability_hold",detail:"workload_restriction"};
+      entries.push({team:{...team,status:token(team.status)},player:{...player,status:token(player.status),role:token(player.role)}});
     }
   }
   // A matching name with a conflicting provider ID must not clear
@@ -101,6 +112,8 @@ export function confirmed(line,roster,injuries,now) {
   if(entry && line.team && line.opponent && entry.team.team_abbr &&
       ![line.team,line.opponent].some(c=>normal(c)===normal(entry.team.team_abbr)) && line.league==="NBA")
     return {reason:"player_id_conflict",detail:"wrong_matchup"};
+  if(entry && line.playerId && String(entry.player.player_id)!==String(line.playerId))
+    return {reason:"player_id_conflict"};
   if(line.league==="NHL" && line.market==="Saves" &&
      !(entry && ["starting_goalie","goalie_starter","starter"].includes(entry.player.role) &&
        entry.team.status==="confirmed" && entry.player.status==="confirmed" &&
@@ -125,7 +138,7 @@ export function confirmed(line,roster,injuries,now) {
       const r=official[0],t=when(r.official.at),checked=when(injuries.observedAt);
       if(r.team && [line.team,line.opponent].some(x=>normal(x)===normal(r.team)) &&
          (!entry || normal(entry.team.team_abbr)===normal(r.team)) &&
-         String(r.athleteId)===String(line.playerId) && (!r.eventId||r.eventId===String(line.eventId)) &&
+         normal(r.athlete)===normal(line.player) && String(r.athleteId)===String(line.playerId) && (!r.eventId||r.eventId===String(line.eventId)) &&
          t<=now && checked<=now && now-Math.min(t,checked)<age && (!projected||t>=rosterTime))
         return {until:Math.min(t,checked)+age,club:r.team,playerId:line.playerId,source:"NBA official available"};
     }
@@ -152,7 +165,7 @@ export function confirmed(line,roster,injuries,now) {
   const checked=when(injuries?.observedAt);
   if(injuries?.status!=="ok" || !Array.isArray(injuries.records)||!(checked<=now&&now-checked<age))
     return {reason:"injury_report_unavailable"};
-  if(injuries.records.some(r=>normal(r.athlete)===normal(line.player)&&
+  if(reports.some(r=>normal(r.athlete)===normal(line.player)&&
     !["available","active"].includes(r.statusCategory))) return {reason:"availability_hold"};
   return {until:Math.min(t,checked)+age,club:team.team_abbr,playerId:player.player_id,source:"Confirmed "+player.role};
 }

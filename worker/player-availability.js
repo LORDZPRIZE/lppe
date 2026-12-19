@@ -156,7 +156,8 @@ export function normalizePropLineInjuries(payload, leagueKey, observedAt = new D
       sourceUrl: "https://api.prop-line.com/v1/sports/" + sportKey + "/injuries",
       observedAt
     };
-    rows.set(athleteId, row);
+    // Keep event-specific evidence and contradictory declarations in live KV.
+    rows.set(JSON.stringify(row),row);
   }
   return [...rows.values()];
 }
@@ -379,7 +380,13 @@ export async function syncPlayerAvailability(env, scheduledTime = Date.now(), on
         ? liveReports[leagueKey]
         : await fetchLeagueAvailability(env,leagueKey,sportKey,completedAt);
       if (report.status !== "ok") throw new Error(report.error);
-      const {records} = report;
+      // D1's existing current table has athlete (not event) grain.
+      const athletes=new Map();
+      for(const row of report.records){
+        const prior=athletes.get(row.athleteId);
+        if(!prior || ["available","active"].includes(prior.statusCategory))athletes.set(row.athleteId,row);
+      }
+      const records=[...athletes.values()];
       const statements = [];
       for (let start=0; start<records.length; start+=40) {
         const chunk = records.slice(start,start+40);

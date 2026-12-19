@@ -135,7 +135,12 @@ export function report(rows,now){
    const forward=subset.filter(r=>r.captured_at>=start&&!prior.has(r.game));
    tiers[tier]={historical:sample(historical,now),forward:sample(forward,now),overlap:subset.length-historical.length-forward.length};
  }
- return {calibrationStudy:calibrationStudy(valid,now),model:propModelVersion,start,asOf:now,lastCapture:valid.at(-1)?.captured_at??null,rejected,disputed,tiers};
+ const due=valid.filter(r=>now-Date.parse(r.event_start)>5*3600000);
+ const pending=due.filter(r=>!r.result);
+ const grading={due:due.length,graded:due.length-pending.length,pending:pending.length,
+   overdue:pending.filter(r=>now-Date.parse(r.event_start)>72*3600000).length,
+   coverage:due.length?1-pending.length/due.length:null};
+ return {grading,calibrationStudy:calibrationStudy(valid,now),model:propModelVersion,start,asOf:now,lastCapture:valid.at(-1)?.captured_at??null,rejected,disputed,tiers};
 }
 let cache;
 export async function paperReport(db,now=Date.now(),kv=null){

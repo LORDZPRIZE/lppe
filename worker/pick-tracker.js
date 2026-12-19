@@ -79,14 +79,21 @@ export function settle(row,box,now) {
   const playerStats=row.playerId?box.stats.filter(s=>String(s.player_id)===String(row.playerId)&&normal(s.player_name)===normal(row.player)):[];
   // DNP can be itemized on another stat. Conflicting participation data
   // is unresolved, not a win, loss or automatic void.
-  if(playerStats.some(s=>s.did_not_play===true)) {
-    if(playerStats.some(s=>s.did_not_play===false||Number.isFinite(s.stat_value)&&s.stat_value>0)) return;
+  if(playerStats.some(s=>s.did_not_play===true||s.played===false)) {
+    if(playerStats.some(s=>s.did_not_play===false||s.played===true||Number.isFinite(s.stat_value)&&s.stat_value!==0)) return;
     delete row.actual;row.result="void";row.gradedAt=now;row.reason="did_not_play";return;
   }
   if(row.league==="NBA" && row.period==="Full game" && row.playerId && row.market==="Steals + Blocks" && !matches.length) {
     const components=["steals","blocks"].map(stat=>playerStats.filter(s=>s.stat_type===stat));
     if(components.every(a=>a.length===1 && Number.isSafeInteger(a[0].stat_value) && a[0].stat_value>=0))
       matches.push({stat_value:components[0][0].stat_value+components[1][0].stat_value});
+  }
+  if(!matches.length && row.period==="Full game" && row.playerId && ["NFL","CFB"].includes(row.league)){
+    const parts=row.market==="Passing + rushing yards"?["passing_yards","rushing_yards"]:
+      row.market==="Rushing + receiving yards"?["rushing_yards","receiving_yards"]:[];
+    const components=parts.map(stat=>playerStats.filter(s=>s.stat_type===stat));
+    if(parts.length && components.every(a=>a.length===1 && Number.isSafeInteger(a[0].stat_value)))
+      matches.push({stat_value:components.reduce((n,a)=>n+a[0].stat_value,0)});
   }
   let actual=matches.length===1?matches[0].stat_value:undefined;
   if(!matches.length && row.league==="NHL" && row.market==="Assists" && row.playerId) {
