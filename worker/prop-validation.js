@@ -67,7 +67,8 @@ const adjusted=(p,delta)=>clamp(p+clamp(delta,-.05,.05),.01,.99);
 // One observation per event in each league/market/side/kind to limit correlation.
 export function validateHistory(rows,now) {
   const sets=new Map();
-  for(const r of rows.filter(r=>valid(r,now)&&r.playerId&&r.tier==="standard"&&Number.isFinite(r.line)&&r.line%1===.5&&r.period).sort((a,b)=>a.capturedAt-b.capturedAt)) {
+  for(const r of rows.filter(r=>r.eventId&&Number.isFinite(r.consensus)&&r.consensus>0&&r.consensus<1&&
+    Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart)&&r.capturedAt<=now&&r.playerId&&r.tier==="standard"&&Number.isFinite(r.line)&&r.line%1===.5&&r.period).sort((a,b)=>a.capturedAt-b.capturedAt)) {
     const k=group(r);
     if(!sets.has(k)) sets.set(k,new Map());
     const events=sets.get(k);
@@ -75,7 +76,9 @@ export function validateHistory(rows,now) {
   }
   const summary=[];
   for(const events of sets.values()){
-    const sample=[...events.values()],first=sample[0];
+    // Reserve the first observation before filtering finals, including voids and pending games.
+    const sample=[...events.values()].filter(r=>valid(r,now)),first=sample[0];
+    if(!first)continue;
     let wins=0,brier=0,expected=0,n=0,base=0,model=0,logBase=0,logModel=0;
     const ready=sample.slice().sort((a,b)=>a.gradedAt-b.gradedAt);
     let count=0,residual=0;
