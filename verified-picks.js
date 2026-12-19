@@ -197,7 +197,9 @@ export function entryPayoutEstimate(rows,multiplier,now) {
 
 // Rank complete entries, not individual legs. The source is the displayed
 // research feed, never a request for new sportsbook prices.
-export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
+export function standardEntries(data,now,verifiedOnly=false,bookFirst=false,pinned=null) {
+  const supported=bookFirst==="supported";
+  const eligible=new Map();
   // Trial score orders candidates only. Never relabel this as a probability.
   const balanced=bookFirst==="balanced";
   const objective=r=> {
@@ -232,6 +234,7 @@ export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
       }
     }
     if(books.size!==c.n) continue;
+    if(supported && (!Number.isInteger(c.agree)||c.agree<2||c.agree>c.n)) continue;
     if(balanced && (books.size<2 || c.agree>c.n || !row.playerId || !row.sport ||
       row.period!=="Full game" || c.spread>.06))continue;
     const verified=row.verified===true&&c.n>=2&&!!norm(row.team)&&row.confirmedUntil>now&&row.expiresAt>now&&!row.blockers?.length;
@@ -250,9 +253,11 @@ export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
       Date.parse(row.observedAt)+1800000,Date.parse(row.eventStart));
     for(const q of currentOtherLines(row,now))result.until=Math.min(result.until,Date.parse(q.at)+1800000);
     if(!groups.has(event)) groups.set(event,[]);
-    groups.get(event).push({...row,verified});
+    const candidate={...row,verified};
+    eligible.set(entryKey(candidate),candidate);
+    groups.get(event).push(candidate);
   }
-  const order=(a,b)=>(balanced?objective(b)-objective(a):bookFirst?b.consensus.n-a.consensus.n:0)||
+  const order=(a,b)=>(supported?b.consensus.probability-a.consensus.probability||b.consensus.agree-a.consensus.agree:balanced?objective(b)-objective(a):bookFirst?b.consensus.n-a.consensus.n:0)||
     b.consensus.probability-a.consensus.probability||Number(b.verified)-Number(a.verified)||
     b.consensus.n-a.consensus.n||a.player.localeCompare(b.player);
   const games=[...groups.values()].map(group=>group.sort(order)).sort((a,b)=>order(a[0],b[0]));
@@ -263,6 +268,12 @@ export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
   function improves(rows,probability,best) {
     if(!best)return true;
     if(balanced)return probability>best.objective;
+    if(supported){
+      if(probability!==best.probability)return probability>best.probability;
+      const votes=rows.map(r=>r.consensus.agree).sort((a,b)=>a-b);
+      for(let j=0;j<votes.length;j++)if(votes[j]!==best.votes[j])return votes[j]>best.votes[j];
+      return false;
+    }
     if(bookFirst){
       const counts=rows.map(r=>r.consensus.n).sort((a,b)=>a-b);
       for(let j=0;j<counts.length;j++)if(counts[j]!==best.counts[j])return counts[j]>best.counts[j];
@@ -277,7 +288,7 @@ export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
       if(!need) {
         const estimate=entryPayoutEstimate(chosen,NaN,now);
         if(!estimate.error&&improves(chosen,product,best))
-          best={...estimate,...(balanced?{objective:product}:{}),rows:chosen,counts:chosen.map(r=>r.consensus.n).sort((a,b)=>a-b)};
+          best={...estimate,...(supported?{votes:chosen.map(r=>r.consensus.agree).sort((a,b)=>a-b)}:{}),...(balanced?{objective:product}:{}),rows:chosen,counts:chosen.map(r=>r.consensus.n).sort((a,b)=>a-b)};
         return;
       }
       for(let i=start;i<=games.length-need;i++) {
@@ -295,16 +306,27 @@ export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
     if(visits>25000) result.limited=true;
     else if(best) result.entries[size]={...best,rows:best.rows.slice().sort(order)};
   }
+  if(pinned){
+    const rows=pinned.map(k=>eligible.get(k));
+    const estimate=entryPayoutEstimate(rows,NaN,now);
+    if(!estimate.error) result.held={...estimate,rows,counts:rows.map(r=>r.consensus.n).sort((a,b)=>a-b)};
+  }
   return result;
 }
 
+const entryKey=r=>JSON.stringify([r.league,r.eventId,r.playerId,r.player,r.market,r.period,r.side,r.line]);
+const heldEntries=new WeakMap();
 function displayEntries(doc,data,now) {
   const box=doc.getElementById("entryBuilder");
   if(!box?.querySelector) return Infinity;
   const filter=box.querySelector("input"),buttons=box.querySelectorAll("button");
   const summary=box.querySelector("[role=status]"),list=box.querySelector("ol");
   const ranking=box.querySelector("select");
-  const result=standardEntries(data,now,filter.checked,ranking?.value==="balanced"?"balanced":ranking?.value==="books");
+  const mode=ranking?.value;
+  const held=heldEntries.get(box);
+  const result=standardEntries(data,now,filter.checked,["balanced","supported"].includes(mode)?mode:mode==="books",held?.keys);
+  const selection=held?result.held:result.entries[Number(box.dataset.size)];
+  if(!held && selection)heldEntries.set(box,{keys:selection.rows.map(entryKey)});
   const coverage=doc.getElementById("entryCoverageStatus");
   if(coverage) {
     const c=result.coverage;
@@ -317,7 +339,7 @@ function displayEntries(doc,data,now) {
   function draw(size) {
     const input=doc.getElementById("entryReturns"),output=doc.getElementById("entryNet");
     if(input&&output){
-      const entry=result.entries[size];
+      const entry=selection;
       const key=JSON.stringify(entry?.rows.map(r=>[r.eventId,r.player,r.market,r.side,r.line,r.consensus.probability])??[]);
       if(input.dataset.entry!==key)input.value="";
       input.dataset.entry=key;input.disabled=!entry;
@@ -337,15 +359,15 @@ function displayEntries(doc,data,now) {
     buttons.forEach(b=>{
       const n=Number(b.value),entry=result.entries[n];
       b.disabled=false;
-      b.textContent="Generate "+n+" picks";
+      b.textContent=(n===size&&held?"Regenerate ":"Generate ")+n+" picks";
       if(entry) {
         const chance=doc.createElement("span");
-        chance.textContent=pct(entry.probability)+" all hit · "+entry.counts[0]+"+ books per pick";
+        chance.textContent=pct(entry.probability)+" all hit · "+(mode==="supported"?entry.votes[0]+"+ books favor each pick":entry.counts[0]+"+ books per pick");
         b.append(chance);
       }
       b.className=!size||n===size?"":"secondary";
       b.setAttribute("aria-pressed",String(n===size));
-      b.onclick=()=>{box.dataset.size=b.value;displayEntries(doc,data,Date.now());};
+      b.onclick=()=>{heldEntries.delete(box);box.dataset.size=b.value;displayEntries(doc,data,Date.now());};
     });
     if(!size) {
       summary.textContent=result.unavailable?"Waiting for a fresh board.":result.games<3?
@@ -353,7 +375,11 @@ function displayEntries(doc,data,now) {
         "Select a button to generate your picks.";
       return;
     }
-    const entry=result.entries[size];
+    const entry=selection;
+    if(!entry && held){
+      summary.textContent="Saved picks cannot be verified on this board. No substitutions made. Tap Regenerate for a new entry.";
+      return;
+    }
     if(!entry) {
       summary.textContent=result.unavailable?"Waiting for a fresh board. Entries cleared.":
         result.limited?"No confirmed ranking within the search limit.":
@@ -361,7 +387,7 @@ function displayEntries(doc,data,now) {
         ". Need "+size+" distinct players from different games with fresh prices.";
       return;
     }
-    summary.textContent=size+" picks generated · "+(entry.research?"Research only":"All legs passed LPPE checks")+" · "+
+    summary.textContent=size+" picks held until you regenerate or change settings · "+(entry.research?"Research only":"All legs passed LPPE checks")+" · "+
       pct(entry.probability)+" estimated chance all "+size+" hit · "+pct(1-entry.probability)+
       " chance of at least one miss · "+(Math.ceil(entry.breakEven*100)/100).toFixed(2)+"× break-even total return.";
     const names=new Set(entry.rows.flatMap(row=>row.quotes.map(q=>
@@ -378,7 +404,7 @@ function displayEntries(doc,data,now) {
       li.append(name,meta);explain(doc,li,row,now);list.append(li);
     }
   }
-  filter.onchange=()=>displayEntries(doc,data,Date.now());
+  filter.onchange=()=>{heldEntries.delete(box);displayEntries(doc,data,Date.now());};
   if(ranking)ranking.onchange=filter.onchange;
   draw(Number(box.dataset.size)||0);
   return result.until>now?result.until:Infinity;
