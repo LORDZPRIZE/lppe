@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<link rel="modulepreload" href="/verified-picks.js?v=prop-reliability-20261218">
+<link rel="modulepreload" href="/verified-picks.js?v=entries-20261218">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#171528">
 <title>Lord's PrizePicks Prop Engine</title>
@@ -305,6 +305,21 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
   <div id="dailyStandardPanel">
    <div id="sportShortcuts" style="display:flex;flex-wrap:wrap;gap:8px"></div>
    <p id="futureSports" class="sub" hidden></p>
+   <section class="disclosure" id="entryBuilder" aria-labelledby="entryTitle">
+    <h3 id="entryTitle">3–6 player entries · Standard</h3>
+    <p class="sub">Each size shows the highest estimated chance of hitting every pick among eligible published props. The same players can appear in several sizes.</p>
+    <label><input type="checkbox"> Verified legs only</label>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px;margin:12px 0">
+     <button type="button" value="3">3 players</button><button type="button" value="4">4 players</button>
+     <button type="button" value="5">5 players</button><button type="button" value="6">6 players</button>
+    </div>
+    <p role="status">Checking current games…</p>
+    <ol class="daily-picks"></ol>
+    <details><summary>How to read these percentages</summary>
+     <p class="sub">Standard half-point lines only. Each needs confirmed availability, at least two independent books at that line, majority support and no conflicting evidence. Each player comes from a different game and team. Prices can change.</p>
+     <p class="sub">All-hit estimates multiply market probabilities assuming independent results and no voids. They exclude partial Flex payouts. Break-even includes your stake and assumes zero return on any miss. Check the actual lines and payout in PrizePicks. These estimates have no proven edge.</p>
+    </details>
+   </section>
    <p role="status" id="probabilityTopTenStatus">Checking all sports…</p>
    <ol class="daily-picks" id="probabilityTopTen"></ol>
   </div>
@@ -4278,6 +4293,6 @@ import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
 });
 
 </script>
-<script type="module" src="/verified-picks.js?v=prop-reliability-20261218"></script>
+<script type="module" src="/verified-picks.js?v=entries-20261218"></script>
 </body>
 </html>
