@@ -90,10 +90,10 @@ export function replay(rows) {
   }
   return {records:rows.length,batches:batches.size,rows:summary(pairs)};
 }
-export async function report(env){
+export async function report(env,state){
   const kv=env.PRIZEPICKS_BOARD;
   const pairs=await kv.get(studyKey,"json")??[];
-  const results=(await kv.get("prop-tracker/v1","json"))?.entryGrades??{};
+  const results=state?.entryGrades??{};
   let historical=null;
   try{
     const {results:rows}=await env.PRIZEPICKS_HISTORY_DB.prepare(`SELECT sport,league,event_id,event_start,player_id,player,
@@ -107,12 +107,9 @@ export async function report(env){
 }
 export function page(r){
   const rate=(w,n)=>n?w+"/"+n+" ("+(100*w/n).toFixed(1)+"%)":"—";
-  const table=rows=>`<div><table><tr><th>Picks</th><th>Coverage wins</th><th>Percentage wins</th><th>Pending pairs</th><th>Excluded</th><th>Same entry graded</th></tr>
+  const table=rows=>`<div style="overflow:auto"><table style="min-width:620px;width:100%;text-align:center"><tr><th>Picks</th><th>Coverage wins</th><th>Percentage wins</th><th>Pending pairs</th><th>Excluded</th><th>Same entry graded</th></tr>
     ${rows.map(x=>`<tr><td>${x.size}</td><td>${rate(x.books,x.n)}</td><td>${rate(x.probability,x.n)}</td><td>${x.pending}</td><td>${x.excluded}</td><td>${x.identical}</td></tr>`).join("")}</table></div>`;
-  return `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>LPPE · Daily ranking comparison</title>
-  <style>body{max-width:880px;margin:3% auto;padding:18px;background:#11131d;color:#f5f6ff;font:16px/1.5 system-ui}a,h2{color:#cdf878}div{overflow:auto}table{width:100%;background:#1b2030;border-collapse:collapse}td,th{text-align:left;padding:12px;border-bottom:1px solid #41495b}td{white-space:nowrap}</style>
-  <a href="https://lppe.pages.dev/#entryBuilder">← LPPE generator</a><h1>Which ranking wins more?</h1>
-  <h2>Daily paper entries</h2><p>First eligible board per size from 9 am Pacific onward. Both rankings use the same standard props across sports, including unverified picks. Latest capture ${r.lastCapture?new Date(r.lastCapture).toLocaleString("en-US",{timeZone:"America/Los_Angeles"})+" PT":"pending"}.</p>
+  return `<section id="entry-study" style="overflow:auto"><h2>Daily paper entries · Coverage vs. percentage</h2><p>First eligible board per size from 9 am Pacific onward. Both rankings use the same standard props across sports, including unverified picks. Latest capture ${r.lastCapture?new Date(r.lastCapture).toLocaleString("en-US",{timeZone:"America/Los_Angeles"})+" PT":"pending"}.</p>
   ${table(r.daily)}<p>Every leg must hit. A day counts only when both entries have complete results. Pushes and voids exclude the pair. Missing finals stay pending. A dash means no graded pairs. Repeated players across dates can make results dependent. These are observed win rates, not profit or proof of an edge.</p>
-  <h2>Limited historical replay</h2>${r.historical?`<p>${r.historical.records} archived standard forecasts before Dec 18, 2026 at 7:20 pm Pacific. Only first-seen Top 10 lines from the same scan, earliest eligible pair per size per Pacific day at any hour. Full pools, team exclusions and eligibility flags were not archived. This sample cannot establish how the full buttons performed.</p>${table(r.historical.rows)}`:"Archive unavailable."}`;
+  <h2>Limited historical replay</h2>${r.historical?`<p>${r.historical.records} archived standard forecasts before Dec 18, 2026 at 7:20 pm Pacific. Only first-seen Top 10 lines from the same scan, earliest eligible pair per size per Pacific day at any hour. Full pools, team exclusions and eligibility flags were not archived. This sample cannot establish how the full buttons performed.</p>${table(r.historical.rows)}`:"Archive unavailable."}</section>`;
 }
