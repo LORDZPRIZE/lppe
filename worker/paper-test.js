@@ -9,6 +9,77 @@ export const query=`SELECT sport,event_id,event_start,market,tier,side,line,capt
  observed_at,market_probability AS p,books,verified,rank,result,actual,graded_at
  FROM pp_paper_latest_results WHERE model_version=? AND period='Full game'
  ORDER BY captured_at,rank,prediction_key LIMIT 10001`;
+// Frozen before the first prospective slate. Only grading timestamps strictly
+// earlier than a capture can influence that forecast. All results are paper-only.
+export const calibrationStart=Date.parse("2026-12-19T08:00:00Z");
+const minTraining=10;
+const score=(p,y)=>({brier:(p-y)**2,logLoss:-Math.log(y?p:1-p)});
+const pacificDay=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
+
+// Ridge regression of (outcome - .5) on (forecast - .5) through the origin.
+// Pool sports toward the unchanged market, then shrink each sport toward the pool.
+// Coefficients in [0,1] never increase confidence or change the selected side.
+function fit(rows) {
+  const ready=rows.filter(r=>r.y!=null).sort((a,b)=>a.graded_at-b.graded_at);
+  const bySport=new Map();
+  const clip=x=>Math.min(1,Math.max(0,x));
+  let xx=0,xy=0,k=0;
+  for(const r of rows) {
+    while(k<ready.length&&ready[k].graded_at<r.captured_at) {
+      const prior=ready[k++],x=prior.p-.5,y=prior.y-.5;
+      const local=bySport.get(prior.sport)??{xx:0,xy:0};
+      local.xx+=x*x;local.xy+=x*y;
+      bySport.set(prior.sport,local);
+      xx+=x*x;xy+=x*y;
+    }
+    if(k<minTraining)continue;
+    const global=clip((xy+.25)/(xx+.25));
+    const local=bySport.get(r.sport)??{xx:0,xy:0};
+    const slope=clip((local.xy+.25*global)/(local.xx+.25));
+    r.q=.5+slope*(r.p-.5);
+  }
+}
+
+function compare(rows) {
+  const trained=rows.filter(r=>Number.isFinite(r.q));
+  const pairs=trained.filter(r=>r.y!=null);
+  const n=pairs.length,mean=f=>n?pairs.reduce((s,r)=>s+f(r),0)/n:null;
+  const scores=f=>({expected:mean(f),brier:mean(r=>score(f(r),r.y).brier),
+    logLoss:mean(r=>score(f(r),r.y).logLoss)});
+  const market=scores(r=>r.p),trial=scores(r=>r.q),chance=scores(()=>.5);
+  const days=new Set(pairs.map(r=>pacificDay.format(r.captured_at))).size;
+  const pending=trained.filter(r=>r.y==null&&r.result!=="void").length;
+  const complete=n? n/(n+pending):0;
+  const enough=n>=100&&days>=20&&complete>=.9;
+  const better=enough&&[market,chance].every(b=>trial.brier<b.brier&&trial.logLoss<b.logLoss);
+  return {games:rows.length,warmup:rows.length-trained.length,n,days,pending,observed:mean(r=>r.y),
+    market,trial,chance,status:!enough?"collecting":better?"review_only":"keep_market"};
+}
+
+export function calibrationStudy(rows,now) {
+  const first=new Map();
+  for(const r of [...rows].sort((a,b)=>a.captured_at-b.captured_at||(a.rank??100)-(b.rank??100))) {
+    if(r.tier!=="standard"||!r.sport||!r.event_id||!Number.isSafeInteger(r.captured_at)||
+       !(Date.parse(r.observed_at)<=r.captured_at&&r.captured_at-Date.parse(r.observed_at)<1800000&&
+       r.captured_at<Date.parse(r.event_start)&&r.captured_at<=now)||
+       !Number.isFinite(r.p)||r.p<=0||r.p>=1||!Number.isInteger(r.books)||r.books<2||
+       !Number.isFinite(r.line)||Math.abs(r.line%1)!==.5||!["MORE","LESS"].includes(r.side))continue;
+    const key=JSON.stringify([r.sport,String(r.event_id)]);
+    if(first.has(key))continue;
+    const valid=Number.isSafeInteger(r.graded_at)&&Date.parse(r.event_start)<r.graded_at&&r.graded_at<=now;
+    const final=valid&&Number.isFinite(r.actual)&&r.actual!==r.line&&
+      r.result===((r.actual>r.line)===(r.side==="MORE")?"win":"loss");
+    first.set(key,{...r,result:valid?r.result:null,y:final?Number(r.result==="win"):null});
+  }
+  const games=[...first.values()];
+  fit(games);
+  const forward=games.filter(r=>r.captured_at>=calibrationStart);
+  const sports=[...new Set(games.map(r=>r.sport))].sort();
+  return {version:"sport-shrink-v1",start:calibrationStart,minTraining,live:false,
+    replay:compare(games.filter(r=>r.captured_at<calibrationStart)),forward:compare(forward),
+    sports:sports.map(sport=>({sport,forward:compare(forward.filter(r=>r.sport===sport))}))};
+}
+
 function summarize(rows){
  const wins=rows.filter(r=>r.result==="win").length;
  const graded=rows.filter(r=>["win","loss"].includes(r.result));
@@ -55,6 +126,7 @@ export function report(rows,now){
    }
    valid.push({...r,game,result});
  }
+ valid.sort((a,b)=>a.captured_at-b.captured_at||a.rank-b.rank);
  const tiers={};
  for(const tier of ["standard","goblin","demon"]){
    const subset=valid.filter(r=>r.tier===tier);
@@ -62,7 +134,7 @@ export function report(rows,now){
    const forward=subset.filter(r=>r.captured_at>=start&&!prior.has(r.game));
    tiers[tier]={historical:sample(historical,now),forward:sample(forward,now),overlap:subset.length-historical.length-forward.length};
  }
- return {model:propModelVersion,start,asOf:now,lastCapture:valid.at(-1)?.captured_at??null,rejected,disputed,tiers};
+ return {calibrationStudy:calibrationStudy(valid,now),model:propModelVersion,start,asOf:now,lastCapture:valid.at(-1)?.captured_at??null,rejected,disputed,tiers};
 }
 let cache;
 export async function paperReport(db,now=Date.now(),kv=null){
@@ -74,6 +146,11 @@ export async function paperReport(db,now=Date.now(),kv=null){
    const state=await kv.get("prop-tracker/v1","json");
    const summary=topTenPerformance(state?.topTenRows??[],now)[0];
    if(summary)value.rollingStandard=summary;
+   // Older rolling records are a separate diagnostic, never merged into D1.
+   const rolling=(state?.topTenRows??[]).filter(r=>r.period==="Full game"&&now-r.capturedAt<30*86400000);
+   value.rollingCalibration=calibrationStudy(rolling.map(r=>({
+     ...r,event_id:r.eventId,event_start:r.eventStart,observed_at:r.observedAt,
+     captured_at:r.capturedAt,graded_at:r.gradedAt,p:r.consensus})),now);
  }catch{ /* D1 reports stay available if the rolling cache is down. */ }
  cache={db,kv,time:now,value};
  return value;
