@@ -65,7 +65,9 @@ export function entryPool(feed,now) {
   const identity=o=>JSON.stringify([prizePicksLeague(o.league),stamp(o.eventStart),
     String(o.player).normalize("NFKD").toLowerCase().replace(/[^a-z0-9]/g,"")]);
   const playerKey=o=>JSON.stringify([prizePicksLeague(o.league),stamp(o.eventStart),String(o.playerId)]);
-  const holds=new Set(),ids=new Set(),choices=new Map();
+  const holds=new Set(),ids=new Set(),choices=new Map(),widest=new Map();
+  const probability=(a,b)=>b.o.consensus.probability-a.o.consensus.probability||b.pairs.length-a.pairs.length;
+  const breadth=(a,b)=>b.pairs.length-a.pairs.length||probability(a,b);
   for(const o of feed.offers) {
     if(!o?.blockers?.some(x=>["availability_hold","player_id_conflict","ambiguous_player"].includes(x)))continue;
     holds.add(identity(o));if(o.playerId)ids.add(playerKey(o));
@@ -83,19 +85,22 @@ export function entryPool(feed,now) {
     if(!pairs.length)continue;
     const verified=Number.isFinite(o.score)&&!o.blockers?.length&&o.confirmedUntil>now&&o.expiresAt>now&&pairs.length>=2&&!!o.team;
     const k=JSON.stringify([o.league,String(o.eventId),identity(o),verified]);
-    const prev=choices.get(k);
-    if(!prev||c.probability>prev.o.consensus.probability||
-        (c.probability===prev.o.consensus.probability&&pairs.length>prev.pairs.length))
-      choices.set(k,{o,pairs,verified});
+    const candidate={o,pairs,verified};
+    if(!choices.has(k)||probability(candidate,choices.get(k))<0)choices.set(k,candidate);
+    if(!widest.has(k)||breadth(candidate,widest.get(k))<0)widest.set(k,candidate);
   }
-  const counts=new Map(),out=[];
-  for(const {o,pairs,verified} of [...choices.values()].sort((a,b)=>b.o.consensus.probability-a.o.consensus.probability)) {
-    const k=JSON.stringify([o.league,String(o.eventId),verified]);
-    if((counts.get(k)??0)>=6)continue;
-    counts.set(k,(counts.get(k)??0)+1);
-    const row=compactSportRow(o,pairs,now,verified);
-    delete row.otherLines;
-    out.push(row);
+  // Preserve both frontiers, including a deeper market on the same athlete.
+  const out=[],sent=new Set();
+  for(const [pool,order] of [[choices,probability],[widest,breadth]]) {
+    const counts=new Map();
+    for(const {o,pairs,verified} of [...pool.values()].sort(order)) {
+      const k=JSON.stringify([o.league,String(o.eventId),verified]);
+      if((counts.get(k)??0)>=6)continue;
+      counts.set(k,(counts.get(k)??0)+1);
+      if(sent.has(o))continue;
+      sent.add(o);
+      out.push(compactSportRow(o,pairs,now,verified));
+    }
   }
   return out;
 }

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<link rel="modulepreload" href="/verified-picks.js?v=all-sports-20261218">
+<link rel="modulepreload" href="/verified-picks.js?v=book-depth-20261218">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#171528">
 <title>Lord's PrizePicks Prop Engine</title>
@@ -289,7 +289,13 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
  <section class="section" id="today" aria-labelledby="verifiedHeading">
    <section class="section" id="entryBuilder" aria-labelledby="entryTitle">
     <h2 id="entryTitle">Generate standard props · All sports</h2>
-    <p class="sub">Ranks upcoming picks by estimated all-hit chance across sports, including unverified research. Check the date and availability on each pick.</p>
+    <label class="board-search">Rank entries by
+     <select id="entryRanking">
+      <option value="books">Most sportsbook coverage</option>
+      <option value="probability">Highest all-hit percentage</option>
+     </select>
+    </label>
+    <p class="sub">Coverage mode favors more independent books on the least-supported pick first. Estimated all-hit chance breaks ties. Open each pick to compare prices. Only exact lines count.</p>
     <label><input type="checkbox"> Verified picks only</label>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:8px;margin:12px 0">
      <button type="button" value="3" disabled>Generate 3 picks</button><button type="button" value="4" disabled>Generate 4 picks</button>
@@ -4302,6 +4308,6 @@ import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
 });
 
 </script>
-<script type="module" src="/verified-picks.js?v=all-sports-20261218"></script>
+<script type="module" src="/verified-picks.js?v=book-depth-20261218"></script>
 </body>
 </html>

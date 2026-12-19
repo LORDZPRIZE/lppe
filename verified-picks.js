@@ -191,7 +191,7 @@ export function entryPayoutEstimate(rows,multiplier,now) {
 
 // Rank complete entries, not individual legs. The source is the displayed
 // research feed, never a request for new sportsbook prices.
-export function standardEntries(data,now,verifiedOnly=false) {
+export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
   const stamp=Date.parse(data?.checkedAt);
   const result={games:0,entries:{},until:stamp+1800000};
   if(data?.status!=="current"||data.readFailed||!(stamp<=now&&result.until>now))
@@ -226,14 +226,25 @@ export function standardEntries(data,now,verifiedOnly=false) {
     seen.add(id);
     result.until=Math.min(result.until,...times,row.quoteExpiry,row.confirmedUntil??Infinity,row.expiresAt??Infinity,
       Date.parse(row.observedAt)+1800000,Date.parse(row.eventStart));
+    for(const q of currentOtherLines(row,now))result.until=Math.min(result.until,Date.parse(q.at)+1800000);
     if(!groups.has(event)) groups.set(event,[]);
     groups.get(event).push({...row,verified});
   }
-  const order=(a,b)=>b.consensus.probability-a.consensus.probability||Number(b.verified)-Number(a.verified)||
+  const order=(a,b)=>(bookFirst?b.consensus.n-a.consensus.n:0)||
+    b.consensus.probability-a.consensus.probability||Number(b.verified)-Number(a.verified)||
     b.consensus.n-a.consensus.n||a.player.localeCompare(b.player);
   const games=[...groups.values()].map(group=>group.sort(order)).sort((a,b)=>order(a[0],b[0]));
   result.games=games.length;
-  // A suffix of the best available game probabilities bounds every remaining branch.
+  // Maximize the weakest leg first, then the next weakest. Equal coverage
+  // falls back to all-hit probability. Never multiply in another book as a leg.
+  function improves(rows,probability,best) {
+    if(!best)return true;
+    if(bookFirst){
+      const counts=rows.map(r=>r.consensus.n).sort((a,b)=>a-b);
+      for(let j=0;j<counts.length;j++)if(counts[j]!==best.counts[j])return counts[j]>best.counts[j];
+    }
+    return probability>best.probability;
+  }
   for(let size=3;size<=Math.min(6,games.length);size++) {
     let best=null,visits=0;
     function search(start,chosen,product) {
@@ -241,13 +252,14 @@ export function standardEntries(data,now,verifiedOnly=false) {
       const need=size-chosen.length;
       if(!need) {
         const estimate=entryPayoutEstimate(chosen,NaN,now);
-        if(!estimate.error&&(!best||estimate.probability>best.probability)) best={...estimate,rows:chosen};
+        if(!estimate.error&&improves(chosen,estimate.probability,best))
+          best={...estimate,rows:chosen,counts:chosen.map(r=>r.consensus.n).sort((a,b)=>a-b)};
         return;
       }
       for(let i=start;i<=games.length-need;i++) {
         let ceiling=product;
         for(let j=0;j<need;j++) ceiling*=games[i+j][0].consensus.probability;
-        if(best&&ceiling<=best.probability||visits>25000) break;
+        if(visits>25000||best&&!improves(bookFirst?chosen.concat(games.slice(i,i+need).map(g=>g[0])):[],ceiling,best))break;
         for(const row of games[i]) {
           if(chosen.some(r=>norm(r.player)===norm(row.player)||r.league===row.league&&
               (norm(r.team)&&norm(r.team)===norm(row.team)||r.playerId&&row.playerId&&String(r.playerId)===String(row.playerId)))) continue;
@@ -267,7 +279,8 @@ function displayEntries(doc,data,now) {
   if(!box?.querySelector) return Infinity;
   const filter=box.querySelector("input"),buttons=box.querySelectorAll("button");
   const summary=box.querySelector("[role=status]"),list=box.querySelector("ol");
-  const result=standardEntries(data,now,filter.checked);
+  const ranking=box.querySelector("select");
+  const result=standardEntries(data,now,filter.checked,ranking?.value==="books");
   const pct=x=>(100*x).toFixed(1)+"%";
   function draw(size) {
     list.replaceChildren();
@@ -277,7 +290,7 @@ function displayEntries(doc,data,now) {
       b.textContent="Generate "+n+" picks";
       if(entry) {
         const chance=doc.createElement("span");
-        chance.textContent=pct(entry.probability)+" all hit";
+        chance.textContent=pct(entry.probability)+" all hit · "+entry.counts[0]+"+ books per pick";
         b.append(chance);
       }
       b.className=!size||n===size?"":"secondary";
@@ -301,16 +314,22 @@ function displayEntries(doc,data,now) {
     summary.textContent=size+" picks generated · "+(entry.research?"Research only":"All legs passed LPPE checks")+" · "+
       pct(entry.probability)+" estimated chance all "+size+" hit · "+pct(1-entry.probability)+
       " chance of at least one miss · "+(Math.ceil(entry.breakEven*100)/100).toFixed(2)+"× break-even total return.";
+    const names=new Set(entry.rows.flatMap(row=>row.quotes.map(q=>
+      ["unibet","ballybet","betparx"].includes(q.book)?"kambi":q.book)));
+    const singles=entry.counts.filter(n=>n===1).length;
+    summary.textContent+=" "+names.size+" distinct price sources across this entry. "+
+      (singles?singles+" single-book pick"+(singles===1?".":"s."):"Every pick has multiple books.");
     for(const row of entry.rows) {
       const li=doc.createElement("li"),name=doc.createElement("strong"),meta=doc.createElement("small");
       name.textContent=row.player+" · "+row.side+" "+row.line+" "+row.market+" · "+pct(row.consensus.probability);
-      meta.textContent=[row.league,row.team,row.period,clock.format(Date.parse(row.eventStart)),row.consensus.n===1?"Single sportsbook":row.consensus.n+" books",
+      meta.textContent=[row.league,row.team,row.period,clock.format(Date.parse(row.eventStart)),row.consensus.n===1?"Single sportsbook":row.consensus.agree+" of "+row.consensus.n+" books favor "+row.side,
         row.confirmedUntil>now?"Availability confirmed":"Availability unconfirmed",
         !row.team?"Team unknown":null,row.verified?"LPPE verified":"Unverified research"].filter(Boolean).join(" · ");
       li.append(name,meta);explain(doc,li,row,now);list.append(li);
     }
   }
   filter.onchange=()=>displayEntries(doc,data,Date.now());
+  if(ranking)ranking.onchange=filter.onchange;
   draw(Number(box.dataset.size)||0);
   return result.until>now?result.until:Infinity;
 }

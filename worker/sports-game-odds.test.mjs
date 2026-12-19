@@ -173,3 +173,18 @@ test("same-day event metadata survives expired quotes but not the event or local
  assert.deepEqual(todaySportEnds(prior,start),{});
  assert.deepEqual(todaySportEnds(prior,Date.parse("2026-12-19T08:01:00Z")),{});
 });
+
+test("free response uses additional complete sportsbook pairs and suppresses BetOnline aliases, copies and DFS",()=>{
+ const e=event();
+ for(const odd of Object.values(e.odds)){
+   const price=odd.byBookmaker.draftkings;
+   odd.byBookmaker={betonline:price,betonlineag:price,betus:price,betfred:price,
+     ballybet:price,unibet:price,betparx:price,betway:{...price,same_prices_as:"betfred"},
+     sleeper:price,prizepicks:price};
+ }
+ const rows=pairedQuotes(e,"nba",[line],[],t);
+ const books=consensus(line,priceIndex(rows,t),t).prices.map(q=>q.book);
+ assert.equal(books.length,4);
+ assert(books.includes("betonlineag")&&books.includes("betfred")&&books.includes("betus"));
+ assert.equal(pairedQuotes(e,"nba",[line],rows,t).length,0);
+});
