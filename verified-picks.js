@@ -196,17 +196,17 @@ export function standardEntries(data,now,verifiedOnly=false) {
   const result={games:0,entries:{},until:stamp+1800000};
   if(data?.status!=="current"||data.readFailed||!(stamp<=now&&result.until>now))
     return {...result,unavailable:true};
-  const rows=[...tierRows(data,"standard"),...(data.topTenBySport??[]).flatMap(s=>s.rows??[]),
+  const rows=[...(data.entryPool??[]),...tierRows(data,"standard"),...(data.topTenBySport??[]).flatMap(s=>s.rows??[]),
     ...(data.confidenceView?.rows??[]),...(data.picks??[]).map(r=>({...r,verified:true})),...(data.research??[])];
   const norm=v=>String(v??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
   const groups=new Map(),seen=new Set();
   for(const row of rows) {
     const c=row?.consensus;
     if(row?.tier!=="standard"||!row.eventId||!row.league||!norm(row.player)||!row.market||
-        !norm(row.team)||Math.abs(row.line%1)!==.5||!(row.confirmedUntil>now)||
+        Math.abs(row.line%1)!==.5||(row.confirmedUntil!=null&&!(row.confirmedUntil>now))||
         (row.expiresAt!=null&&!(row.expiresAt>now))||sideEstimate(row,now)==="Market estimate unavailable"||
-        c.n<2||c.probability<=.5||!(c.agree>c.n/2)||!(c.spread>=0&&c.spread<=.10)||
-        row.blockers?.some(b=>!["below_market_threshold","history_unverified","insufficient_games"].includes(b))||
+        c.n<1||c.probability<=.5||!(c.agree>c.n/2)||!(c.spread>=0&&c.spread<=.10)||
+        row.blockers?.some(b=>["availability_hold","player_id_conflict","ambiguous_player","books_disagree","ambiguous_matchup","history_opposes","stats_opposes","models_disagree","evidence_expired"].includes(b))||
         !Array.isArray(row.quotes)||row.quotes.length!==c.n) continue;
     const books=new Set(),times=[];
     for(const q of row.quotes) {
@@ -218,13 +218,13 @@ export function standardEntries(data,now,verifiedOnly=false) {
       }
     }
     if(books.size!==c.n) continue;
-    const verified=row.verified===true&&row.expiresAt>now&&!row.blockers?.length;
+    const verified=row.verified===true&&c.n>=2&&!!norm(row.team)&&row.confirmedUntil>now&&row.expiresAt>now&&!row.blockers?.length;
     if(verifiedOnly&&!verified) continue;
     const event=JSON.stringify([row.league,String(row.eventId)]);
     const id=JSON.stringify([event,norm(row.player),row.market,row.line,row.period,row.side]);
     if(seen.has(id)) continue;
     seen.add(id);
-    result.until=Math.min(result.until,...times,row.quoteExpiry,row.confirmedUntil,row.expiresAt??Infinity,
+    result.until=Math.min(result.until,...times,row.quoteExpiry,row.confirmedUntil??Infinity,row.expiresAt??Infinity,
       Date.parse(row.observedAt)+1800000,Date.parse(row.eventStart));
     if(!groups.has(event)) groups.set(event,[]);
     groups.get(event).push({...row,verified});
@@ -250,7 +250,7 @@ export function standardEntries(data,now,verifiedOnly=false) {
         if(best&&ceiling<=best.probability||visits>25000) break;
         for(const row of games[i]) {
           if(chosen.some(r=>norm(r.player)===norm(row.player)||r.league===row.league&&
-              (norm(r.team)===norm(row.team)||r.playerId&&row.playerId&&String(r.playerId)===String(row.playerId)))) continue;
+              (norm(r.team)&&norm(r.team)===norm(row.team)||r.playerId&&row.playerId&&String(r.playerId)===String(row.playerId)))) continue;
           search(i+1,[...chosen,row],product*row.consensus.probability);
         }
       }
@@ -295,7 +295,7 @@ function displayEntries(doc,data,now) {
       summary.textContent=result.unavailable?"Waiting for a fresh board. Entries cleared.":
         result.limited?"No confirmed ranking within the search limit.":
         "No "+size+"-player entry. "+result.games+" eligible game"+(result.games===1?"":"s")+
-        ". Need "+size+" distinct players from different games and teams. No weaker lines added.";
+        ". Need "+size+" distinct players from different games with fresh prices.";
       return;
     }
     summary.textContent=size+" picks generated · "+(entry.research?"Research only":"All legs passed LPPE checks")+" · "+
@@ -304,8 +304,9 @@ function displayEntries(doc,data,now) {
     for(const row of entry.rows) {
       const li=doc.createElement("li"),name=doc.createElement("strong"),meta=doc.createElement("small");
       name.textContent=row.player+" · "+row.side+" "+row.line+" "+row.market+" · "+pct(row.consensus.probability);
-      meta.textContent=[row.league,row.team,row.period,clock.format(Date.parse(row.eventStart)),row.consensus.n+" books",
-        row.verified?"LPPE verified":"Unverified research"].filter(Boolean).join(" · ");
+      meta.textContent=[row.league,row.team,row.period,clock.format(Date.parse(row.eventStart)),row.consensus.n===1?"Single sportsbook":row.consensus.n+" books",
+        row.confirmedUntil>now?"Availability confirmed":"Availability unconfirmed",
+        !row.team?"Team unknown":null,row.verified?"LPPE verified":"Unverified research"].filter(Boolean).join(" · ");
       li.append(name,meta);explain(doc,li,row,now);list.append(li);
     }
   }
