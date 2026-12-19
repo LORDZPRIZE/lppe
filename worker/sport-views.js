@@ -57,3 +57,45 @@ export function marketBySport(ordered,sports,now,eligible) {
   }
   return [...bySport].map(([league,rows])=>({league,rows}));
 }
+
+// Separate from today's rankings. Scan every still-priced future game, including
+// other Pacific dates, before limiting the response to distinct player choices.
+export function entryPool(feed,now) {
+  if(feed?.status!=="current"||!Array.isArray(feed.offers))return [];
+  const identity=o=>JSON.stringify([prizePicksLeague(o.league),stamp(o.eventStart),
+    String(o.player).normalize("NFKD").toLowerCase().replace(/[^a-z0-9]/g,"")]);
+  const playerKey=o=>JSON.stringify([prizePicksLeague(o.league),stamp(o.eventStart),String(o.playerId)]);
+  const holds=new Set(),ids=new Set(),choices=new Map();
+  for(const o of feed.offers) {
+    if(!o?.blockers?.some(x=>["availability_hold","player_id_conflict","ambiguous_player"].includes(x)))continue;
+    holds.add(identity(o));if(o.playerId)ids.add(playerKey(o));
+  }
+  for(const o of feed.offers) {
+    const c=o?.consensus;
+    if(o?.tier!=="standard"||!o.player||!o.league||!o.eventId||!o.market||!["MORE","LESS"].includes(o.side)||
+      !Number.isFinite(o.line)||Math.abs(o.line%1)!==.5||!validP(c?.probability)||c.probability<=.5||
+      !(stamp(o.eventStart)>now&&stamp(o.observedAt)<=now&&stamp(o.observedAt)+age>now&&o.quoteExpiry>now)||
+      (o.confirmedUntil!=null&&!(o.confirmedUntil>now))||(o.expiresAt!=null&&!(o.expiresAt>now))||
+      o.suspended||o.started||o.available===false||holds.has(identity(o))||o.playerId&&ids.has(playerKey(o))||
+      o.blockers?.some(b=>["books_disagree","ambiguous_matchup","history_opposes","stats_opposes","models_disagree","evidence_expired"].includes(b))||
+      !(c.agree>c.n/2&&c.spread>=0&&c.spread<=.10))continue;
+    const pairs=retainedPairs(o,now);
+    if(!pairs.length)continue;
+    const verified=Number.isFinite(o.score)&&!o.blockers?.length&&o.confirmedUntil>now&&o.expiresAt>now&&pairs.length>=2&&!!o.team;
+    const k=JSON.stringify([o.league,String(o.eventId),identity(o),verified]);
+    const prev=choices.get(k);
+    if(!prev||c.probability>prev.o.consensus.probability||
+        (c.probability===prev.o.consensus.probability&&pairs.length>prev.pairs.length))
+      choices.set(k,{o,pairs,verified});
+  }
+  const counts=new Map(),out=[];
+  for(const {o,pairs,verified} of [...choices.values()].sort((a,b)=>b.o.consensus.probability-a.o.consensus.probability)) {
+    const k=JSON.stringify([o.league,String(o.eventId),verified]);
+    if((counts.get(k)??0)>=6)continue;
+    counts.set(k,(counts.get(k)??0)+1);
+    const row=compactSportRow(o,pairs,now,verified);
+    delete row.otherLines;
+    out.push(row);
+  }
+  return out;
+}
