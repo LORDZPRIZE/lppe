@@ -37,13 +37,40 @@ export function matchup(rows,line) {
   const probability=test=>pool.reduce((s,g)=>s+(test(g.v)?g.w:0),0)/total;
   const quantile=q=>{let cumulative=0;for(const g of pool) if((cumulative+=g.w)>=q*total) return g.v;return pool.at(-1).v;};
   const estimate=pool.reduce((s,g)=>s+g.w*g.v,0)/total;
-  return {splits,volume,empirical:{n:rows.length,mean:estimate,base:mean,range:[.1,.5,.9].map(quantile),
+  const trial=workloadTrial(rows,line,opponent,volume);
+  return {splits,volume,...(trial?{trial}:{}),empirical:{n:rows.length,mean:estimate,base:mean,range:[.1,.5,.9].map(quantile),
     more:probability(v=>v>line.line),less:probability(v=>v<line.line),push:probability(v=>v===line.line)}};
 }
 export function gameFeatures(g,line) {
   const unit=({"Passing yards":"passing_attempts","Rushing yards":"rushing_attempts",
-    "Hits":"at_bats","Total bases":"at_bats","Pitcher strikeouts":"outs"})[line.market]??
-    (["CBB","WCBB","WNBA"].includes(line.league)?"minutes":undefined);
+    "Receptions":"targets","Receiving yards":"targets","Shots on goal":"time_on_ice_minutes",
+    "Saves":"shots_against","Hits":"at_bats","Total bases":"at_bats","Pitcher strikeouts":"outs"})[line.market]??
+    (["NBA","CBB","WCBB","WNBA"].includes(line.league)?"minutes":undefined);
   return {unit,volume:unit&&Number.isFinite(g.stats?.[unit])?g.stats[unit]:null,
     season:g.season,home:g.is_home,playerTeam:g.player_team,opponent:g.opponent,pitcher:g.stats?.pitcher_started};
+}
+
+// Conditional empirical trial. Project opportunities independently of book prices.
+// Keep low-volume games, but exclude absent or unmeasured workloads.
+export function workloadTrial(rows,line,opponent,volume){
+ if(!volume||!Number.isFinite(line.line)||!Number.isFinite(volume.recent)||!Number.isFinite(volume.base))return;
+ const recent=rows.filter(g=>g.unit===volume.usage&&Number.isFinite(g.volume)&&g.volume>0&&Number.isFinite(g.value)).slice(-20);
+ if(recent.length<8)return;
+ const target=.5*(volume.recent+volume.base);
+ const rate=recent.reduce((n,g)=>n+g.value,0)/recent.reduce((n,g)=>n+g.volume,0);
+ const rest=Date.parse(line.eventStart)-rows.at(-1).at;
+ const restHours=Number.isFinite(rest)&&rest>0?rest/3600000:null;
+ const games=recent.map((g,i)=>{
+   const role=.5*(g.volume+target);
+   const value=role*(g.value+rate*volume.base*.25)/(g.volume+volume.base*.25);
+   const gap=(g.at-recent[i-1]?.at)/3600000;
+   const similar=restHours!=null&&gap>0&&Math.abs(gap-restHours)<=12;
+   const weight=1+(i>=recent.length-5?.5:0)+(opponent&&g.opponent===opponent?.25:0)+(similar?.2:0);
+   return {value,weight};
+ }).sort((a,b)=>a.value-b.value);
+ const total=games.reduce((n,g)=>n+g.weight,0);
+ const avg=fn=>games.reduce((n,g)=>n+fn(g.value)*g.weight,0)/total;
+ function q(p){let sum=0;for(const g of games)if((sum+=g.weight)>=total*p)return g.value;}
+ return {n:games.length,unit:volume.usage,volume:target,restHours,mean:avg(v=>v),low:q(.1),high:q(.9),
+   more:avg(v=>Number(v>line.line)),less:avg(v=>Number(v<line.line))};
 }

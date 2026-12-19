@@ -64,6 +64,12 @@ function explain(doc,li,row,now) {
   for(const line of evidenceLines(row,now)) note(line);
   const b=row.consensus;
   if(b) note("Exact line · "+b.agree+" of "+b.n+" favor this side · median after removing margin "+pct(b.probability)+" · spread "+(b.spread*100).toFixed(1)+" percentage points. Market estimate only.");
+  if(row.trial){
+    const t=row.trial;
+    note("Workload trial · "+t.n+" prior games · "+t.volume.toFixed(1)+" "+t.unit.replaceAll("_"," ")+
+      " · projected "+t.mean.toFixed(1)+" "+row.market+" · middle 80% "+t.low.toFixed(1)+"–"+t.high.toFixed(1)+
+      (t.restHours==null?"":" · "+Math.round(t.restHours)+" hours between starts")+". Research only.");
+  }
   const sim=row.simulation;
   if(sim) note("NBA scenarios · "+sim.scenarios+" combinations from "+sim.games+" games · middle 80%: "+sim.minutes[0].toFixed(1)+"–"+sim.minutes[2].toFixed(1)+" min, "+sim.range[0]+"–"+sim.range[2]+" "+row.market+" · "+sim.wins+" clears, "+sim.pushes+" ties · pace adjustment "+((sim.pace-1)*100).toFixed(1)+"%. Research only.");
   if(sim && Number.isFinite(sim.shift))
@@ -192,6 +198,14 @@ export function entryPayoutEstimate(rows,multiplier,now) {
 // Rank complete entries, not individual legs. The source is the displayed
 // research feed, never a request for new sportsbook prices.
 export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
+  // Trial score orders candidates only. Never relabel this as a probability.
+  const balanced=bookFirst==="balanced";
+  const objective=r=> {
+    const {n,agree,spread,probability}=r.consensus;
+    if(!balanced)return probability;
+    const support=n/(n+2)*(agree/n)*(1-spread/.15);
+    return .5+(probability-.5)*support*(r.confirmedUntil>now?1:.75);
+  };
   const stamp=Date.parse(data?.checkedAt);
   const result={games:0,entries:{},until:stamp+1800000,coverage:{candidates:0,multiBook:0,maxBooks:0,sources:0}};
   if(data?.status!=="current"||data.readFailed||!(stamp<=now&&result.until>now))
@@ -218,6 +232,8 @@ export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
       }
     }
     if(books.size!==c.n) continue;
+    if(balanced && (books.size<2 || c.agree>c.n || !row.playerId || !row.sport ||
+      row.period!=="Full game" || c.spread>.06))continue;
     const verified=row.verified===true&&c.n>=2&&!!norm(row.team)&&row.confirmedUntil>now&&row.expiresAt>now&&!row.blockers?.length;
     if(verifiedOnly&&!verified) continue;
     const event=JSON.stringify([row.league,String(row.eventId)]);
@@ -236,7 +252,7 @@ export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
     if(!groups.has(event)) groups.set(event,[]);
     groups.get(event).push({...row,verified});
   }
-  const order=(a,b)=>(bookFirst?b.consensus.n-a.consensus.n:0)||
+  const order=(a,b)=>(balanced?objective(b)-objective(a):bookFirst?b.consensus.n-a.consensus.n:0)||
     b.consensus.probability-a.consensus.probability||Number(b.verified)-Number(a.verified)||
     b.consensus.n-a.consensus.n||a.player.localeCompare(b.player);
   const games=[...groups.values()].map(group=>group.sort(order)).sort((a,b)=>order(a[0],b[0]));
@@ -246,6 +262,7 @@ export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
   // falls back to all-hit probability. Never multiply in another book as a leg.
   function improves(rows,probability,best) {
     if(!best)return true;
+    if(balanced)return probability>best.objective;
     if(bookFirst){
       const counts=rows.map(r=>r.consensus.n).sort((a,b)=>a-b);
       for(let j=0;j<counts.length;j++)if(counts[j]!==best.counts[j])return counts[j]>best.counts[j];
@@ -259,18 +276,18 @@ export function standardEntries(data,now,verifiedOnly=false,bookFirst=false) {
       const need=size-chosen.length;
       if(!need) {
         const estimate=entryPayoutEstimate(chosen,NaN,now);
-        if(!estimate.error&&improves(chosen,estimate.probability,best))
-          best={...estimate,rows:chosen,counts:chosen.map(r=>r.consensus.n).sort((a,b)=>a-b)};
+        if(!estimate.error&&improves(chosen,product,best))
+          best={...estimate,...(balanced?{objective:product}:{}),rows:chosen,counts:chosen.map(r=>r.consensus.n).sort((a,b)=>a-b)};
         return;
       }
       for(let i=start;i<=games.length-need;i++) {
         let ceiling=product;
-        for(let j=0;j<need;j++) ceiling*=games[i+j][0].consensus.probability;
+        for(let j=0;j<need;j++) ceiling*=objective(games[i+j][0]);
         if(visits>25000||best&&!improves(bookFirst?chosen.concat(games.slice(i,i+need).map(g=>g[0])):[],ceiling,best))break;
         for(const row of games[i]) {
           if(chosen.some(r=>norm(r.player)===norm(row.player)||r.league===row.league&&
               (norm(r.team)&&norm(r.team)===norm(row.team)||r.playerId&&row.playerId&&String(r.playerId)===String(row.playerId)))) continue;
-          search(i+1,[...chosen,row],product*row.consensus.probability);
+          search(i+1,[...chosen,row],product*objective(row));
         }
       }
     }
@@ -287,7 +304,7 @@ function displayEntries(doc,data,now) {
   const filter=box.querySelector("input"),buttons=box.querySelectorAll("button");
   const summary=box.querySelector("[role=status]"),list=box.querySelector("ol");
   const ranking=box.querySelector("select");
-  const result=standardEntries(data,now,filter.checked,ranking?.value==="books");
+  const result=standardEntries(data,now,filter.checked,ranking?.value==="balanced"?"balanced":ranking?.value==="books");
   const coverage=doc.getElementById("entryCoverageStatus");
   if(coverage) {
     const c=result.coverage;
@@ -298,6 +315,24 @@ function displayEntries(doc,data,now) {
   }
   const pct=x=>(100*x).toFixed(1)+"%";
   function draw(size) {
+    const input=doc.getElementById("entryReturns"),output=doc.getElementById("entryNet");
+    if(input&&output){
+      const entry=result.entries[size];
+      const key=JSON.stringify(entry?.rows.map(r=>[r.eventId,r.player,r.market,r.side,r.line,r.consensus.probability])??[]);
+      if(input.dataset.entry!==key)input.value="";
+      input.dataset.entry=key;input.disabled=!entry;
+      input.oninput=()=>{
+        const parts=input.value.split(",").map(v=>v.trim());
+        const p=entry?.rows.map(r=>r.consensus.probability);
+        const returns=parts.map(v=>/^\d+(?:\.\d+)?$/.test(v)?Number(v):NaN);
+        const figures=entry&&Date.now()<result.until?payoutTrial(p,returns):null;
+        output.textContent=!entry?"Generate an entry first.":!figures?
+          "Enter "+(size+1)+" total return multipliers from zero to "+size+" hits.":
+          "Estimated net per unit · independent "+figures.base.toFixed(3)+" · shared risk "+figures.shared.toFixed(3)+
+          " · opposing risk "+figures.opposed.toFixed(3)+". Hypothetical sensitivity only.";
+      };
+      input.oninput();
+    }
     list.replaceChildren();
     buttons.forEach(b=>{
       const n=Number(b.value),entry=result.entries[n];
@@ -645,4 +680,23 @@ if (typeof document!=="undefined") {
   document.addEventListener("visibilitychange",refresh);
   document.getElementById("findTodayProps").addEventListener("click",refresh);
   refresh();
+}
+
+// Enumerate hit counts under independent outcomes and two symmetric
+// conditional mixtures. Each leg retains its original marginal probability.
+export function payoutTrial(p,returns){
+ if(p.length<3||p.length>6||returns.length!==p.length+1||
+   !p.every(x=>Number.isFinite(x)&&x>0&&x<1)||
+   !returns.every((x,i)=>Number.isFinite(x)&&x>=0&&(!i||x>=returns[i-1]))||returns.at(-1)<1)return null;
+ function net(direction,alternate){
+   let mass=[1];
+   p.forEach((x,i)=>{
+     const v=x+direction*(alternate&&i%2?-1:1)*Math.min(.1,x,1-x);
+     const next=Array(mass.length+1).fill(0);
+     mass.forEach((m,k)=>{next[k]+=m*(1-v);next[k+1]+=m*v});
+     mass=next;
+   });
+   return mass.reduce((s,m,i)=>s+returns[i]*m,0)-1;
+ }
+ return {base:net(0,false),shared:(net(1,false)+net(-1,false))/2,opposed:(net(1,true)+net(-1,true))/2};
 }

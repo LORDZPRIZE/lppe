@@ -60,3 +60,21 @@ test("historical replay does not join scans or use results to choose the slate",
     PRIZEPICKS_HISTORY_DB:{prepare:()=>({bind:()=>({all:async()=>({results:rows})})})}});
   assert.equal(r.daily[3].pending,1);assert.match(page(r),/Limited historical replay/);
 });
+
+import {threeWay} from "./entry-study.js";
+test("balanced trial requires corroborated prices and leaves the paired history intact",()=>{
+ const first=board(now);
+ const singles=first.entryPool.filter(r=>r.consensus.n===1);
+ assert.equal(freeze([],{...first,entryPool:singles},now)[0].balanced,undefined);
+ const pairs=freeze([],first,now);
+ const p=pairs[0];
+ assert.equal(p.balanced.length,3);
+ assert(p.balanced.every(r=>r.n===5&&r.p===.55));
+ assert.equal(threeWay([{...p,balanced:undefined}],{})[0].eligible,0);
+ const results=Object.fromEntries(legs(pairs).map(r=>[identity(r),"win"]));
+ assert.equal(threeWay(pairs,results)[0].balanced,1);
+ results[identity(p.probability[0])]="pending";
+ assert.equal(threeWay(pairs,results)[0].n,0);
+ results[identity(p.probability[0])]="void";
+ assert.equal(threeWay(pairs,results)[0].excluded,1);
+});

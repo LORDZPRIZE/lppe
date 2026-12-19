@@ -45,3 +45,19 @@ Worker /health reported online with the exact base tag, and the four push workfl
 2. Investigate expected NBA/NFL/NHL starter data timing and missing CFB/CBB game-specific event evidence within the existing free schedule. Verify before expanding any calls. Keep the existing paid-entry history private and reconcile supported paper rows independently.
 3. Review the grading queue by event and determine gradeable denominator; continue immutable capture and unresolved settlement repair.
 4. Keep all 135 boxes open pending item-specific evidence; this bounded change is progress on items 1, 4–7, 10–11, not a completed availability engine.
+
+## December 18 Pacific · Accuracy workstream
+
+The 30 requested improvements below are a cross-reference for the existing checklist. No additional green checks until corresponding live evidence is available. PR #305 passed the full 476-test suite and production revision check (Actions 50442923997). The second batch passed 481 offline tests locally. Revert the second change to return to 6fe9211088d33d0cc91f690730db0d56958ef182. No new provider requests, no private records and no automatic model promotion.
+
+| Request | Implementation | Remaining evidence or work |
+|---|---|---|
+| 1–3 | PR #305 keeps conflicting live evidence, isolates event IDs, normalizes explicit starters and holds restrictions. | Confirm positive coverage and false-clearance rate by sport. |
+| 4–6 | Existing rotation, quote expiry, inventory and exact independent pairs. Added missing-price counts for first observations. | Verify missing leagues, book and freshness gaps on complete scans. |
+| 7–10 | Rolling same-market book errors, chronological weighted trial, disagreement flags and shared-book late moves. | Collect large paired samples and verify true closes. |
+| 11–18 | Trial workloads, recent and opponent weighting, entry-level empirical intervals and elapsed time between games. Existing NBA pace, absence and role scenarios. | Validate opportunities and roles, source venue, weather, travel, totals and teammate context by sport. |
+| 19–25 | PR #305 grades more exact finals, exposes aging. Existing D1 capture and forward calibration. Compare first-event Brier errors with consensus. | Reconcile archive, establish grading rate and forward model performance. |
+| 26–29 | Optional Balanced ranking and same-board three-way study. User-supplied return schedules and symmetric dependence stress tests. | Verify payouts and residual dependence from representative settled entries. |
+| 30 | Existing offline benchmark accepts documented schedules and actual outcomes. | Reconcile complete private results, separately from paper trials. No realized profit inferred. |
+
+Balanced requires an exact half-point full game line and two or more independent books. It ranks by the product of 0.5 plus the edge over 0.5 multiplied by n/(n+2), agreeing fraction, (1 − spread/0.15), and 0.75 when unconfirmed. Exclude spreads over 0.06. This is a heuristic ordering only. Retain the market probabilities, current default, and original two-way study including days without an eligible Balanced entry.

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<link rel="modulepreload" href="/verified-picks.js?v=entry-coverage-20261218">
+<link rel="modulepreload" href="/verified-picks.js?v=entry-balance-20261219">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#171528">
 <title>Lord's PrizePicks Prop Engine</title>
@@ -293,9 +293,10 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
      <select id="entryRanking">
       <option value="books">Most sportsbook coverage</option>
       <option value="probability">Highest all-hit percentage</option>
+      <option value="balanced">Balanced evidence · trial</option>
      </select>
     </label>
-    <p class="sub">Coverage mode favors more independent books on the least-supported pick first. Estimated all-hit chance breaks ties. Open each pick to compare prices. Only exact lines count.</p>
+    <p class="sub">Coverage mode favors more independent books on the least-supported pick first. Estimated all-hit chance breaks ties. Open each pick to compare prices. Only exact lines count. Balanced requires two or more books and full-game markets with at most six percentage points of disagreement. It favors stronger agreement and confirmed availability. Displayed chances remain market estimates.</p>
     <label><input type="checkbox"> Verified picks only</label>
     <p id="entryCoverageStatus" class="sub" aria-live="polite">Checking upcoming standard candidate coverage…</p>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:8px;margin:12px 0">
@@ -304,6 +305,11 @@ footer{color:var(--muted);font-size:11px;padding:30px 0}
     </div>
     <p role="status">Checking current games…</p>
     <ol class="daily-picks"></ol>
+    <details><summary>Power and Flex return scenarios</summary>
+     <p class="sub">Copy the actual total multipliers including stake for every hit count, separated by commas. Use 0 for each losing outcome. Assumes no voids, ties or reboots. Shared risk moves all chances together by up to ten percentage points. Opposing risk alternates the direction. Neither stress scenario estimates actual correlation.</p>
+     <label>Total multipliers <input id="entryReturns" style="max-width:100%" type="text" autocomplete="off" disabled></label>
+     <p class="sub" id="entryNet" aria-live="polite"></p>
+    </details>
     <details><summary>How to read these percentages</summary>
      <p class="sub">Each pick needs a fresh two-sided price at the exact standard half-point line. Research can include single-book prices and unconfirmed availability. Verified-only mode requires confirmed availability and at least two books. Players and games cannot repeat. Check team restrictions in PrizePicks.</p>
      <p class="sub">All-hit estimates multiply market probabilities assuming independent results and no voids. They exclude partial Flex payouts. Break-even includes your stake and assumes zero return on any miss. Check the actual lines and payout in PrizePicks. These estimates have no proven edge.</p>
@@ -4310,6 +4316,6 @@ import("/prop-paper-capture.js?v=1").then(({mountPaperCapture})=>{
 });
 
 </script>
-<script type="module" src="/verified-picks.js?v=entry-coverage-20261218"></script>
+<script type="module" src="/verified-picks.js?v=entry-balance-20261219"></script>
 </body>
 </html>
