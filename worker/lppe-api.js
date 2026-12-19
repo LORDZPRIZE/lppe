@@ -1,3 +1,4 @@
+import {entryPool} from "./sport-views.js";
 import {paperReport} from "./paper-test.js";
 import {paperPage} from "./paper-page.js";
 import {explorationPlan} from "./propline-markets.js";
@@ -698,7 +699,8 @@ export class PrizePicksRefresh {
     if(this.publication?.until>Date.now()) return this.publication.body;
     if(generation!==this.generation) return this.publishedBoard();
     const at=Date.now(),data=publishPicks(feed,at);
-    const rows=[...data.picks,...data.research,...Object.values(data.topTenByTier).flat()];
+    data.entryPool=entryPool(feed,at);
+    const rows=[...data.picks,...data.research,...Object.values(data.topTenByTier).flat(),...data.entryPool];
     const expiries=rows.flatMap(r=>[Date.parse(r.eventStart),Date.parse(r.observedAt)+1800000,r.quoteExpiry,r.confirmedUntil,r.expiresAt])
       .filter(t=>Number.isFinite(t)&&t>at);
     const stamp=Date.parse(data.checkedAt)+1800000;
@@ -1081,7 +1083,8 @@ export default {
         if (!new URL(request.url).searchParams.has("cached") && feed.retrySlot && ctx && env.PRIZEPICKS_REFRESH && Date.now()-feed.retrySlot>=60000)
           ctx.waitUntil(refreshCoordinator(env).fetch("https://refresh.internal/retry-free-board",{
             method:"POST",body:String(feed.retrySlot)}));
-        return json(publishPicks(feed));
+        const at=Date.now();
+        return json({...publishPicks(feed,at),entryPool:entryPool(feed,at)});
       }
       catch { return json(publishPicks({status:"unavailable"}),503); }
     }
