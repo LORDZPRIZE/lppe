@@ -1,3 +1,4 @@
+import {studyKey,legs,gradeStudy,identity as entryId} from "./entry-study.js";
 import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
 import {mergeCoverage} from "./provider-coverage.js";
 import {signedStat} from "./propline-markets.js";
@@ -214,6 +215,18 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
        !primary&&(age>72*hour||!allowTopTenOnly))continue;
     if(!due.has(k))due.set(k,{row:r,checked,primary});
   }
+  // Share one existing lookup and its cooldown. Never start an idle lookup.
+  let paired=[];
+  if(grade&&historyDb&&due.size)try{
+    paired=legs(await kv.get(studyKey,"json")??[]);
+    if(allowTopTenOnly)for(const r of paired){
+      const k=eventKey(r),age=now-Date.parse(r.eventStart);
+      const checked=Math.max(last.get(k)??0,paperChecks[k]??0);
+      if(!validTrackedEvent(r,now)||!r.playerId||r.period!=="Full game"||state.entryGrades?.[entryId(r)]||
+        due.has(k)||age<=5*hour||age>72*hour||now-checked<6*hour)continue;
+      due.set(k,{row:r,checked,primary:false});
+    }
+  }catch{console.log("Entry grade queue unavailable");}
   const queued=[...due.values()].sort((a,b)=>a.checked-b.checked||
     Date.parse(a.row.eventStart)-Date.parse(b.row.eventStart)||Number(b.primary)-Number(a.primary));
   const first=queued[0]?.row;
@@ -224,6 +237,8 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     const box=await lookup(first.sport+"/events/"+first.eventId+"/stats");
     try {grading.settlements=await archivePaperSettlements(historyDb,box,now,settle);}
     catch {grading.settlementError=true;console.log("Paper settlement archive unavailable; KV grading continues");}
+    try {if(paired.length)gradeStudy(paired,state.entryGrades??={},box,now,settle);}
+    catch {console.log("Paired grading unavailable");}
     try {settleConfidence(state.confidenceStudy,box,now,settle);}
     catch {console.log("Confidence paper settlement unavailable");}
     try {retainFinal(state,box,first,now);}
