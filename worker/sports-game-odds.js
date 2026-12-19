@@ -12,7 +12,12 @@ const markets={nba:basketball,ncaam:basketball,nfl:football,cfb:football,
   nhl:{assists:"Assists",shots_onGoal:"Shots on goal","goals+assists":"Points",goalie_saves:"Saves"},
   mlb:{pitching_strikeouts:"Pitcher strikeouts",batting_hits:"Hits",batting_RBI:"RBIs",
     batting_totalBases:"Total bases",batting_stolenBases:"Stolen bases"}};
-const books=new Set(["caesars","espnbet","thescorebet","fanduel","draftkings","betmgm",
+// Only consume complete pairs already in the free event response. No extra
+// provider requests. Exclude exchanges, DFS, and known white-label copies.
+const books=new Set(["1xbet","888sport","ballybet","betvictor","betclic","betfred",
+  "betonline","betparx","betus","betway","bookmakereu","boylesports","coolbet",
+  "everygame","gtbets","ladbrokes","leovegas","marathonbet","mybookie","paddypower",
+  "primesports","superbook","tab","tipico","wynnbet","caesars","espnbet","thescorebet","fanduel","draftkings","betmgm",
   "bovada","unibet","betrivers","hardrockbet","fanatics","pinnacle","betonlineag"]);
 const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 const fresh=(t,now)=>typeof t==="string"&&/(Z|[+-]\d\d:\d\d)$/.test(t)&&Date.parse(t)<=now&&now-Date.parse(t)<1800000;
@@ -40,11 +45,11 @@ export function pairedQuotes(event,league,lines,primary,now) {
     if(!candidates.length||new Set(candidates.map(l=>String(l.playerId??"")).filter(Boolean)).size>1)continue;
     const l=candidates[0];
     for(const [book,v] of Object.entries(odd.byBookmaker??{})){
-      if(!books.has(book)||v?.available!==true||!fresh(v.lastUpdatedAt,now))continue;
+      if(!books.has(book)||v?.same_prices_as||v?.available!==true||!fresh(v.lastUpdatedAt,now))continue;
       const point=number(v.overUnder),price=number(v.odds);
       if(!Number.isFinite(point)||!Number.isInteger(price)||Math.abs(price)<100)continue;
       const q={league:l.league,player:l.player,playerId:l.playerId,eventId:l.eventId,eventStart:l.eventStart,
-        homeTeam:l.homeName,awayTeam:l.awayName,period:l.period,market,line:point,bookmakerKey:book,bookmaker:book,
+        homeTeam:l.homeName,awayTeam:l.awayName,period:l.period,market,line:point,bookmakerKey:book==="betonline"?"betonlineag":book,bookmaker:book,
         source:"sportsbook",provider:"sportsgameodds",side:odd.sideID==="over"?"MORE":"LESS",americanOdds:price,updatedAt:v.lastUpdatedAt};
       const k=JSON.stringify([identity(q),book]);
       if(!pairs.has(k))pairs.set(k,[]);
