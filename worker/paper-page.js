@@ -1,3 +1,4 @@
+import {page as entryPage} from "./entry-study.js";
 const esc=x=>String(x).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
 const pct=x=>x==null?"—":(100*x).toFixed(1)+"%";
 const date=x=>x?new Date(x).toLocaleString("en-US",{timeZone:"America/Los_Angeles",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" PT":"None yet";
@@ -38,6 +39,7 @@ export function paperPage(data,params){
  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Paper test · LPPE</title>
 <style>*{box-sizing:border-box}body{background:#100f1c;color:#f4efff;font:16px/1.5 system-ui;margin:0}main{max-width:780px;margin:auto;padding:24px 16px}a{color:#d3bbff}h1,h2{line-height:1.15;margin-bottom:12px}p,small{color:#c4bdd3}nav{display:flex;gap:6px;margin:12px 0}nav a{padding:10px 12px;text-decoration:none;border-radius:9px;font-weight:600;font-size:14px}nav a[aria-current]{background:#44316c;color:white}article{padding:20px;background:#201c32;border:1px solid #403652;border-radius:16px;margin:20px 0}strong{font-size:32px;display:block}summary{padding:15px 0;cursor:pointer;font-weight:600}details{border-top:1px solid #403652}.scroll{overflow:auto}table{width:100%;font-size:14px;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{white-space:nowrap;text-align:right;padding:10px 6px;border-bottom:1px solid #403652}th:first-child,td:first-child{text-align:left}th{color:#c4bdd3}</style>
 <main><a href="https://lppe.pages.dev/">← LPPE</a><h1>Paper test</h1>
+${data.entryStudy?entryPage(data.entryStudy):""}
 <p>Scheduled Top 10 · ${esc(data.model)} · No money at stake</p>
 <nav>${link(tier,false,"Forward test")}${link(tier,true,"Earlier picks")}</nav>
 <nav>${["standard","goblin","demon"].map(t=>link(t,past,t[0].toUpperCase()+t.slice(1))).join("")}</nav>
