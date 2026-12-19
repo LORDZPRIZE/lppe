@@ -1,4 +1,5 @@
-import {studyKey,legs,gradeStudy,identity as entryId} from "./entry-study.js";
+import {entryPool} from "./sport-views.js";
+import {daily,studyKey,legs,gradeStudy,identity as entryId} from "./entry-study.js";
 import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
 import {mergeCoverage} from "./provider-coverage.js";
 import {signedStat} from "./propline-markets.js";
@@ -178,6 +179,9 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   }
   state.coverageLedger=snapshot.coverageLedger=mergeCoverage(state.coverageLedger,snapshot.coverageChecks);
   const board=capture(state,snapshot,now);
+  if(historyDb && snapshot.offers?.length)try{
+    await daily(kv,async()=>({...board,entryPool:entryPool({status:"current",...snapshot},now)}),now);
+  }catch{console.log("Paired entry capture unavailable");}
   const archive={at:now,listed:Object.values(board.topTenByTier??{}).reduce((n,a)=>n+a.length,0),
     status:historyDb?"pending":"unbound"};
   try {
