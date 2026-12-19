@@ -189,6 +189,119 @@ export function entryPayoutEstimate(rows,multiplier,now) {
   return {...result,required:1/multiplier,net:Number.isFinite(net)?net:null};
 }
 
+// Rank complete entries, not individual legs. The source is the displayed
+// research feed, never a request for new sportsbook prices.
+export function standardEntries(data,now,verifiedOnly=false) {
+  const stamp=Date.parse(data?.checkedAt);
+  const result={games:0,entries:{},until:stamp+1800000};
+  if(data?.status!=="current"||data.readFailed||!(stamp<=now&&result.until>now))
+    return {...result,unavailable:true};
+  const rows=[...tierRows(data,"standard"),...(data.topTenBySport??[]).flatMap(s=>s.rows??[]),
+    ...(data.confidenceView?.rows??[]),...(data.picks??[]).map(r=>({...r,verified:true})),...(data.research??[])];
+  const norm=v=>String(v??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+  const groups=new Map(),seen=new Set();
+  for(const row of rows) {
+    const c=row?.consensus;
+    if(row?.tier!=="standard"||!row.eventId||!row.league||!norm(row.player)||!row.market||
+        !norm(row.team)||Math.abs(row.line%1)!==.5||!(row.confirmedUntil>now)||
+        (row.expiresAt!=null&&!(row.expiresAt>now))||sideEstimate(row,now)==="Market estimate unavailable"||
+        c.n<2||c.probability<=.5||!(c.agree>c.n/2)||!(c.spread>=0&&c.spread<=.10)||
+        row.blockers?.some(b=>!["below_market_threshold","history_unverified","insufficient_games"].includes(b))||
+        !Array.isArray(row.quotes)||row.quotes.length!==c.n) continue;
+    const books=new Set(),times=[];
+    for(const q of row.quotes) {
+      const at=Date.parse(q.at),book=norm(q.book);
+      if(book&&book!=="prizepicks"&&at<=now&&at+1800000>now&&
+          [q.over,q.under].every(x=>Number.isFinite(x)&&Math.abs(x)>=100)) {
+        books.add(["unibet","ballybet","betparx"].includes(book)?"kambi":book);
+        times.push(at+1800000);
+      }
+    }
+    if(books.size!==c.n) continue;
+    const verified=row.verified===true&&row.expiresAt>now&&!row.blockers?.length;
+    if(verifiedOnly&&!verified) continue;
+    const event=JSON.stringify([row.league,String(row.eventId)]);
+    const id=JSON.stringify([event,norm(row.player),row.market,row.line,row.period,row.side]);
+    if(seen.has(id)) continue;
+    seen.add(id);
+    result.until=Math.min(result.until,...times,row.quoteExpiry,row.confirmedUntil,row.expiresAt??Infinity,
+      Date.parse(row.observedAt)+1800000,Date.parse(row.eventStart));
+    if(!groups.has(event)) groups.set(event,[]);
+    groups.get(event).push({...row,verified});
+  }
+  const order=(a,b)=>b.consensus.probability-a.consensus.probability||Number(b.verified)-Number(a.verified)||
+    b.consensus.n-a.consensus.n||a.player.localeCompare(b.player);
+  const games=[...groups.values()].map(group=>group.sort(order)).sort((a,b)=>order(a[0],b[0]));
+  result.games=games.length;
+  // A suffix of the best available game probabilities bounds every remaining branch.
+  for(let size=3;size<=Math.min(6,games.length);size++) {
+    let best=null,visits=0;
+    function search(start,chosen,product) {
+      if(++visits>25000) return;
+      const need=size-chosen.length;
+      if(!need) {
+        const estimate=entryPayoutEstimate(chosen,NaN,now);
+        if(!estimate.error&&(!best||estimate.probability>best.probability)) best={...estimate,rows:chosen};
+        return;
+      }
+      for(let i=start;i<=games.length-need;i++) {
+        let ceiling=product;
+        for(let j=0;j<need;j++) ceiling*=games[i+j][0].consensus.probability;
+        if(best&&ceiling<=best.probability||visits>25000) break;
+        for(const row of games[i]) {
+          if(chosen.some(r=>norm(r.player)===norm(row.player)||r.league===row.league&&
+              (norm(r.team)===norm(row.team)||r.playerId&&row.playerId&&String(r.playerId)===String(row.playerId)))) continue;
+          search(i+1,[...chosen,row],product*row.consensus.probability);
+        }
+      }
+    }
+    search(0,[],1);
+    if(visits>25000) result.limited=true;
+    else if(best) result.entries[size]={...best,rows:best.rows.slice().sort(order)};
+  }
+  return result;
+}
+
+function displayEntries(doc,data,now) {
+  const box=doc.getElementById("entryBuilder");
+  if(!box?.querySelector) return Infinity;
+  const filter=box.querySelector("input"),buttons=box.querySelectorAll("button");
+  const summary=box.querySelector("[role=status]"),list=box.querySelector("ol");
+  const result=standardEntries(data,now,filter.checked);
+  const pct=x=>(100*x).toFixed(1)+"%";
+  function draw(size) {
+    list.replaceChildren();
+    buttons.forEach(b=>{
+      const n=Number(b.value),entry=result.entries[n];
+      b.textContent=n+" players · "+(entry?pct(entry.probability):"—");
+      b.className=n===size?"":"secondary";
+      b.setAttribute("aria-pressed",String(n===size));
+      b.onclick=()=>{box.dataset.size=b.value;displayEntries(doc,data,Date.now());};
+    });
+    const entry=result.entries[size];
+    if(!entry) {
+      summary.textContent=result.unavailable?"Waiting for a fresh board. Entries cleared.":
+        result.limited?"No confirmed ranking within the search limit.":
+        "No "+size+"-player entry. "+result.games+" eligible game"+(result.games===1?"":"s")+
+        ". Need "+size+" distinct players from different games and teams. No weaker lines added.";
+      return;
+    }
+    summary.textContent=(entry.research?"Research only":"All legs passed LPPE checks")+" · "+
+      pct(entry.probability)+" estimated chance all "+size+" hit · "+pct(1-entry.probability)+
+      " chance of at least one miss · "+(Math.ceil(entry.breakEven*100)/100).toFixed(2)+"× break-even total return.";
+    for(const row of entry.rows) {
+      const li=doc.createElement("li"),name=doc.createElement("strong"),meta=doc.createElement("small");
+      name.textContent=row.player+" · "+row.side+" "+row.line+" "+row.market+" · "+pct(row.consensus.probability);
+      meta.textContent=[row.league,row.team,row.period,clock.format(Date.parse(row.eventStart)),row.consensus.n+" books",
+        row.verified?"LPPE verified":"Unverified research"].filter(Boolean).join(" · ");
+      li.append(name,meta);explain(doc,li,row,now);list.append(li);
+    }
+  }
+  filter.onchange=()=>displayEntries(doc,data,Date.now());
+  draw(Number(box.dataset.size)||3);
+  return result.until>now?result.until:Infinity;
+}
+
 export function renderVerified(doc,data,now) {
   const list=doc.getElementById("verifiedList");
   list.replaceChildren();
@@ -196,7 +309,7 @@ export function renderVerified(doc,data,now) {
   let next=now+60000;
   const until=Date.parse(data.checkedAt)+1800000;
   const current=data.status==="current" && until>now && until<=now+1800000;
-  next=Math.min(next,renderTopTen(doc,data,now,current));
+  next=Math.min(next,renderTopTen(doc,data,now,current),displayEntries(doc,data,now));
   if (current) {
     next=Math.min(next,until);
     for (const row of [...data.picks,...(data.research??[])].slice(0,10)) {
