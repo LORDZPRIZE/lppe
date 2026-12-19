@@ -67,3 +67,52 @@ test("Worker renders the independent rolling sample even with an empty D1 cohort
  assert.match(html,/1 wins · 0 losses/);
  assert.match(html,/Awaiting first capture/);
 });
+
+import {calibrationStudy,calibrationStart} from "./paper-test.js";
+import {validateHistory} from "./prop-validation.js";
+const sampleGame=(i,win=false)=>{
+ const at=calibrationStart+i*86400000;
+ return {...row,event_id:String(i),p:.7,captured_at:at,observed_at:new Date(at-1).toISOString(),
+  event_start:new Date(at+60000).toISOString(),graded_at:at+120000,
+  actual:win?3:1,result:win?"win":"loss"};
+};
+const warm=Array.from({length:10},(_,i)=>sampleGame(i-10));
+const future=calibrationStart+200*86400000;
+
+test("calibration fixes the first selection before grading and uses no future or simultaneous grades",()=>{
+ const first=sampleGame(0),later={...first,rank:2};
+ const study=rows=>calibrationStudy(rows,future);
+ const result=study([...warm,first]);
+ assert.equal(result.replay.n,0);assert.equal(result.forward.n,1);
+ assert.equal(result.forward.trial.expected,.5);
+ assert(result.forward.trial.brier<result.forward.market.brier);
+ assert.deepEqual(study([later,...warm,{...first,result:null}]).forward.n,0);
+ assert.equal(study([...warm,{...first,result:"void",actual:null},later]).forward.n,0);
+ assert.equal(study([...warm,{...first,actual:4}]).forward.n,0);
+ for(const patch of [{graded_at:first.captured_at},{graded_at:first.captured_at+1},{books:1},{line:3},
+    {tier:"goblin"},{tier:"demon"},{observed_at:new Date(warm[0].captured_at+1).toISOString()}]){
+   assert.equal(study([{...warm[0],...patch},...warm.slice(1),first]).forward.n,0);
+ }
+ assert.equal(study([...warm,sampleGame(0,true)]).forward.trial.expected,result.forward.trial.expected);
+ assert.equal(study([...warm,{...first,event_id:warm[0].event_id}]).forward.games,0);
+});
+test("sports shrink toward the pool and the trial never sharpens a probability or changes a side",()=>{
+ const rows=warm.map((r,i)=>sampleGame(i-10,i<7));
+ const r=calibrationStudy([...rows,sampleGame(0)],future);
+ assert(r.forward.trial.expected>=.5&&r.forward.trial.expected<=.7);
+ assert.equal(r.forward.status,"collecting");
+ assert.equal(r.live,false);
+ const large=calibrationStudy([...warm,...Array.from({length:110},(_,i)=>sampleGame(i))],future);
+ assert.equal(large.forward.n,110);
+ assert.equal(large.forward.status,"keep_market"); // tying chance never passes
+ assert.equal(large.forward.days,110);
+ assert.equal(large.forward.sports,undefined);
+ assert.equal(large.sports[0].forward.n,110);
+});
+test("existing market study cannot replace an unsettled first player with a later winner",()=>{
+ const a={league:"NBA",market:"Points",period:"Full game",side:"MORE",kind:"lean",eventId:"1",tier:"standard",
+  playerId:"a",observedAt:iso(-1),capturedAt:start,eventStart:iso(5000),line:1.5,consensus:.6,result:"pending"};
+ const b={...a,playerId:"b",capturedAt:start+20,gradedAt:now,result:"win",actual:2};
+ assert.deepEqual(validateHistory([b,a],now),[]);
+ assert.equal(validateHistory([b,{...a,eventId:"2"}],now)[0].size,1);
+});

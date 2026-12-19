@@ -5,6 +5,31 @@ function table(title,rows){
  if(!rows?.length)return "";
  return `<details><summary>${title}</summary><div class="scroll"><table><thead><tr><th>Group</th><th>W–L</th><th>Pending</th><th>Estimate</th><th>Actual</th><th>Actual − estimate</th><th>Brier</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.label)}</td><td>${r.wins}–${r.losses}</td><td>${r.pending}</td><td>${pct(r.expected)}</td><td>${pct(r.rate)}</td><td>${r.graded?((r.rate-r.expected)*100).toFixed(1)+" pp":"—"}</td><td>${r.graded?r.brier.toFixed(3):"—"}</td></tr>`).join("")}</tbody></table></div></details>`;
 }
+function comparison(name,s) {
+ const metric=n=>n==null?"—":n.toFixed(4);
+ const line=(label,x)=>`<tr><td>${label}</td><td>${pct(x.expected)}</td><td>${metric(x.brier)}</td><td>${metric(x.logLoss)}</td></tr>`;
+ return `<h3>${name}</h3><p>${s.n} paired games across ${s.days} capture days · ${s.pending} awaiting results · ${s.warmup} before training was ready</p>
+ ${s.n?`<p>Observed hit rate ${pct(s.observed)}</p><div class="scroll"><table><thead><tr><th>Forecast</th><th>Mean</th><th>Brier</th><th>Log loss</th></tr></thead>
+ <tbody>${line("Market",s.market)}${line("Calibration trial",s.trial)}${line("Fixed 50%",s.chance)}</tbody></table></div>`:"<p>No paired scores yet.</p>"}`;
+}
+function studyCard(data){
+ const study=data.calibrationStudy;
+ if(!study)return "";
+ const status={collecting:"Collecting evidence",keep_market:"Trial has not beaten both baselines",review_only:"Ready for review only"};
+ const bySport=study.sports.filter(x=>x.forward.n).map(x=>comparison(esc(x.sport),x.forward)).join("");
+ return `<article id="calibration"><b>Standard probability calibration · Paper only</b>
+ <h2>${status[study.forward.status]}</h2>
+ <p>Live picks still use market estimates. The trial reduces confidence toward 50% when past results support it. Lower Brier and log loss scores are better.</p>
+ ${comparison("New games from "+date(study.start),study.forward)}
+ ${bySport?`<details><summary>New games by sport</summary>${bySport}</details>`:""}
+ <details><summary>Historical replay and scoring rules</summary>
+ ${comparison("Earlier archived games",study.replay)}
+ ${data.rollingCalibration?comparison("Separate 30-day tracker before cutoff",data.rollingCalibration.replay):""}
+ <p>The two histories may overlap. We never combine their counts. Replays can change with corrected grades.</p>
+ <p>Only the first qualifying standard half-point pick per game with at least two books counts. Each forecast needs ${study.minTraining} earlier grades before its capture time. Pending picks keep their place. Voids do not score.</p>
+ <p>Review requires 100 paired games over at least 20 Pacific capture days, 90% settlement excluding voids, and both scores below the market and 50% baselines. This screen cannot promote a model or establish profit.</p></details></article>`;
+}
+
 export function paperPage(data,params){
  const tier=["standard","goblin","demon"].includes(params.get("tier"))?params.get("tier"):"standard";
  const group=data.tiers[tier],past=params.get("period")==="historical",sample=past?group.historical:group.forward;
@@ -22,6 +47,7 @@ ${p.wins} wins · ${p.losses} losses · ${p.pending} pending · ${p.pushes} push
 <p>${p.interval?"Approximate 95% interval "+p.interval.map(pct).join(" to ")+". Average published estimate "+pct(p.expected)+".":"No win rate until a win or loss is recorded."}</p>
 ${p.graded?`<small>Brier score ${p.brier.toFixed(3)} · Log loss ${p.logLoss.toFixed(3)}. Lower is better. A constant 50% scores 0.250 and 0.693 respectively.</small>`:""}
 </article>
+${tier==="standard"?studyCard(data):""}
 ${table("Calibration by published estimate",sample.calibration)}
 ${table("First pick per game by direction",sample.directions)}
 ${table("First pick per game by sport, market and direction",sample.marketDirections)}
