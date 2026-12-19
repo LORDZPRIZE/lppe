@@ -79,3 +79,37 @@ test("additional feed blocks cross-market injury holds, stale prices, promotions
  assert.deepEqual(entryPool({status:"current",offers:[r,hold]},now),[]);
  assert.deepEqual(entryPool({status:"stale",offers:[r]},now),[]);
 });
+
+function priced(i,p,n) {
+  const row=leg(i,p);
+  return {...row,score:p,consensus:{...row.consensus,n,agree:n},
+    quotes:Array.from({length:n},(_,j)=>({...row.quotes[0],book:"site"+j,more:i%2?1-p:p}))};
+}
+test("both entry modes retain alternate markets on the same player and separate other lines",()=>{
+ const offers=Array.from({length:6},(_,i)=>[priced(i,.65,2),{...priced(i,.56,6),market:"Assists",line:4.5,
+   otherLines:[{book:"nearby",line:5.5,over:-110,under:-110,at:stamp}]}]).flat();
+ const data={...board(),entryPool:entryPool({status:"current",offers},now)};
+ assert.equal(data.entryPool.length,12);
+ const deep=standardEntries(data,now,false,true),prob=standardEntries(data,now,false,false);
+ for(let n=3;n<=6;n++) {
+   assert.deepEqual(deep.entries[n].counts,Array(n).fill(6));
+   assert.deepEqual(prob.entries[n].counts,Array(n).fill(2));
+   assert.equal(deep.entries[n].rows[0].otherLines[0].line,5.5);
+   assert(Math.abs(deep.entries[n].probability-.56**n)<1e-10);
+ }
+});
+test("coverage balances the least supported leg before the total and breaks ties by probability",()=>{
+ const a=priced(0,.7,8),b={...priced(1,.6,4),playerId:a.playerId},c={...priced(2,.58,4),eventId:a.eventId};
+ const d=board(a,b,c,priced(3,.64,4),priced(4,.62,1),{...priced(5,.56,4),eventId:"event3"});
+ const entry=standardEntries(d,now,false,true).entries[3];
+ assert.deepEqual(entry.counts,[4,4,4]);
+ assert.equal(entry.rows[0].player,"Sample 3");
+ assert.deepEqual(entry.rows.map(x=>x.player),["Sample 3","Sample 1","Sample 2"]);
+});
+test("shared platform, stale or incomplete prices never increase comparison counts",()=>{
+ const p=priced(2,.6,2);
+ for(const extra of [[{...p.quotes[0],book:"ballybet"},{...p.quotes[1],book:"unibet"}],
+   [p.quotes[0],{...p.quotes[1],at:isoOld()}],[p.quotes[0],{...p.quotes[1],over:null}]])
+   assert.deepEqual(standardEntries(board(leg(0),leg(1),{...p,quotes:extra}),now,false,true).entries,{});
+ function isoOld(){return new Date(now-1800000).toISOString()}
+});
