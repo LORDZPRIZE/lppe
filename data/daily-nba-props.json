@@ -1,401 +1,219 @@
 {
-  "researchedAt": "2026-12-19T08:56:50-08:00",
+  "researchedAt": "2026-12-20T11:50:36-08:00",
   "props": [
     {
-      "player": "Deni Avdija",
-      "market": "points",
+      "player": "Alperen Şengün",
+      "market": "rebounds",
       "side": "PASS",
-      "line": 24.5,
-      "startAt": "2026-12-19T15:00:00-08:00",
+      "line": 8.5,
+      "startAt": "2026-12-20T12:30:00-08:00",
       "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Portland guard absences; check shot volume and Holiday status.",
+      "reason": "Availability hold; selectable board unverified. Toronto frontcourt absences; Poeltl ruled out per RotoWire; rebound chances and minutes unverified.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-20&from=2026-12-18"
+        },
+        {
+          "label": "RotoWire",
+          "url": "https://www.rotowire.com/basketball/headlines/jakob-poeltl-injury-ruled-out-against-houston-544651"
         },
         {
           "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-20_07_00AM.pdf"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Dyson Daniels",
-      "market": "assists",
+      "player": "Khaman Maluach",
+      "market": "rebounds",
       "side": "PASS",
-      "line": 7,
-      "startAt": "2026-12-19T16:00:00-08:00",
+      "line": 7.5,
+      "startAt": "2026-12-20T13:00:00-08:00",
       "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Johnson and McCollum out; verify potential assists and role.",
+      "reason": "Availability hold; selectable board unverified. Mark Williams out in official early report; rotation and rebound chances unverified.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-20&from=2026-12-18"
         },
         {
           "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-20_07_00AM.pdf"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Cooper Flagg",
+      "player": "Ausar Thompson",
+      "market": "rebounds",
+      "side": "PASS",
+      "line": 8.5,
+      "startAt": "2026-12-20T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold; selectable board unverified. Duren ruled out per RotoWire; frontcourt allocation unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-20&from=2026-12-18"
+        },
+        {
+          "label": "RotoWire",
+          "url": "https://www.rotowire.com/basketball/headlines/jalen-duren-injury-ruled-out-sunday-544643"
+        },
+        {
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-20_07_00AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Devin Booker",
       "market": "points",
       "side": "PASS",
       "line": 29.5,
-      "startAt": "2026-12-19T17:00:00-08:00",
+      "startAt": "2026-12-20T13:00:00-08:00",
       "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Irving and Washington out; verify usage and shot volume.",
+      "reason": "Availability hold; selectable board unverified. Phoenix absences warrant usage review; shot volume unverified.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-20&from=2026-12-18"
         },
         {
           "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-20_07_00AM.pdf"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Donovan Clingan",
-      "market": "rebounds",
-      "side": "PASS",
-      "line": 11,
-      "startAt": "2026-12-19T15:00:00-08:00",
-      "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Yang questionable; verify center rotation and rebound chances.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Nickeil Alexander-Walker",
+      "player": "Alperen Şengün",
       "market": "points",
       "side": "PASS",
-      "line": 23.5,
-      "startAt": "2026-12-19T16:00:00-08:00",
+      "line": 21.5,
+      "startAt": "2026-12-20T12:30:00-08:00",
       "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Atlanta absences; verify shot volume.",
+      "reason": "Availability hold; selectable board unverified. Toronto frontcourt absences; scoring opportunity and minutes unverified.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-20&from=2026-12-18"
         },
         {
           "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-20_07_00AM.pdf"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Daniel Gafford",
-      "market": "rebounds",
-      "side": "PASS",
-      "line": 8,
-      "startAt": "2026-12-19T17:00:00-08:00",
-      "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Lively out; verify center minutes.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Deni Avdija",
-      "market": "assists",
-      "side": "PASS",
-      "line": 6,
-      "startAt": "2026-12-19T15:00:00-08:00",
-      "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Holiday questionable; verify ballhandling split.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Kingston Flemings",
-      "market": "assists",
-      "side": "PASS",
-      "line": 6.5,
-      "startAt": "2026-12-19T16:00:00-08:00",
-      "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Atlanta guard absences; verify role.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Nikola Jokić",
-      "market": "points",
-      "side": "PASS",
-      "line": 25.5,
-      "startAt": "2026-12-19T18:00:00-08:00",
-      "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Lakers on back-to-back; verify matchup and pace.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Nikola Jokić",
-      "market": "rebounds",
-      "side": "PASS",
-      "line": 11.5,
-      "startAt": "2026-12-19T18:00:00-08:00",
-      "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Verify opponent availability and rebound chances.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Nikola Jokić",
-      "market": "assists",
-      "side": "PASS",
-      "line": 9,
-      "startAt": "2026-12-19T18:00:00-08:00",
-      "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Verify Denver rotation and potential assists.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Luka Dončić",
-      "market": "points",
-      "side": "PASS",
-      "line": 33.5,
-      "startAt": "2026-12-19T18:00:00-08:00",
-      "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Lakers injury submission pending in retrieved report; back-to-back hold.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Josh Giddey",
-      "market": "assists",
-      "side": "PASS",
-      "line": 8.5,
-      "startAt": "2026-12-19T17:00:00-08:00",
-      "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Chicago injury submission pending; back-to-back hold.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Goga Bitadze",
+      "player": "Evan Mobley",
       "market": "rebounds",
       "side": "PASS",
       "line": 8.5,
-      "startAt": "2026-12-19T16:00:00-08:00",
+      "startAt": "2026-12-20T15:00:00-08:00",
       "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Orlando injury submission pending; verify minutes.",
+      "reason": "Availability hold; selectable board unverified. Review center rotation and rebound chances.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-20&from=2026-12-18"
         },
         {
           "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-20_07_00AM.pdf"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Coby White",
-      "market": "points",
-      "side": "PASS",
-      "line": 22.5,
-      "startAt": "2026-12-19T15:00:00-08:00",
-      "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Charlotte injury submission pending; verify availability.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
-        },
-        {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Moussa Diabaté",
+      "player": "Giannis Antetokounmpo",
       "market": "rebounds",
       "side": "PASS",
-      "line": 9.5,
-      "startAt": "2026-12-19T15:00:00-08:00",
+      "line": 12.5,
+      "startAt": "2026-12-20T15:00:00-08:00",
       "verification": "public",
-      "reason": "Availability hold; selectable board unverified. Charlotte injury submission pending; verify rotation.",
+      "reason": "Availability hold; selectable board unverified. Review minutes and game competitiveness.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-20&from=2026-12-18"
         },
         {
           "label": "NBA injury report",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-19_05_15AM.pdf"
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-20_07_00AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Victor Wembanyama",
+      "market": "rebounds",
+      "side": "PASS",
+      "line": 12.5,
+      "startAt": "2026-12-20T16:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold; selectable board unverified. Review workload and opponent missed shots.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-20&from=2026-12-18"
         },
         {
-          "label": "NBA schedule",
-          "url": "https://cdn.nba.com/manage/2026/08/2026-27-NBA-Regular-Season-Schedule-By-Date-1.pdf"
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-20_07_00AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Shai Gilgeous-Alexander",
+      "market": "points",
+      "side": "PASS",
+      "line": 30.5,
+      "startAt": "2026-12-20T16:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold; selectable board unverified. Review shot volume and Atlanta rotation.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-20&from=2026-12-18"
+        },
+        {
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-20_07_00AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Stephen Curry",
+      "market": "points",
+      "side": "PASS",
+      "line": 26.5,
+      "startAt": "2026-12-20T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold; selectable board unverified. Review usage and game competitiveness.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-20&from=2026-12-18"
+        },
+        {
+          "label": "NBA injury report",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-20_07_00AM.pdf"
         }
       ],
       "hitProbability": null,
