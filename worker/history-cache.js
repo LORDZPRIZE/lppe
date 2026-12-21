@@ -3,7 +3,7 @@ import {normal,historyCheck,evaluate,statFor,historyValue,clubKey} from "./sport
 
 const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 const key="free-history/v1";
-const identity=c=>JSON.stringify([c.sport,c.line.eventId,c.line.playerId||"",normal(c.line.player)]);
+const identity=c=>JSON.stringify([c.sport,String(c.line.eventId??""),String(c.line.playerId??""),normal(c.line.player)]);
 const playerKey=(sport,id,name)=>id!=null&&String(id)&&normal(name)?JSON.stringify([sport,String(id),normal(name)]):null;
 const lookupKey=c=>playerKey(c.sport,c.line.playerId,c.line.player);
 const verifiedKey=log=>playerKey(log.sport_key,log.player_id,log.player_name);
@@ -53,8 +53,16 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   // A valid but empty response is not six hours of player evidence. Retry
   // only in an already-budgeted slot after 30 minutes; nonempty logs retain
   // their original six-hour TTL and never acquire a renewed timestamp.
-  const saved=new Map(entries.filter(([id,v])=>id!=="rolling" && Number.isFinite(v.time)&&v.time<=now&&
-    Array.isArray(v.log?.games)&&now-v.time<(v.log.games.length?6*3600000:1800000)));
+  const saved=new Map();
+  for(const [id,v] of entries) {
+    if(id==="rolling" || !Number.isFinite(v.time)||v.time>now||!Array.isArray(v.log?.games)||
+      now-v.time>=(v.log.games.length?6*3600000:1800000))continue;
+    let parts;
+    try{parts=JSON.parse(id);}catch{continue;}
+    if(!Array.isArray(parts)||parts.length!==4)continue;
+    const canonical=JSON.stringify([parts[0],String(parts[1]??""),String(parts[2]??""),parts[3]]);
+    if(!saved.has(canonical)||saved.get(canonical).time<v.time)saved.set(canonical,v);
+  }
   const players=new Map();
   // Share a fresh game log across events only when the provider confirmed the
   // exact sport, player ID and normalized name. Never renew its original TTL.
@@ -67,8 +75,9 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   }
   const cached=c=>{
     const item=saved.get(identity(c));
-    if(item&&validLog(item.log,c))return item;
-    return players.get(lookupKey(c));
+    const shared=players.get(lookupKey(c));
+    if(item&&validLog(item.log,c))return shared?.time>item.time?shared:item;
+    return shared;
   };
   const pool=candidates.filter(c=>Date.parse(c.line.eventStart)>now && day.format(Date.parse(c.line.eventStart))===day.format(now) && c.price.until>now && c.price.spread<=.1 &&
     !["availability_hold","player_id_conflict","ambiguous_player"].includes(c.availability.reason));
