@@ -205,3 +205,45 @@ test("cancelled and legacy void records never produce numeric alternate-edition 
   await track(store,{offers:[]},()=>assert.fail(),now+21600000,false);
   assert.equal((await store.get("prop-tracker/v1")).rows[0].editions[0].result,"void");
 });
+
+test("fresh identity-confirmed history is shared across events and never extends original expiry",async t=>{
+  t.mock.method(Date,"now",()=>now);
+  const store=kv();
+  const make=(eventId,playerId="p1")=>({line:{...offer,eventId,playerId,id:"x",sides:[{tier:"standard",side:"more"}]},
+    sport:"hockey_nhl",offer:{...offer},price:{score:.63,prices:[{},{}],spread:0,until:now+10000},availability:{club:"ABC",until:now+20000}});
+  const log={sport_key:"hockey_nhl",player_name:offer.player,player_id:"p1",games:[]};
+  const a=make("first"),b=make("second");
+  assert.equal((await enrich([a],store,async()=>log,now)).calls,1);
+  assert.deepEqual(await enrich([b],store,async()=>assert.fail("duplicate lookup"),now+1),{calls:0,reused:1,assessed:0});
+  const c=make("third","other");
+  assert.equal((await enrich([c],store,async()=>log,now)).misses.player_id_conflict,1);
+  const late=now+6*3600000;
+  const expired=make("fourth");
+  expired.line.eventStart=new Date(late+60000).toISOString();expired.price.until=late+10000;
+  expired.availability.until=late+10000;
+  assert.equal((await enrich([expired],store,async()=>log,late)).calls,1);
+});
+test("malformed history cache and provider identity error fail closed for every affected side",async t=>{
+  t.mock.method(Date,"now",()=>now);
+  const store=kv();
+  await store.put("free-history/v1",JSON.stringify([null,{},["broken",null],["rolling",{samples:[null,["bad",{}]]}]]));
+  const make=side=>({line:{...offer,id:"x",sides:[{tier:"standard",side}]},sport:"hockey_nhl",
+    offer:{...offer,score:.65,expiresAt:now+10000},price:{score:.65,prices:[{},{}],spread:0,until:now+10000},availability:{club:"ABC",until:now+20000}});
+  const all=[make("more"),make("less")];
+  const result=await enrich(all,store,async()=>({sport_key:"hockey_nhl",player_name:offer.player,player_id:"other",games:[]}),now);
+  assert.equal(result.calls,1);
+  for(const c of all){assert.ok(c.offer.blockers.includes("player_id_conflict"));assert.equal(c.offer.score,undefined);assert.equal(c.offer.expiresAt,undefined);}
+  const unavailable=make("more");
+  await enrich([unavailable],store,async()=>{throw Error("fixture failure");},now);
+  assert.equal(unavailable.offer.score,undefined);
+  assert.ok(unavailable.offer.blockers.includes("history_unavailable"));
+});
+
+test("a direct final total that contradicts exact components stays unresolved",()=>{
+  const row={...offer,market:"Points",line:1.5,result:"pending",capturedAt:now};
+  const stats=[["points_nhl",4],["goals",1],["assists",1]].map(([stat_type,stat_value])=>({...box.stats[0],stat_type,stat_value}));
+  settle(row,{...box,stats},now+3600000);
+  assert.equal(row.result,"pending");
+  settle(row,{...box,stats:stats.slice(1)},now+3600000);
+  assert.equal(row.actual,2);assert.equal(row.result,"win");
+});
