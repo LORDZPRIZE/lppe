@@ -111,3 +111,26 @@ test("canonical books cannot manufacture independent consensus from aliases",()=
   const conflict={...duplicate[0],americanOdds:-300};
   assert.equal(consensus(line,priceIndex([...quotes.slice(0,2),...duplicate,conflict],now),now).prices.length,0);
 });
+
+test("numeric event IDs clear only exact identities; aliased college holds override clearance",()=>{
+  const offer={...line,league:"CBB",eventId:"12",playerId:"espn:1"};
+  const active={eventId:12,athlete:offer.player,athleteId:1,conference:true,team:"ABC",
+    status:"Available",statusCategory:"available",sourceUpdatedAt:iso(-100)};
+  const check=records=>confirmed(offer,null,{...injuries,records},now);
+  assert.equal(check([active]).source,"Game report available");
+  assert.equal(check([active,{...active,athlete:"Different spelling",status:"Out",statusCategory:"out"}]).reason,"availability_hold");
+  assert.equal(check([active,{...active,athlete:"Another player"}]).reason,"player_id_conflict");
+  assert.equal(check([{...active,eventId:13}]).until,undefined);
+  assert.equal(check([{...active,conference:false}]).until,undefined);
+});
+
+test("final complete stat components can extend history without fabricating missing values",()=>{
+  const offer={...line,market:"Points",period:"Full game"};
+  const games=log.games.slice(0,8).map(g=>({...g,stats:{goals:1,assists:2}}));
+  assert.equal(historyCheck(offer,{...log,games},"hockey_nhl",now,"ABC").games,8);
+  for(const stats of [{goals:1},{goals:1,assists:null},{goals:-1,assists:2},{goals:1,assists:2,points_nhl:4}]) {
+    assert.equal(historyCheck(offer,{...log,games:[...games.slice(0,7),{...games[7],stats}]},"hockey_nhl",now,"ABC").games,7);
+  }
+  const contradiction={...games[0],commence_time:iso(-15*86400000)};
+  assert.equal(historyCheck(offer,{...log,games:[...games,contradiction]},"hockey_nhl",now,"ABC").reason,"conflicting_history");
+});

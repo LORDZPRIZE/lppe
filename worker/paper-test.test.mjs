@@ -116,3 +116,14 @@ test("existing market study cannot replace an unsettled first player with a late
  assert.deepEqual(validateHistory([b,a],now),[]);
  assert.equal(validateHistory([b,{...a,eventId:"2"}],now)[0].size,1);
 });
+
+test("calibration reports paired uncertainty by slate instead of claiming independent games",()=>{
+ const single=calibrationStudy([...warm,sampleGame(0)],future).forward;
+ assert.equal(single.uncertainty.market.brier.lower,null);
+ assert.ok(single.uncertainty.market.brier.mean>0);
+ const many=calibrationStudy([...warm,...Array.from({length:110},(_,i)=>sampleGame(i))],future).forward;
+ assert.equal(many.days,110);
+ assert.ok(Number.isFinite(many.uncertainty.market.brier.lower));
+ assert.equal(many.uncertainty.chance.brier.mean,0);
+ assert.equal(many.status,"keep_market");
+});

@@ -1,4 +1,4 @@
-import {mappedStat,sportDistributionResearch} from "./propline-markets.js";
+import {mappedStat,signedStat,sportDistributionResearch} from "./propline-markets.js";
 // Exact market keys include the provider event and period. No synthetic DFS prices.
 import {canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
 import {historicalLineResearch} from "./prop-coverage-inventory.js";
@@ -69,12 +69,23 @@ export function eventApplies(r,line){
   if(r.eventId!=null && line.eventId!=null && String(r.eventId)!==String(line.eventId)) return false;
   return true;
 }
+// A college conference report uses ESPN IDs. Apply the same namespaced
+// identity to adverse reports as to positive clearance; never match the raw
+// numeric ID across namespaces unless the report is explicitly a conference feed.
+function reportIdMatches(r,line) {
+  return line.playerId!=null && r.athleteId!=null &&
+    (String(line.playerId)===String(r.athleteId) ||
+     (["CFB","CBB","WCBB"].includes(line.league)&&r.conference&&/^\d+$/.test(r.athleteId)&&
+      String(line.playerId)==="espn:"+r.athleteId));
+}
 export function confirmed(line,roster,injuries,now) {
   const reports=injuries?.status==="ok" && Array.isArray(injuries.records)?
     injuries.records.filter(r=>eventApplies(r,line)).filter(r=>normal(r.athlete)===normal(line.player) ||
-      (line.playerId!=null && r.athleteId!=null && String(r.athleteId)===String(line.playerId))):[];
+      reportIdMatches(r,line)):[];
   const adverse=reports.map(availabilityReportHold).find(Boolean);
   if(adverse)return {reason:"availability_hold",detail:adverse};
+  if(reports.some(r=>reportIdMatches(r,line)&&normal(r.athlete)!==normal(line.player)))
+    return {reason:"player_id_conflict",detail:"report_name_conflict"};
   const official=reports.filter(r=>line.league==="NBA" && r.official &&
     when(r.official.game)===when(line.eventStart));
   const risk=official.find(r=>!/^available$/i.test(r.official.status));
@@ -139,13 +150,12 @@ export function confirmed(line,roster,injuries,now) {
       const r=official[0],t=when(r.official.at),checked=when(injuries.observedAt);
       if(r.team && [line.team,line.opponent].some(x=>normal(x)===normal(r.team)) &&
          (!entry || normal(entry.team.team_abbr)===normal(r.team)) &&
-         normal(r.athlete)===normal(line.player) && String(r.athleteId)===String(line.playerId) && (!r.eventId||r.eventId===String(line.eventId)) &&
+         normal(r.athlete)===normal(line.player) && String(r.athleteId)===String(line.playerId) && (r.eventId==null||String(r.eventId)===String(line.eventId)) &&
          t<=now && checked<=now && now-Math.min(t,checked)<age && (!projected||t>=rosterTime))
         return {until:Math.min(t,checked)+age,club:r.team,playerId:line.playerId,source:"NBA official available"};
     }
-    const cleared=(injuries.records??[]).filter(r=>r.eventId===String(line.eventId) &&
-      (String(r.athleteId)===String(line.playerId) ||
-        (["CFB","CBB","WCBB"].includes(line.league)&&r.conference && /^\d+$/.test(r.athleteId)&&"espn:"+r.athleteId===line.playerId)) && normal(r.athlete)===normal(line.player) && r.team &&
+    const cleared=reports.filter(r=>r.eventId!=null && String(r.eventId)===String(line.eventId) &&
+      reportIdMatches(r,line) && normal(r.athlete)===normal(line.player) && r.team &&
       ["active","available"].includes(r.statusCategory) && /^(active|available)$/i.test(r.status));
     if(cleared.length===1) {
       const row=cleared[0],t=when(row.sourceUpdatedAt),checked=when(injuries.observedAt);
@@ -177,19 +187,40 @@ const stats={"Passing yards":"passing_yards","Rushing yards":"rushing_yards","Re
   "Points + Rebounds + Assists":"points_rebounds_assists","Map 1 kills":"kills_map_1"};
 export const statFor=line=>line.league==="NHL"&&line.market==="Points"?"points_nhl":mappedStat(line.sport,line.market)??stats[line.market]??line.market.toLowerCase();
 const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
+export function historyValue(g,line,sport) {
+  const stat=statFor({...line,sport}),stats=g?.stats;
+  if(!stats||typeof stats!=="object")return;
+  const sum=(keys,signed=false)=>{
+    const v=keys.map(k=>stats[k]);
+    return v.every(n=>Number.isSafeInteger(n)&&(signed||n>=0))?v.reduce((a,b)=>a+b,0):undefined;
+  };
+  let derived;
+  if(line.period==="Full game") {
+    if(sport==="hockey_nhl"&&stat==="assists")derived=assists(stats.points_nhl,stats.goals);
+    else if(sport==="hockey_nhl"&&stat==="points_nhl")derived=sum(["goals","assists"]);
+    else if(sport.startsWith("basketball")&&stat==="points_rebounds_assists")derived=sum(["points","rebounds","assists"]);
+    else if(sport.startsWith("basketball")&&stat==="blocks_steals")derived=sum(["blocks","steals"]);
+    else if(sport.startsWith("football")&&stat==="pass_rush_yds")derived=sum(["passing_yards","rushing_yards"],true);
+    else if(sport.startsWith("football")&&stat==="rush_reception_yds")derived=sum(["rushing_yards","receiving_yards"],true);
+  }
+  const direct=stats[stat];
+  if(direct!=null&&derived!=null&&direct!==derived)return;
+  const value=direct??derived;
+  return Number.isFinite(value)&&(value>=0||signedStat(sport,line.market))?value:undefined;
+}
 export function historyCheck(line,log,sport,now,club) {
-  const stat=statFor({...line,sport});
   if(log?.player_id && line.playerId && String(log.player_id)!==String(line.playerId)) return {reason:"player_id_conflict"};
   if(log?.sport_key!==sport||normal(log?.player_name)!==normal(line.player)||!Array.isArray(log.games))
     return {reason:"history_unavailable"};
   const games=new Map();
   for(const g of log.games) {
-    const at=when(g.commence_time),value=g.stats?.[stat]??(line.league==="NHL"&&stat==="assists"?assists(g.stats?.points_nhl,g.stats?.goals):undefined);
+    if(!g||typeof g!=="object")continue;
+    const at=when(g.commence_time),value=historyValue(g,line,sport);
     if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||g.did_not_play===true||g.played===false||!Number.isFinite(value)||
       !["regular","postseason","play_in"].includes(g.season_type) || !(at<Math.min(now,when(line.eventStart))) ||
       (club && normal(g.team_abbr)!==normal(club))) continue;
     const id=String(g.event_id);
-    if(games.has(id)&&games.get(id).value!==value) return {reason:"conflicting_history"};
+    if(games.has(id)&&(games.get(id).value!==value||games.get(id).at!==at)) return {reason:"conflicting_history"};
     games.set(id,{value,at,...gameFeatures(g,line)});
   }
   const rows=[...games.values()].sort((a,b)=>a.at-b.at).slice(-30);

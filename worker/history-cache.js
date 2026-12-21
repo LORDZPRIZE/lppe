@@ -1,9 +1,14 @@
 import {splits} from "./prop-insights.js";
-import {normal,historyCheck,evaluate,statFor} from "./sport-checks.js";
+import {normal,historyCheck,evaluate,statFor,historyValue} from "./sport-checks.js";
 
 const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 const key="free-history/v1";
 const identity=c=>JSON.stringify([c.sport,c.line.eventId,c.line.playerId||"",normal(c.line.player)]);
+const playerKey=(sport,id,name)=>id!=null&&String(id)&&normal(name)?JSON.stringify([sport,String(id),normal(name)]):null;
+const lookupKey=c=>playerKey(c.sport,c.line.playerId,c.line.player);
+const verifiedKey=log=>playerKey(log.sport_key,log.player_id,log.player_name);
+const validLog=(log,c)=>Array.isArray(log?.games)&&log.sport_key===c.sport&&
+  normal(log.player_name)===normal(c.line.player)&&(!log.player_id||!c.line.playerId||String(log.player_id)===String(c.line.playerId));
 // Keep a bounded rolling research sample in the existing cache write.
 // Never extend the six-hour eligibility of a log or use old games to qualify.
 export function rollingRates(samples,line,sport,log,club,now) {
@@ -13,12 +18,13 @@ export function rollingRates(samples,line,sport,log,club,now) {
   const k=JSON.stringify([sport,String(line.playerId),normal(line.player),normal(club),line.period,stat]);
   const fresh=new Map();
   for(const g of log.games) {
-    const t=Date.parse(g.commence_time),v=g.stats?.[stat];
+    if(!g||typeof g!=="object")continue;
+    const t=Date.parse(g.commence_time),v=historyValue(g,line,sport);
     if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||g.did_not_play===true||g.played===false||
        !["regular","postseason","play_in"].includes(g.season_type)||normal(g.team_abbr)!==normal(club)||
        !Number.isFinite(v)||!(t<now && t<Date.parse(line.eventStart))||now-t>180*86400000) continue;
     const id=String(g.event_id);
-    if(fresh.has(id)&&fresh.get(id)[1]!==v) return;
+    if(fresh.has(id)&&(fresh.get(id)[0]!==t||fresh.get(id)[1]!==v)) return;
     fresh.set(id,[t,v]);
   }
   if(!fresh.size) return;
@@ -40,11 +46,27 @@ function priority(c) {
 export async function enrich(candidates,kv,lookup,now,limit=3) {
   let cache=[];
   try { cache=await kv.get(key,"json")??[]; } catch {}
-  const entries=Array.isArray(cache)?cache:[];
-  const samples=new Map(entries.find(([id])=>id==="rolling")?.[1]?.samples??[]);
-  const saved=new Map(entries.filter(([id,v])=>id!=="rolling" && v.time<=now && now-v.time<6*3600000));
-  const pool=candidates.filter(c=>day.format(Date.parse(c.line.eventStart))===day.format(now) &&
-    Date.parse(c.line.eventStart)>now && c.price.until>now && c.price.spread<=.1 &&
+  const entries=Array.isArray(cache)?cache.filter(e=>Array.isArray(e)&&typeof e[0]==="string"&&e[1]&&typeof e[1]==="object"):[];
+  const rolling=entries.find(([id])=>id==="rolling")?.[1]?.samples;
+  const samples=new Map(Array.isArray(rolling)?rolling.filter(e=>Array.isArray(e)&&typeof e[0]==="string"&&Array.isArray(e[1])&&
+    e[1].every(r=>Array.isArray(r)&&typeof r[0]==="string"&&Array.isArray(r[1])&&r[1].length===2&&r[1].every(Number.isFinite))):[]);
+  const saved=new Map(entries.filter(([id,v])=>id!=="rolling" && Number.isFinite(v.time)&&v.time<=now&&now-v.time<6*3600000&&Array.isArray(v.log?.games)));
+  const players=new Map();
+  // Share a fresh game log across events only when the provider confirmed the
+  // exact sport, player ID and normalized name. Never renew its original TTL.
+  for(const [id,item] of saved) {
+    let parts;
+    try{parts=JSON.parse(id);}catch{continue;}
+    if(!Array.isArray(parts)||parts.length!==4)continue;
+    const k=playerKey(parts[0],parts[2],parts[3]);
+    if(k&&k===verifiedKey(item.log)&&(!players.has(k)||players.get(k).time<item.time))players.set(k,item);
+  }
+  const cached=c=>{
+    const item=saved.get(identity(c));
+    if(item&&validLog(item.log,c))return item;
+    return players.get(lookupKey(c));
+  };
+  const pool=candidates.filter(c=>Date.parse(c.line.eventStart)>now && day.format(Date.parse(c.line.eventStart))===day.format(now) && c.price.until>now && c.price.spread<=.1 &&
     !["availability_hold","player_id_conflict","ambiguous_player"].includes(c.availability.reason));
   // Spend scarce lookups on comparable standard lines first. A single
   // player log is still applied to every eligible market for that player.
@@ -57,9 +79,9 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   // Use the first existing slot for a confirmed candidate missing only
   // history. Continue rotating sports with the remaining budget.
   const ready=eligible.find(c=>comparable(c) && c.availability.until>now && c.price.score>=.60 &&
-    c.offer.books>=2 && c.line.id && !saved.has(identity(c)));
+    c.offer.books>=2 && c.line.id && !cached(c));
   const leading=[...sports.slice(offset),...sports.slice(0,offset)].map(s=>
-    eligible.find(c=>c.sport===s&&!saved.has(identity(c)))).filter(Boolean);
+    eligible.find(c=>c.sport===s&&!cached(c))).filter(Boolean);
   leading.sort((a,b)=>Number(!!comparable(b))-Number(!!comparable(a)));
   if(ready) {
     const i=leading.findIndex(c=>c.sport===ready.sport);
@@ -68,37 +90,48 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   }
   const front=new Set(leading);
   const seen=new Set();
+  const rejected=new Map();
   const misses=new Map();
   let calls=0,reused=0,assessed=0;
   for(const c of [...leading,...eligible.filter(c=>!front.has(c))]) {
     const {offer,line,sport,price,availability}=c;
     const id=identity(c);
-    if(!saved.has(id) && !seen.has(id) && calls<limit) {
+    let item=cached(c);
+    const shared=lookupKey(c),requestKey=id;
+    const block=reason=>{
+      offer.blockers=[...new Set([...(offer.blockers??[]).filter(b=>b!=="history_unverified"),reason])];
+      delete offer.score;delete offer.expiresAt;
+    };
+    if(rejected.has(shared??id)) {block(rejected.get(shared??id));continue;}
+    if(!item && !seen.has(requestKey) && calls<limit) {
       // Game logs use the displayed name. Cross-check any returned ID rather
       // than assuming an odds-feed ID is a valid player path.
       const player=String(line.player).trim();
       if(!player || /[/\\]/.test(player)||/^\.+$/.test(player)) continue;
-      seen.add(id);
+      seen.add(requestKey);
       calls++;
-      const log=await lookup(sport+"/players/"+encodeURIComponent(player)+"/games?limit=30");
+      let log;
+      try{log=await lookup(sport+"/players/"+encodeURIComponent(player)+"/games?limit=30");}catch{}
       if(line.playerId && log?.player_id && String(log.player_id)!==String(line.playerId)){
         // Never cache a name lookup belonging to another player.
         misses.set("player_id_conflict",(misses.get("player_id_conflict")??0)+1);
-        offer.blockers=[...new Set([...(offer.blockers??[]),"player_id_conflict"])];
-        delete offer.score;
+        rejected.set(shared??id,"player_id_conflict");
+        block("player_id_conflict");
         continue;
       }
-      if(!Array.isArray(log?.games) || log.sport_key!==sport || normal(log.player_name)!==normal(line.player)) {
+      if(!validLog(log,c)) {
         const reason=log?.failure??(log?"history_identity_mismatch":"history_unavailable");
         misses.set(reason,(misses.get(reason)??0)+1);
-        offer.blockers=[...(offer.blockers??[]).filter(b=>b!=="history_unverified"),reason];
+        rejected.set(shared??id,reason);
+        block(reason);
         continue;
       }
-      saved.set(id,{time:now,log});
+      item={time:now,log};
+      saved.set(id,item);
+      if(shared&&shared===verifiedKey(log))players.set(shared,item);
     }
-    const item=saved.get(id);
     if(!item) continue;
-    if(!seen.has(id)) reused++;
+    if(!seen.has(requestKey)) reused++;
     const history=historyCheck(line,item.log,sport,now,availability.club);
     if(history.rates && history.games===20 && !history.rates.some(w=>w.n===30)) {
       const extended=rollingRates(samples,line,sport,item.log,availability.club,now);
@@ -110,7 +143,9 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     }
     offer.history=history;
     if(history.windows) assessed++;
-    Object.assign(offer,evaluate(line,price,availability,history,Date.now()));
+    const evaluation=evaluate(line,price,availability,history,Date.now());
+    if(evaluation.blockers.length){delete offer.score;delete offer.expiresAt;}
+    Object.assign(offer,evaluation);
   }
   if(calls) {
     const payload=[...saved].slice(-72);
