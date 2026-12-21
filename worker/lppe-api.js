@@ -730,7 +730,8 @@ export class PrizePicksRefresh {
     if(!this.env.PROPLINE_API_KEY||this.env.PROP_RESEARCH_FEED_URL||(!coverageDue(slot)&&!eveningDue(slot))||
        now<slot||now-slot>=600000||now<Number(await this.storage.get("propLineResume")??0)) return;
     const day=new Date(now).toISOString().slice(0,10);
-    // One odds request per extra quarter hour, no roster/history/grading calls.
+    // One base odds request per extra quarter hour; a separately reserved
+    // optional second read can be exchanged for roster or history evidence.
     // Without atomic reservations, fail closed rather than risking a double read.
     if(typeof this.storage.transaction!=="function") return;
     const limit=coverageLimit(now);
@@ -822,7 +823,7 @@ export class PrizePicksRefresh {
       } catch {return json({status:"unavailable",rows:[]},503);}
     }
     if(url.pathname==="/collect-sport" && request.method==="POST") {
-      const {league,slot,resumeAt,headroom,oddsOnly}=await request.json();
+      const {league,slot,resumeAt,headroom,oddsOnly,rosterRefresh}=await request.json();
       if(!this.env.PROPLINE_API_KEY||!Number.isFinite(slot)||!["nfl","cfb","nba","wnba","ncaam","ncaaw","mlb","nhl","esports"].includes(league))
         return new Response(null,{status:400});
       // All entitlement and retry decisions remain with the writer. The
@@ -830,7 +831,7 @@ export class PrizePicksRefresh {
       const local=new Map([["propLineResume",Number(resumeAt)||0]]);
       local.put=local.set;
       const result=await collectFreeBoard(this.env,slot,(b,opt)=>loadPropContext(this.env,b,opt),local,null,
-        {only:league,initialHeadroom:headroom===true,oddsOnly:oddsOnly===true});
+        {only:league,initialHeadroom:headroom===true,oddsOnly:oddsOnly===true,rosterRefresh:rosterRefresh===true});
       return json(result);
     }
     if (url.pathname==="/retry-free-board") {
@@ -1163,5 +1164,6 @@ export default {
     return json({error:"Endpoint not found"},404);
   }
 };
+
 
 

@@ -278,15 +278,34 @@ export function rotateTargets(previous,slot,width,last={}) {
   return {targets:order.slice(0,width),rotation:order.slice(width).concat(order.slice(0,width))};
 }
 
+// A targeted refresh may exchange its already-reserved optional second
+// odds read for evidence on the SAME sport. Prior rows are scheduling hints
+// only: confirmation and history are rebuilt from current exact evidence.
+export function targetedEvidence(previous,sport,slot) {
+  const league=Object.keys(feeds).find(k=>feeds[k]===sport);
+  const candidates=(previous?.offers??[]).filter(o=>o.sport===sport && o.tier==="standard" &&
+    !o.marketResearch && o.playerId && o.eventId && (o.consensus?.n??o.books)>=2 &&
+    Date.parse(o.eventStart)>slot && Date.parse(o.eventStart)<=slot+2*3600000 &&
+    !o.blockers?.some(b=>["availability_hold","player_id_conflict","ambiguous_player"].includes(b)));
+  if(["nba","nhl","nfl"].includes(league)&&candidates.some(o=>
+    o.history?.games>=(league==="nba"?4:8) && !(o.confirmedUntil>slot) &&
+    ["lineup_expected","lineup_timestamp_stale","lineup_request_failed","no_lineup_feed","game_not_listed",
+      "player_not_listed","starting_goalie_unconfirmed"].includes(o.rosterIssue)))return "roster";
+  if(league!=="nba"&&league!=="esports"&&candidates.some(o=>!(o.history?.games>=8) &&
+    (o.confirmedUntil>slot || (o.consensus?.probability??o.reference)>=.55)))
+    return "history";
+  return null;
+}
+
 // One coordinated poll per selected slot. Never use the synthetic DFS price
 // as independent evidence. Store only the selections, not the book payload.
-export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,initialHeadroom=false,oddsOnly=false,width=1,useSGO=false}={}) {
+export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,initialHeadroom=false,oddsOnly=false,width=1,useSGO=false,rosterRefresh=false}={}) {
   const reports={},offers=[],holds={};
   const checkedAt=new Date(Date.now()).toISOString();
   const candidates=[],coverageChecks=[];
   let headroom=initialHeadroom,shardFailure=false;
   let targets,rotation,sgo,attempted=[],last={};
-  let idle=false;
+  let idle=false,evidencePlan=null,rosterSport=only&&oddsOnly&&rosterRefresh?feeds[only]:null,evidenceRead=false;
   let previous=focus&&!only?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
   const priorToday=todaySportEnds(previous,slot);
   if(focus==="coverage") {
@@ -294,8 +313,13 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     // Track attempts independently of publication: an empty/failed sport
     // cannot monopolize the next quarter hour when its snapshot is unchanged.
     try {last=await storage.get("coverage:last")??{};} catch {}
-    const available=rotateTargets(previous,slot,9,last).targets.length;
-    if(await extraTarget(storage,slot,available).catch(()=>false))width=2;
+    const available=rotateTargets(previous,slot,9,last).targets;
+    if(await extraTarget(storage,slot,available.length).catch(()=>false)) {
+      evidencePlan=targetedEvidence(previous,available[0],slot);
+      if(evidencePlan==="roster")rosterSport=available[0];
+      if(!evidencePlan)width=2;
+      else width=1; // Never also take the second odds read.
+    }
     ({targets,rotation}=rotateTargets(previous,slot,width,last));
     focus=targets[0];
     if(!focus) {
@@ -311,7 +335,13 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   if(focus && !only && !oddsOnly && (!previous||previous.slot!==slot-900000||!Object.values(feeds).includes(focus))) return;
   let idleRead=false;
   async function extra(path,root=false) {
-    if(idleRead||(oddsOnly&&!idle)||Date.now()<Number(await storage.get("propLineResume")??0)) return null;
+    if(idleRead||Date.now()<Number(await storage.get("propLineResume")??0)) return null;
+    if(oddsOnly&&!idle) {
+      const reservedPath=!root && (rosterSport && path===rosterSport+"/lineups" ||
+        evidencePlan==="history" && path.startsWith(targets[0]+"/players/"));
+      if(!reservedPath||evidenceRead||!headroom)return null;
+      evidenceRead=true; // Count attempts even on a failed request.
+    }
     try {
       if(idle)idleRead=true;
       const r=await fetch("https://api.prop-line.com/v1/"+(root?"":"sports/")+path,{headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(6000)});
@@ -353,15 +383,16 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
           const restricted={PRIZEPICKS_BOARD:env.PRIZEPICKS_BOARD,AVAILABILITY_DB:env.AVAILABILITY_DB,
             PROPLINE_API_KEY:env.PROPLINE_API_KEY,SPORTSGAMEODDS_API_KEY:env.SPORTSGAMEODDS_API_KEY};
           result=await collectFreeBoard(restricted,slot,board=>loadContext(board,{cachedQuotesOnly:true,rotate:true}),
-            local,null,{only:league,initialHeadroom:headroom,oddsOnly,useSGO:true});
+            local,null,{only:league,initialHeadroom:headroom,oddsOnly,useSGO:true,rosterRefresh:rosterSport===sport});
           if(result.sgo) {
             console.log("SportsGameOdds",JSON.stringify(result.sgo));
             if(result.sgo.status.startsWith("http_")||result.sgo.status==="free_quota_unconfirmed_or_low")
               try {await storage.put("sgo:pause",Math.max(Date.now()+3600000,result.sgo.resumeAt??0));} catch {}
           }
-        } else result=await collectSport({league,slot,resumeAt,headroom,oddsOnly});
+        } else result=await collectSport({league,slot,resumeAt,headroom,oddsOnly,rosterRefresh:rosterSport===sport});
         if(result.resumeAt>resumeAt) await storage.put("propLineResume",result.resumeAt);
         headroom=result.headroom;
+        if(result.evidenceRead)evidenceRead=true;
         if(result.sgo)sgo=result.sgo;
         reports[league]=result.report;
         if(result.holds) holds[league]=result.holds;
@@ -422,9 +453,10 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       let roster=null;
       if(lines.length && ["nba","nhl","nfl"].includes(league)) {
         const rosterKey="free-roster/v1/"+sport;
-        if(!oddsOnly) roster=await extra(sport+"/lineups");
+        const requestRoster=!oddsOnly||rosterSport===sport&&headroom;
+        if(requestRoster) roster=await extra(sport+"/lineups");
         try {
-          if(oddsOnly) roster=await env.PRIZEPICKS_BOARD.get(rosterKey,"json");
+          if(!requestRoster) roster=await env.PRIZEPICKS_BOARD.get(rosterKey,"json");
           else if(roster?.games) await env.PRIZEPICKS_BOARD.put(rosterKey,JSON.stringify(roster),{expirationTtl:3600});
         } catch { /* No confirmation without evidence. */ }
       }
@@ -611,7 +643,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   }
   if(only) {
     const index=new Map(offers.map((o,i)=>[o,i]));
-    return {offers,sgo,report:reports[only]??"unavailable",holds:holds[only],headroom,
+    return {offers,sgo,report:reports[only]??"unavailable",holds:holds[only],headroom,evidenceRead,
       resumeAt:Number(await storage.get("propLineResume")??0),
       candidates:candidates.map(({offer,line,price,availability})=>{
         const {rolling,...compactLine}=line,{prices,...compactPrice}=price;
@@ -693,8 +725,11 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     if(!offers.some(o=>o.tier==="standard"&&o.quoteExpiry>Date.now()))return;
     targets=[rotationCheck];
   }
-  const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),focus?0:reserved?1:3-exploration);
+  const historyLimit=focus?(evidencePlan==="history"&&headroom&&!shardFailure?1:0):reserved?1:3-exploration;
+  const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),historyLimit);
   historyStats.exploration=exploration;
+  if(evidencePlan)Object.assign(historyStats,{evidenceRefresh:evidencePlan,evidenceAttempted:evidenceRead});
+
   candidates.length=0;
   if(focus) {
     const updated=idle?new Set(targets):new Set((targets??[focus]).filter(s=>["current","no events","no fresh matching lines"].includes(reports[Object.keys(feeds).find(k=>feeds[k]===s)])));
@@ -837,6 +872,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
     checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
+
 
 
 
