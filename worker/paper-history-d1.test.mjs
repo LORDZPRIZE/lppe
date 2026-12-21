@@ -160,3 +160,19 @@ test("choose the larger overdue game on equal retry history, preserve the run th
  assert.equal(d.sqlite.prepare("SELECT count(*) AS n FROM pp_paper_settlements").get().n,0);
  d.sqlite.close();
 });
+test("cache audit counts exact pending evidence without revealing an athlete or writing grades",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("provider call"));
+ const {paperReport}=await import("./paper-test.js");
+ const {retainFinal}=await import("./settled-history.js");
+ const d=db(),at=now+6*86400000,state={rows:[]};
+ const picks=[offer,{...offer,eventId:"none"},{...offer,playerId:"missing"},{...offer,playerId:"wrong"},
+   {...offer,market:"Saves"}];
+ await archivePaperForecasts(d,{topTen:picks},now);
+ assert(retainFinal(state,{...final,stats:[...final.stats,{...final.stats[0],player_name:"Other",player_id:"wrong"}]},
+   {...offer,capturedAt:now},at-1));
+ const result=await paperReport(d,at,new Map([["prop-tracker/v1",state]]));
+ assert.deepEqual(result.grading.recovery.evidence,{noFinal:1,noPlayer:1,nameConflict:1,missingStat:1,otherConflict:0,ready:1});
+ assert.doesNotMatch(JSON.stringify(result),/Fixture Player|player_id|prediction_key/);
+ assert.equal(d.sqlite.prepare("SELECT count(*) AS n FROM pp_paper_settlements").get().n,0);
+ d.sqlite.close();
+});
