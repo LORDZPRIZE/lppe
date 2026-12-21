@@ -17,7 +17,7 @@ import {lastLines,compareModels} from "./board-review.js";
 import {audit,assists} from "./prop-insights.js";
 import {normal,statFor,historyValue} from "./sport-checks.js";
 import {publishPicks} from "./prop-research-feed.js";
-import {paperForecastRows,archivePaperForecasts,archivePaperSettlements} from "./paper-history-d1.js";
+import {paperForecastRows,archivePaperForecasts,archivePaperSettlements,recoverFromGameLogs} from "./paper-history-d1.js";
 const key="prop-tracker/v1",hour=3600000;
 // Stable provider identity prevents homonyms from collapsing into a single
 // track. Legacy name-only records remain isolated rather than coalescing.
@@ -229,8 +229,25 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   state.paperChecks=paperChecks;
   // Rotate through old unresolved games without adding any provider calls.
   // Only one cached D1 settlement batch per grading slot, independent of live lookups.
-  let recovered=0,cacheError=false;
-  if(grade&&historyDb&&state.settledHistory?.length)try{
+  let recovered=0,logRecovered=0,cacheError=false,logUpdates=[];
+  // Alternate cache-log recovery with the existing retained-box replay.
+  // The same full grading slot is used; no new provider lookup or cooldown.
+  if(grade&&historyDb)try{
+    const turn=state.logReplayTurn??0;
+    state.logReplayTurn=(turn+1)%2;
+    if(turn===0){
+      const result=await recoverFromGameLogs(historyDb,kv,state.settledHistory,now,settle);
+      logRecovered=result.saved;logUpdates=result.updates;recovered+=logRecovered;
+      for(const {row,box} of logUpdates){
+        for(const target of [...fullRows,...topRows]){
+          if(["pending","unresolved"].includes(target.result)&&eventKey(target)===eventKey(row)&&
+             target.period==="Full game"&&String(target.playerId)===String(row.playerId)&&normal(target.player)===normal(row.player))
+            applySettlement(target,box,now);
+        }
+      }
+    }
+  }catch{cacheError=true;console.log("Cached game-log grading unavailable");}
+  if(grade&&historyDb&&!logRecovered&&state.settledHistory?.length)try{
     const games=state.settledHistory;
     const index=(state.replayIndex??0)%games.length;
     state.replayIndex=(index+1)%games.length;
@@ -259,13 +276,18 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   }
   // Share one existing lookup and its cooldown. Never start an idle lookup.
   let paired=[];
-  if(grade&&historyDb&&(due.size||state.settledHistory?.length))try{
+  if(grade&&historyDb&&(due.size||state.settledHistory?.length||logUpdates.length))try{
     paired=legs(await kv.get(studyKey,"json")??[]);
     const missing=new Map();
     for(const r of paired)if(!state.entryGrades?.[entryId(r)]&&validTrackedEvent(r,now)){
       const k=eventKey(r);
       if(!missing.has(k))missing.set(k,[]);
       missing.get(k).push(r);
+    }
+    for(const {row,box} of logUpdates){
+      const rows=missing.get(eventKey(row))??[];
+      gradeStudy(rows.filter(r=>String(r.playerId)===String(row.playerId)&&normal(r.player)===normal(row.player)&&!state.entryGrades?.[entryId(r)]),
+        state.entryGrades??={},box,now,settle);
     }
     for(const g of state.settledHistory??[]){
       const rows=missing.get(g.key);
@@ -316,7 +338,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     }catch{retryStatus="queue unavailable";console.log("Overdue queue unavailable, keeping regular grade slot");}
   }
   const first=queued[0]?.row;
-  const grading={archive,recovered,cacheError,dueEvents:queued.length,attempted:false,topTenOnly:false};
+  const grading={archive,recovered,logRecovered,cacheError,dueEvents:queued.length,attempted:false,topTenOnly:false};
   if(grade && first) {
     grading.attempted=true;grading.topTenOnly=!queued[0].primary;
     paperChecks[eventKey(first)]=now;
@@ -366,7 +388,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   try {ageConfidence(state.confidenceStudy,now);state.confidenceStudySummary=confidenceSummary(state.confidenceStudy,now);}
   catch {console.log("Confidence paper summary unavailable");}
   const retained=attachSettledHistory(state,snapshot.offers,now);
-  if(grade)state.lastGradeRun={at:now,status:retryStatus,recovered,saved:grading.settlements??0};
+  if(grade)state.lastGradeRun={at:now,status:retryStatus,recovered,logRecovered,saved:grading.settlements??0};
   state.gradingSummary=grading;
   state.settledHistorySummary=retained;
   state.summary=summarize(state.rows);

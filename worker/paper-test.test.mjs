@@ -127,3 +127,24 @@ test("calibration reports paired uncertainty by slate instead of claiming indepe
  assert.equal(many.uncertainty.chance.brier.mean,0);
  assert.equal(many.status,"keep_market");
 });
+
+test("later settlement revision does not erase the exact historical training information available at capture",()=>{
+ const first=sampleGame(0),correctedAt=first.captured_at+180000;
+ const original=warm[0],changed={...original,actual:3,result:"win",graded_at:correctedAt,
+   settlement_history:JSON.stringify([{graded_at:original.graded_at,actual:original.actual,result:original.result},
+      {graded_at:correctedAt,actual:3,result:"win"}])};
+ const baseline=calibrationStudy([...warm,first],future).forward;
+ const asOf=calibrationStudy([changed,...warm.slice(1),first],future).forward;
+ assert.equal(asOf.n,1);
+ assert.equal(asOf.trial.expected,baseline.trial.expected);
+ assert.equal(asOf.readiness.pairs,1);
+ const invalid=calibrationStudy([{...changed,settlement_history:"invalid"},...warm.slice(1),first],future).forward;
+ assert.equal(invalid.n,0);
+});
+test("grading reports coverage and overdue gaps separately per sport",()=>{
+ const t=start+100*3600000;
+ const rows=[row,{...row,event_id:"other",sport:"football_nfl",result:null}];
+ const g=report(rows,t).grading;
+ assert.deepEqual(g.bySport,[{sport:"football_nfl",due:1,settled:0,pending:1,overdue:1},
+  {sport:"hockey_nhl",due:1,settled:1,pending:0,overdue:0}]);
+});

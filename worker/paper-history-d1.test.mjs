@@ -247,3 +247,51 @@ test("evening catch-up settles eight oldest usable games before newer ones and s
  assert.equal(ids().length,17);
  d.sqlite.close();
 });
+
+test("fresh exact final game logs recover missing-player grades without provider calls or a prior-grade overwrite",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider access"));
+ const {recoverFromGameLogs}=await import("./paper-history-d1.js");
+ const {track}=await import("./pick-tracker.js");
+ const d=db(),at=now+8*3600000,r={...offer,capturedAt:now,result:"pending"};
+ await archivePaperForecasts(d,board,now);
+ const log={sport_key:offer.sport,player_id:offer.playerId,player_name:offer.player,games:[{
+   event_id:offer.eventId,commence_time:offer.eventStart,status:"final",season_type:"regular",stats:{shots_on_goal:3}}]};
+ const key=JSON.stringify([offer.sport,"next",offer.playerId,"fixtureplayer"]);
+ const entries=[[key,{time:at-1000,log}]];
+ const state={rows:[r],topTenRows:[{...r}],settledHistory:[]};
+ const kv=new Map([["prop-tracker/v1",state],["free-history/v1",entries]]);
+ kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+ const snapshot={offers:[],checkedAt:new Date(at).toISOString()};
+ await track(kv,snapshot,()=>assert.fail("recovered event must not create a lookup"),at,true,d,true);
+ assert.equal(snapshot.models.gradingQueue.logRecovered,3);
+ assert.equal(kv.get("prop-tracker/v1").rows[0].result,"win");
+ assert.equal(kv.get("prop-tracker/v1").topTenRows[0].result,"win");
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_latest_results WHERE reason='cached_final_game_log'").get().n,3);
+ assert.equal((await recoverFromGameLogs(d,kv,[],at+1,settle)).saved,0);
+ await archivePaperSettlements(d,{...final,stats:[{...final.stats[0],stat_value:1}]},at+2,settle);
+ assert.equal((await recoverFromGameLogs(d,kv,[],at+3,settle)).saved,0);
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_latest_results WHERE actual=1").get().n,3);
+ d.sqlite.close();
+});
+
+test("cached game log recovery rejects stale, ambiguous, wrong-time and previously conflicting evidence",async()=>{
+ const {recoverFromGameLogs}=await import("./paper-history-d1.js");
+ const {eventKey}=await import("./settled-history.js");
+ const d=db(),at=now+8*3600000;
+ await archivePaperForecasts(d,board,now);
+ const game={event_id:offer.eventId,commence_time:offer.eventStart,status:"final",season_type:"regular",stats:{shots_on_goal:3}};
+ const log={sport_key:offer.sport,player_id:offer.playerId,player_name:offer.player,games:[game]};
+ const key=JSON.stringify([offer.sport,"next",offer.playerId,"fixtureplayer"]);
+ const withLog=(l=log,time=at-1)=>new Map([["free-history/v1",[[key,{time,log:l}]]]]);
+ for(const kv of [
+   withLog(log,at-6*3600000),withLog({...log,player_id:"other"}),withLog({...log,player_name:"Another Player"}),
+   withLog({...log,games:[{...game,commence_time:iso(3600001)}]}),
+   withLog({...log,games:[{...game,played:false}]}),withLog({...log,games:[{...game,status:"live"}]}),
+   withLog({...log,games:[game,{...game,stats:{shots_on_goal:1}}]})
+ ])assert.equal((await recoverFromGameLogs(d,kv,[],at,settle)).saved,0);
+ const retained=[{key:eventKey(offer),values:[[offer.playerId,"fixtureplayer","shots_on_goal",1]]}];
+ assert.equal((await recoverFromGameLogs(d,withLog(),retained,at,settle)).saved,0);
+ const absent=[{key:eventKey(offer),values:[["someone_else","other","shots_on_goal",1]]}];
+ assert.equal((await recoverFromGameLogs(d,withLog(),absent,at,settle)).saved,3);
+ d.sqlite.close();
+});
