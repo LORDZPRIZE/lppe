@@ -15,7 +15,10 @@ export const query=`SELECT sport,league,event_id,event_start,player,player_id,ma
  observed_at,market_probability AS p,books,verified,rank,result,actual,graded_at,
  CASE WHEN sport='hockey_nhl' AND graded_at IS NOT NULL THEN
    (SELECT MIN(s.graded_at) FROM pp_paper_settlements s WHERE s.prediction_key=f.prediction_key)
- END AS first_grade
+ END AS first_grade,
+ CASE WHEN tier='standard' AND graded_at IS NOT NULL THEN
+   (SELECT json_group_array(json_object('graded_at',s.graded_at,'actual',s.actual,'result',s.result))
+    FROM pp_paper_settlements s WHERE s.prediction_key=f.prediction_key) END AS settlement_history
  FROM pp_paper_latest_results f WHERE model_version=? AND period='Full game'
  ORDER BY captured_at,rank,prediction_key LIMIT 10001`;
 // Frozen before the first prospective slate. Only grading timestamps strictly
@@ -29,31 +32,56 @@ const pacificDay=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"
 // Pool sports toward the unchanged market, then shrink each sport toward the pool.
 // Coefficients in [0,1] never increase confidence or change the selected side.
 function fit(rows) {
-  const ready=rows.filter(r=>r.y!=null).sort((a,b)=>a.graded_at-b.graded_at);
-  const bySport=new Map(),markets=new Map();
+  // The archive is immutable but outcomes may be corrected. Replay the
+  // settlement revision known strictly before each capture instead of using
+  // the final revision retroactively or discarding the earlier information.
+  const ready=rows.flatMap((r,i)=>r.trainingGrades.map(g=>({...g,i}))).sort((a,b)=>a.graded_at-b.graded_at);
+  const active=new Map(),bySport=new Map(),markets=new Map();
   const key=r=>JSON.stringify([r.sport,r.market,r.side]);
   const clip=x=>Math.min(1,Math.max(0,x));
   let xx=0,xy=0,k=0;
+  const update=(r,y,sign)=>{
+    const x=r.p-.5,delta=y-.5;
+    const local=bySport.get(r.sport)??{xx:0,xy:0};
+    local.xx+=sign*x*x;local.xy+=sign*x*delta;bySport.set(r.sport,local);
+    const group=markets.get(key(r))??{n:0,xx:0,xy:0};
+    group.n+=sign;group.xx+=sign*x*x;group.xy+=sign*x*delta;markets.set(key(r),group);
+    xx+=sign*x*x;xy+=sign*x*delta;
+  };
   for(const r of rows) {
     while(k<ready.length&&ready[k].graded_at<r.captured_at) {
-      const prior=ready[k++],x=prior.p-.5,y=prior.y-.5;
-      const local=bySport.get(prior.sport)??{xx:0,xy:0};
-      local.xx+=x*x;local.xy+=x*y;
-      bySport.set(prior.sport,local);
-      const group=markets.get(key(prior))??{n:0,xx:0,xy:0};
-      group.n++;group.xx+=x*x;group.xy+=x*y;
-      markets.set(key(prior),group);
-      xx+=x*x;xy+=x*y;
+      const g=ready[k++],prior=rows[g.i],previous=active.get(g.i);
+      if(previous!=null)update(prior,previous,-1);
+      active.delete(g.i);
+      if(g.y!=null){active.set(g.i,g.y);update(prior,g.y,1);}
     }
-    if(k<minTraining)continue;
+    if(active.size<minTraining)continue;
     const global=clip((xy+.25)/(xx+.25));
     const local=bySport.get(r.sport)??{xx:0,xy:0};
     const slope=clip((local.xy+.25*global)/(local.xx+.25));
     r.q=.5+slope*(r.p-.5);
-    // Independent challenger; keep the sport-only protocol and start date intact.
     const g=markets.get(key(r));
     if(r.market&&g?.n>=20)r.marketQ=.5+clip((g.xy+.25*slope)/(g.xx+.25))*(r.p-.5);
   }
+}
+function trainingGrades(r,now){
+  // The separate rolling tracker has only its latest observation. Do not
+  // invent revisions for it; the D1 archive exposes the actual history.
+  let grades=[r];
+  if(r.settlement_history!=null){
+    try{grades=JSON.parse(r.settlement_history);}catch{return [];}
+    if(!Array.isArray(grades))return [];
+  }
+  const seen=new Map();
+  for(const g of grades){
+    if(!Number.isSafeInteger(g?.graded_at)||!(Date.parse(r.event_start)<g.graded_at&&g.graded_at<=now))continue;
+    const valid=Number.isFinite(g.actual)&&g.actual!==r.line&&
+      g.result===((g.actual>r.line)===(r.side==="MORE")?"win":"loss");
+    const y=valid?Number(g.result==="win"):null;
+    const old=seen.get(g.graded_at);
+    seen.set(g.graded_at,seen.has(g.graded_at)&&old!==y?null:y);
+  }
+  return [...seen].sort(([a],[b])=>a-b).map(([graded_at,y])=>({graded_at,y}));
 }
 
 // Paired, day-clustered uncertainty for each score improvement. Games on
@@ -90,7 +118,7 @@ function compare(rows) {
   };
   const better=enough&&Object.values(uncertainty).every(b=>Object.values(b).every(x=>x.lower!=null&&x.lower>0));
   return {games:rows.length,warmup:rows.length-trained.length,n,days,pending,observed:mean(r=>r.y),
-    market,trial,chance,uncertainty,status:!enough?"collecting":better?"review_only":"keep_market"};
+    market,trial,chance,uncertainty,coverage:complete,readiness:{pairs:Math.min(n,100),pairsRequired:100,days:Math.min(days,20),daysRequired:20,coverageRequired:.9},status:!enough?"collecting":better?"review_only":"keep_market"};
 }
 
 export function calibrationStudy(rows,now) {
@@ -106,7 +134,7 @@ export function calibrationStudy(rows,now) {
     const valid=Number.isSafeInteger(r.graded_at)&&Date.parse(r.event_start)<r.graded_at&&r.graded_at<=now;
     const final=valid&&Number.isFinite(r.actual)&&r.actual!==r.line&&
       r.result===((r.actual>r.line)===(r.side==="MORE")?"win":"loss");
-    first.set(key,{...r,q:undefined,marketQ:undefined,result:valid?r.result:null,y:final?Number(r.result==="win"):null});
+    first.set(key,{...r,trainingGrades:trainingGrades(r,now),q:undefined,marketQ:undefined,result:valid?r.result:null,y:final?Number(r.result==="win"):null});
   }
   const games=[...first.values()];
   fit(games);
@@ -196,7 +224,15 @@ export function report(rows,now){
    if(now-Date.parse(r.event_start)>72*3600000)item.old++;
    backlog.set(key,item);
  }
- const grading={recovery,backlog:[...backlog.values()].sort((a,b)=>b.old-a.old||b.n-a.n).slice(0,15),due:due.length,graded:due.length-pending.length,pending:pending.length,
+ const bySport=new Map();
+ for(const r of due){
+   const entry=bySport.get(r.sport)??{sport:r.sport,due:0,settled:0,pending:0,overdue:0};
+   entry.due++;
+   if(r.result)entry.settled++;
+   else{entry.pending++;if(now-Date.parse(r.event_start)>72*3600000)entry.overdue++;}
+   bySport.set(r.sport,entry);
+ }
+ const grading={recovery,bySport:[...bySport.values()].sort((a,b)=>b.pending-a.pending||a.sport.localeCompare(b.sport)),backlog:[...backlog.values()].sort((a,b)=>b.old-a.old||b.n-a.n).slice(0,15),due:due.length,graded:due.length-pending.length,pending:pending.length,
    overdue:pending.filter(r=>now-Date.parse(r.event_start)>72*3600000).length,
    coverage:due.length?1-pending.length/due.length:null};
  return {grading,calibrationStudy:calibrationStudy(valid,now),model:propModelVersion,start,asOf:now,lastCapture:valid.at(-1)?.captured_at??null,rejected,disputed,tiers};
