@@ -13,41 +13,41 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
     [board,archive,target]=reads.map(r=>r.status==="fulfilled"?r.value:null);
     if(reads.some(r=>r.status==="rejected"))cacheStatus="degraded";
   }
-  const ledger={...(object(archive?.coverageLedger)?archive.coverageLedger:{})};
-  for(const [key,entry] of Object.entries(object(target?.ledger)?target.ledger:{})){
+  const ledger=new Map();
+  // Merge observations by sport AND check kind. Preserve a valid earlier
+  // success even when the source carrying it has an older latest attempt.
+  const kinds=new Set(["odds","provider_inventory"]);
+  const merge=(key,entry)=>{
     const row=entry?.latest;
-    if(!safeKey(row?.sport)||key!==row.sport+":"+row.kind||!["odds","provider_inventory"].includes(row.kind)||!timestamp(row.checkedAt,now))continue;
-    const prior=ledger[key];
-    if(timestamp(prior?.latest?.checkedAt,now)&&Date.parse(prior.latest.checkedAt)>=Date.parse(row.checkedAt))continue;
-    const lastSuccessful=[prior?.lastSuccessful,entry.lastSuccessful].filter(x=>x?.sport===row.sport&&x.kind===row.kind&&success.has(x.status)&&timestamp(x.checkedAt,Date.parse(row.checkedAt)))
+    if(!safeKey(row?.sport)||!kinds.has(row.kind)||key!==row.sport+":"+row.kind||!timestamp(row.checkedAt,now))return;
+    const prior=ledger.get(key);
+    const latest=prior&&Date.parse(prior.latest.checkedAt)>=Date.parse(row.checkedAt)?prior.latest:row;
+    const lastSuccessful=[prior?.lastSuccessful,entry.lastSuccessful,row]
+      .filter(x=>x?.sport===row.sport&&x.kind===row.kind&&success.has(x.status)&&timestamp(x.checkedAt,Date.parse(latest.checkedAt)))
       .sort((a,b)=>Date.parse(b.checkedAt)-Date.parse(a.checkedAt))[0];
-    ledger[key]={latest:row,lastSuccessful};
-  }
+    ledger.set(key,{latest,lastSuccessful});
+  };
+  for(const [key,entry] of Object.entries(object(archive?.coverageLedger)?archive.coverageLedger:{}))merge(key,entry);
+  for(const [key,entry] of Object.entries(object(target?.ledger)?target.ledger:{}))merge(key,entry);
   // A board may have arrived before the historical archive is updated.
-  for(const row of Array.isArray(board?.coverageChecks)?board.coverageChecks:[]){
-    if(!safeKey(row?.sport)||!["odds","provider_inventory"].includes(row.kind)||!timestamp(row.checkedAt,now))continue;
-    const key=row.sport+":"+row.kind,prior=ledger[key];
-    if(!(Date.parse(row.checkedAt)>Date.parse(prior?.latest?.checkedAt))&&timestamp(prior?.latest?.checkedAt,now))continue;
-    ledger[key]={latest:row,lastSuccessful:success.has(row.status)?row:prior?.lastSuccessful};
-  }
+  for(const row of Array.isArray(board?.coverageChecks)?board.coverageChecks:[])
+    merge(row?.sport+":"+row?.kind,{latest:row});
   const latest=new Map();
-  for(const [key,entry] of Object.entries(ledger)){
-    if(!object(entry))continue;
-    const row=entry.latest,kind=row?.kind,sport=row?.sport;
-    if(!safeKey(sport)||!["odds","provider_inventory"].includes(kind)||key!==sport+":"+kind)continue;
-    const checkedAt=timestamp(row.checkedAt,now);
-    if(!checkedAt)continue;
-    const last=entry.lastSuccessful;
-    const lastSuccessfulAt=last?.sport===sport&&last?.kind===kind&&success.has(last.status)?
-      timestamp(last.checkedAt,Math.min(now,Date.parse(checkedAt))):null;
-    const prior=latest.get(sport);
-    if(!prior||Date.parse(checkedAt)>Date.parse(prior.checkedAt))
-      latest.set(sport,{sport,checkedAt,lastSuccessfulAt,kind,providerResult:success.has(row.status)?row.status:"failed",
-        status:success.has(row.status)?"checked":"failed"});
+  for(const {latest:row,lastSuccessful:last} of ledger.values()){
+    const {sport,kind,checkedAt}=row;
+    const lastSuccessfulAt=last?.checkedAt??null;
+    const byKind=latest.get(sport)??{};
+    byKind[kind]={sport,kind,checkedAt,lastSuccessfulAt,providerResult:success.has(row.status)?row.status:"failed",
+      status:success.has(row.status)?"checked":"failed",freshness:freshness(lastSuccessfulAt,now)};
+    latest.set(sport,byKind);
   }
   const sports=[...new Set([...expectedSports.filter(safeKey),...latest.keys()])].sort().map(sport=>{
-    const row=latest.get(sport)??{sport,checkedAt:null,lastSuccessfulAt:null,status:"not_observed"};
-    return {...row,mode:explorationPlan.includes(sport)?"rotating":"core",freshness:freshness(row.lastSuccessfulAt,now)};
+    const byKind=latest.get(sport)??{};
+    const odds=byKind.odds??null,inventory=byKind.provider_inventory??null;
+    // Continue exposing the original summary fields, but prefer odds when
+    // observed: an inventory check cannot make actual odds coverage recent.
+    const row=odds??inventory??{sport,checkedAt:null,lastSuccessfulAt:null,status:"not_observed",freshness:"unknown"};
+    return {...row,mode:explorationPlan.includes(sport)?"rotating":"core",odds,inventory};
   });
   const captured=timestamp(board?.checkedAt,now);
   const quota=board?.quota?.freeHeadroom;
@@ -72,7 +72,7 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
     checkedAt:lastSGO?.checkedAt??null,freshness:freshness(lastSGO?.checkedAt,now),
     ...(lastSGO&&safeKey(lastSGO.league)?{league:lastSGO.league}:{}),
     ...(Number.isSafeInteger(lastSGO?.exactPairs)&&lastSGO.exactPairs>=0?{exactPairs:lastSGO.exactPairs}:{})};
-  const freshestOdds=Object.values(ledger).map(e=>e?.lastSuccessful).filter(r=>r?.kind==="odds"&&success.has(r.status)&&timestamp(r.checkedAt,now)).map(r=>r.checkedAt).sort().at(-1)??null;
+  const freshestOdds=sports.map(r=>r.odds?.lastSuccessfulAt).filter(Boolean).sort((a,b)=>Date.parse(a)-Date.parse(b)).at(-1)??null;
   // "Recent check" does not imply current quotes for every sport.
   return {providers:{propLine:{configured:Boolean(env.PROPLINE_API_KEY),lastSuccessfulOddsCheckAt:freshestOdds,
       freshness:freshness(freshestOdds,now)},sportsGameOdds:provider},source:"cache_only",targetCheckedAt:timestamp(target?.checkedAt,now),targetFeed:explorationPlan.includes(target?.rotationCheck)?target.rotationCheck:null,rotationCheck,checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:freshness(captured,now)},sports,quota:{freeHeadroom:freeQuota},history:{status:history}};

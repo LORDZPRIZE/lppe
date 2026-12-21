@@ -117,10 +117,20 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle){
   const present=new Set();
   for(const box of retained??[])if(typeof box?.key==="string"&&Array.isArray(box.values))
     for(const tuple of box.values)if(Array.isArray(tuple)&&tuple.length>=4)present.add(playerKey(box.key,tuple[0]));
-  const {results=[]}=await db.prepare(`SELECT * FROM pp_paper_latest_results
-    WHERE result IS NULL AND period='Full game' AND event_start>=? AND event_start<?
-    ORDER BY event_start,captured_at,prediction_key LIMIT 1024`)
-    .bind(new Date(now-14*86400000).toISOString(),new Date(now-5*3600000).toISOString()).all();
+  // Restrict the bounded query to exact player/event tuples we can actually
+  // attempt. An arbitrarily large older backlog cannot hide a usable cache
+  // entry. JSON binding avoids interpolating IDs or exceeding D1's parameter
+  // limit; the event index keeps the query scoped to candidate games.
+  const candidates=[...logs.entries()].filter(([k,item])=>item&&!present.has(k)).map(([,item])=>[
+    item.log.sport_key,String(item.g.event_id),new Date(item.start).toISOString(),String(item.log.player_id)]);
+  if(!candidates.length)return empty;
+  const {results=[]}=await db.prepare(`SELECT f.* FROM json_each(?) AS c
+    CROSS JOIN pp_paper_latest_results f
+    ON f.sport=json_extract(c.value,'$[0]') AND f.event_id=json_extract(c.value,'$[1]')
+      AND f.event_start=json_extract(c.value,'$[2]') AND f.player_id=json_extract(c.value,'$[3]')
+    WHERE f.result IS NULL AND f.period='Full game'
+    ORDER BY f.event_start,f.captured_at,f.prediction_key LIMIT 1024`)
+    .bind(JSON.stringify(candidates)).all();
   const writes=[],updates=[],used=new Set();
   for(const r of results){
     const event=eventKey(r.sport,r.event_id,Date.parse(r.event_start)),k=playerKey(event,r.player_id),item=logs.get(k);

@@ -77,3 +77,21 @@ test("provider health preserves last actual supplement attempt and distinguishes
   assert.equal(data.sports.find(s=>s.sport==="golf").kind,"provider_inventory");
   assert.doesNotMatch(JSON.stringify(data),/secret/);
 });
+
+test("inventory does not hide a failed odds check or make it fresh; retain older successful observations across sources",async()=>{
+ const sport="soccer_epl";
+ const old={sport,kind:"odds",checkedAt:iso(-3600000),status:"current"};
+ const failed={...old,checkedAt:iso(-2000),status:"unavailable"};
+ const inventory={sport,kind:"provider_inventory",checkedAt:iso(-1000),status:"prizepicks_markets_reported"};
+ const data=await dataHealth({PRIZEPICKS_BOARD:{get:async k=>k==="free-board/v1"?{coverageChecks:[inventory]}:
+ k==="prop-tracker/v1"?{coverageLedger:{[sport+":odds"]:{latest:failed}}}:
+ {ledger:{[sport+":odds"]:{latest:old,lastSuccessful:old}}}}},[sport],now);
+ const row=data.sports[0];
+ assert.equal(row.kind,"odds");
+ assert.equal(row.status,"failed");
+ assert.equal(row.freshness,"stale");
+ assert.equal(row.odds.lastSuccessfulAt,old.checkedAt);
+ assert.equal(row.inventory.providerResult,"prizepicks_markets_reported");
+ assert.equal(row.inventory.freshness,"recent");
+ assert.equal(data.providers.propLine.lastSuccessfulOddsCheckAt,old.checkedAt);
+});
