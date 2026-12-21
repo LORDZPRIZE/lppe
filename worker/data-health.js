@@ -42,7 +42,8 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
       timestamp(last.checkedAt,Math.min(now,Date.parse(checkedAt))):null;
     const prior=latest.get(sport);
     if(!prior||Date.parse(checkedAt)>Date.parse(prior.checkedAt))
-      latest.set(sport,{sport,checkedAt,lastSuccessfulAt,status:success.has(row.status)?"checked":"failed"});
+      latest.set(sport,{sport,checkedAt,lastSuccessfulAt,kind,providerResult:success.has(row.status)?row.status:"failed",
+        status:success.has(row.status)?"checked":"failed"});
   }
   const sports=[...new Set([...expectedSports.filter(safeKey),...latest.keys()])].sort().map(sport=>{
     const row=latest.get(sport)??{sport,checkedAt:null,lastSuccessfulAt:null,status:"not_observed"};
@@ -62,5 +63,17 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
     }catch{}
   }
   const rotationCheck=[...explorationPlan,"reserved","targeted","slot_unavailable","collector_failure","cooldown","quota_unconfirmed"].includes(board?.rotationCheck)?board.rotationCheck:null;
-  return {source:"cache_only",targetCheckedAt:timestamp(target?.checkedAt,now),targetFeed:explorationPlan.includes(target?.rotationCheck)?target.rotationCheck:null,rotationCheck,checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:freshness(captured,now)},sports,quota:{freeHeadroom:freeQuota},history:{status:history}};
+  const sgoStatuses=new Set(["matched","no_new_pairs","no_unique_event","free_quota_unconfirmed_or_low","unavailable"]);
+  const lastSGO=[board?.lastSportsGameOdds,target?.lastSportsGameOdds,
+    board?.historyStats?.sportsGameOdds&&{...board.historyStats.sportsGameOdds,checkedAt:captured}]
+    .filter(r=>timestamp(r?.checkedAt,now)&&(sgoStatuses.has(r.status)||/^http_[1-5]\d{2}$/.test(r.status??"")))
+    .sort((a,b)=>Date.parse(b.checkedAt)-Date.parse(a.checkedAt))[0];
+  const provider={configured:Boolean(env.SPORTSGAMEODDS_API_KEY),status:lastSGO?.status??"not_observed",
+    checkedAt:lastSGO?.checkedAt??null,freshness:freshness(lastSGO?.checkedAt,now),
+    ...(lastSGO&&safeKey(lastSGO.league)?{league:lastSGO.league}:{}),
+    ...(Number.isSafeInteger(lastSGO?.exactPairs)&&lastSGO.exactPairs>=0?{exactPairs:lastSGO.exactPairs}:{})};
+  const freshestOdds=Object.values(ledger).map(e=>e?.lastSuccessful).filter(r=>r?.kind==="odds"&&success.has(r.status)&&timestamp(r.checkedAt,now)).map(r=>r.checkedAt).sort().at(-1)??null;
+  // "Recent check" does not imply current quotes for every sport.
+  return {providers:{propLine:{configured:Boolean(env.PROPLINE_API_KEY),lastSuccessfulOddsCheckAt:freshestOdds,
+      freshness:freshness(freshestOdds,now)},sportsGameOdds:provider},source:"cache_only",targetCheckedAt:timestamp(target?.checkedAt,now),targetFeed:explorationPlan.includes(target?.rotationCheck)?target.rotationCheck:null,rotationCheck,checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:freshness(captured,now)},sports,quota:{freeHeadroom:freeQuota},history:{status:history}};
 }
