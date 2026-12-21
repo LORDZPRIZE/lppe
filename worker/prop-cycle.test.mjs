@@ -180,3 +180,46 @@ test("quarter-hour recovery is limited to the existing shared free allowance",as
   await close();
   assert.equal(provider.mock.callCount(),9);
 });
+
+test("successful empty targeted scan withdraws previously cached offers, preserving other fresh sports",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  t.mock.method(globalThis,"fetch",()=>assert.fail("no extra provider requests"));
+  const iso=dt=>new Date(now+dt).toISOString(),mem=new Map(),storage=new Map();
+  storage.put=storage.set;
+  const row=(sport,league)=>({sport,league,eventId:sport,eventStart:iso(3600000),observedAt:iso(-60000),
+    player:"Fixture",market:"Points",period:"Full game",tier:"standard",side:"MORE",line:2.5});
+  mem.set("free-board/v1",{checkedAt:iso(-900000),slot:now-900000,rotation:["basketball_nba","hockey_nhl"],
+    offers:[row("basketball_nba","NBA"),row("hockey_nhl","NHL")],reports:{nba:"current",nhl:"current"}});
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>mem.get(k),put:async(k,v)=>mem.set(k,JSON.parse(v))}};
+  let calls=0;
+  await collectFreeBoard(env,now,()=>assert.fail(),storage,"coverage",{collectSport:async({league})=>{
+    calls++;assert.equal(league,"nba");return {offers:[],candidates:[],report:"no events",headroom:false};
+  }});
+  assert.equal(calls,1);
+  assert.deepEqual(mem.get("free-board/v1").offers.map(o=>o.league),["NHL"]);
+  assert.equal(mem.get("free-board/v1").reports.nba,"no events");
+  assert.equal(mem.get("free-board/v1").offers[0].observedAt,iso(-60000));
+});
+
+test("full scan retains fresh failed-shard rows as research only, never expired or authoritatively empty rows",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  t.mock.method(globalThis,"fetch",()=>assert.fail("no extra provider requests"));
+  const iso=dt=>new Date(now+dt).toISOString(),mem=new Map(),storage=new Map();
+  storage.put=storage.set;
+  const row=(sport,league,age,id)=>({sport,league,eventId:id,eventStart:iso(3600000),observedAt:iso(-age),
+    player:"Fixture",market:"Points",period:"Full game",tier:"standard",side:"MORE",line:2.5,score:.7,confirmedUntil:now+60000});
+  mem.set("free-board/v1",{checkedAt:iso(-900000),slot:now-900000,offers:[
+    row("basketball_nba","NBA",60000,"fresh"),row("basketball_nba","NBA",1800000,"expired"),row("hockey_nhl","NHL",60000,"empty")]});
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>mem.get(k),put:async(k,v)=>mem.set(k,JSON.parse(v))}};
+  let calls=0;
+  await collectFreeBoard(env,now,()=>assert.fail(),storage,null,{collectSport:async({league})=>{
+    calls++;return {offers:[],candidates:[],report:league==="nba"?"collector failed":"no events",headroom:false};
+  }});
+  assert.equal(calls,9);
+  const out=mem.get("free-board/v1");
+  assert.deepEqual(out.offers.map(o=>o.eventId),["fresh"]);
+  assert.equal(out.offers[0].observedAt,iso(-60000));
+  assert.equal(out.offers[0].score,undefined);
+  assert.deepEqual(out.offers[0].blockers,["refresh_failed"]);
+  assert.equal(out.reports.nba,"collector failed");
+});

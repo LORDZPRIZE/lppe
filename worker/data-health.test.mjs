@@ -61,3 +61,19 @@ test("new cache observation wins without erasing prior success after failure",as
  const r=await dataHealth({PRIZEPICKS_BOARD:{get:async key=>key==="free-board/v1"?{checkedAt:iso(-1000),coverageChecks:[row]}:{coverageLedger:{"golf:provider_inventory":{latest:old,lastSuccessful:old}}}}},["golf"],now);
  assert.equal(r.sports[0].status,"failed");assert.equal(r.sports[0].lastSuccessfulAt,old.checkedAt);
 });
+
+test("provider health preserves last actual supplement attempt and distinguishes inventory from odds",async t=>{
+  t.mock.method(globalThis,"fetch",()=>assert.fail("cache-only"));
+  const golf={sport:"golf",kind:"provider_inventory",status:"no_events_reported",checkedAt:iso(-1000)};
+  const nba={sport:"basketball_nba",kind:"odds",status:"current",checkedAt:iso(-60000)};
+  const data=await dataHealth({PROPLINE_API_KEY:"secret",SPORTSGAMEODDS_API_KEY:"secret",
+    PRIZEPICKS_BOARD:{get:async k=>k==="free-board/v1"?{checkedAt:iso(-1000),historyStats:{sportsGameOdds:{status:"idle"}},
+      lastSportsGameOdds:{checkedAt:iso(-60000),status:"matched",league:"nba",exactPairs:18,private:"secret"}}:
+      k==="prop-tracker/v1"?{coverageLedger:{"golf:provider_inventory":{latest:golf,lastSuccessful:golf},
+        "basketball_nba:odds":{latest:nba,lastSuccessful:nba}}}:null}},["golf","basketball_nba"],now);
+  assert.equal(data.providers.propLine.lastSuccessfulOddsCheckAt,iso(-60000));
+  assert.equal(data.providers.sportsGameOdds.status,"matched");
+  assert.equal(data.providers.sportsGameOdds.exactPairs,18);
+  assert.equal(data.sports.find(s=>s.sport==="golf").kind,"provider_inventory");
+  assert.doesNotMatch(JSON.stringify(data),/secret/);
+});
