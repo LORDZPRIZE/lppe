@@ -914,6 +914,11 @@ export function injuryDue(time) {
 export default {
   async scheduled(controller,env,ctx) {
     if (controller.cron===latePropEvidenceCron) {
+      // A short catch-up pass after the evening replay, using saved boxes only.
+      if(pacificClock.format(controller.scheduledTime)==="20:10"&&env.PRIZEPICKS_HISTORY_DB&&env.PRIZEPICKS_BOARD){
+        try{console.log("NHL cached catch-up",await replayHockey(env.PRIZEPICKS_HISTORY_DB,env.PRIZEPICKS_BOARD,Date.now()));}
+        catch{console.log("NHL cached catch-up unavailable");}
+      }
       await recheckLatePropEvidence(env,controller.scheduledTime);
       return;
     }

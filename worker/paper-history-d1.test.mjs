@@ -217,3 +217,27 @@ test("nightly cache-only replay grades exact abbreviated NHL finals once and ski
  assert.equal(after.grading.recovery.evidence.noFinal,1);
  d.sqlite.close();
 });
+test("evening catch-up settles eight oldest usable games before newer ones and skips an incomplete box",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider access"));
+ const {retainFinal}=await import("./settled-history.js");
+ const {replayHockey}=await import("./nhl-recovery.js");
+ const {default:worker}=await import("./lppe-api.js");
+ const d=db(),at=Date.parse("2026-12-21T04:10:00Z"),state={rows:[]};
+ t.mock.method(Date,"now",()=>at);
+ for(let i=0;i<18;i++){
+   const r={...offer,eventId:String(i),eventStart:iso((i+1)*3600000),capturedAt:now};
+   await archivePaperForecasts(d,{topTen:[r]},now);
+   const s={...final.stats[0],player_name:"F. Player",player_id:i===0?"absent":offer.playerId};
+   assert(retainFinal(state,{...final,id:String(i),commence_time:r.eventStart,stats:[s]},r,at-1));
+ }
+ const kv=new Map([["prop-tracker/v1",state]]);
+ kv.getWithMetadata=async()=>({value:null,metadata:null});
+ await worker.scheduled({cron:"10,25,40,55 * * * *",scheduledTime:at},{PRIZEPICKS_HISTORY_DB:d,PRIZEPICKS_BOARD:kv});
+ const ids=()=>d.sqlite.prepare("SELECT event_id FROM pp_paper_latest_results WHERE result IS NOT NULL ORDER BY event_start").all().map(r=>Number(r.event_id));
+ assert.deepEqual(ids(),[1,2,3,4,5,6,7,8]);
+ assert.equal(await replayHockey(d,kv,at+1),8);
+ assert.equal(await replayHockey(d,kv,at+2),1);
+ assert.equal(await replayHockey(d,kv,at+3),0);
+ assert.equal(ids().length,17);
+ d.sqlite.close();
+});
