@@ -55,17 +55,34 @@ export async function replayHockey(db,kv,now){
   if(!db||!kv)return 0;
   const history=(await kv.get("prop-tracker/v1","json"))?.settledHistory??[];
   if(!history.length)return 0;
-  const {results=[]}=await db.prepare(`SELECT DISTINCT event_id,event_start FROM pp_paper_forecasts f
-    WHERE sport='hockey_nhl' AND event_start<? AND event_start>=? AND period='Full game'
-    AND NOT EXISTS(SELECT 1 FROM pp_paper_settlements s WHERE s.prediction_key=f.prediction_key)
-    ORDER BY event_start,event_id LIMIT 256`)
-    .bind(new Date(now-5*3600000).toISOString(),new Date(now-90*86400000).toISOString()).all();
-  const pending=new Set(results.map(r=>JSON.stringify(["hockey_nhl",String(r.event_id),Date.parse(r.event_start)])));
-  const selected=history.filter(g=>g?.sport==="hockey_nhl"&&pending.has(g.key)).sort((a,b)=>a.start-b.start);
-  const offset=((Math.floor(now/86400000)*2+new Date(now).getUTCHours())*8)%Math.max(1,selected.length);
-  let saved=0;
-  for(const g of selected.slice(offset).concat(selected.slice(0,offset)).slice(0,8)){
+  // Restrict the queue to retained games and inspect the exact pending lines.
+  // An incomplete old box must not permanently starve another ready game.
+  const games=new Map(history.filter(g=>g?.sport==="hockey_nhl"&&g.start<now-5*3600000&&
+    g.start>=now-90*86400000).slice(0,45).map(g=>[g.key,g]));
+  if(!games.size)return 0;
+  const ids=[...new Set([...games.values()].map(g=>String(g.eventId)))];
+  const {results=[]}=await db.prepare(`SELECT sport,league,event_id,event_start,player_id,player,
+    market,side,line,captured_at FROM pp_paper_forecasts f
+    WHERE sport='hockey_nhl' AND event_id IN (${ids.map(()=>"?").join(",")})
+    AND period='Full game' AND NOT EXISTS(
+      SELECT 1 FROM pp_paper_settlements s WHERE s.prediction_key=f.prediction_key)
+    ORDER BY event_start,event_id,captured_at,prediction_key LIMIT 5000`).bind(...ids).all();
+  const groups=new Map();
+  for(const r of results){
+    const key=JSON.stringify([r.sport,String(r.event_id),Date.parse(r.event_start)]);
+    if(!games.has(key))continue;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(r);
+  }
+  let saved=0,attempted=0;
+  for(const [key,rows] of groups){
+    if(attempted>=8)break;
+    const g=games.get(key);
+    // Use the same settlement rules as the read-only diagnostic. The SQL
+    // query already enforces the minimum age via the selected game keys.
     try{
+      if(!recoveryEvidence(rows,[g],now,Infinity).ready)continue;
+      attempted++;
       const box=cachedFinal(g,now);
       if(box)saved+=await archivePaperSettlements(db,box,now,settle,true);
     }catch{console.log("NHL cached final replay unavailable");}
