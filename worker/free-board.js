@@ -11,7 +11,7 @@ import {researchQuality} from "./research-quality.js";
 import {measurements,firstPublications} from "./prop-performance.js";
 import {track,replayThresholds} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
-import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold} from "./sport-checks.js";
+import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,eventApplies} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {slotHasFreeQuota,latestLiveAvailability,latestLiveAvailabilitySnapshot,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team,canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
@@ -41,14 +41,18 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now()) {
   for(const [sport,league] of sports) {
     const report=snapshot.reports?.[league];
     if(!report)continue;
-    const names=new Map(),ids=new Map();
+    const names=new Map(),ids=new Map(),allIds=new Map();
+    const malformed=Array.isArray(report.records)&&report.records.some(r=>!r||typeof r!=="object");
     if(report.status==="ok"&&Array.isArray(report.records))for(const r of report.records) {
+      if(!r||typeof r!=="object")continue;
       const reason=availabilityReportHold(r);
+      const keys=reportAthleteIds(r,({cfb:"CFB",ncaam:"CBB",ncaaw:"WCBB"})[league]);
+      for(const k of keys){if(!allIds.has(k))allIds.set(k,[]);allIds.get(k).push(r);}
       if(!reason && !(league==="nba"&&r.official&& !/^available$/i.test(r.official.status)))continue;
       const add=(index,k)=>{if(k){if(!index.has(k))index.set(k,[]);index.get(k).push({r,reason});}};
-      add(names,normal(r.athlete));add(ids,r.athleteId==null?"":String(r.athleteId));
+      add(names,normal(r.athlete));for(const k of keys)add(ids,k);
     }
-    indexes.set(sport,{report,names,ids});
+    indexes.set(sport,{report,names,ids,allIds,malformed});
   }
   for(let i=0;i<offers.length;i++) {
     const o=offers[i],index=indexes.get(o.sport);
@@ -56,15 +60,17 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now()) {
     const evidence=[...(index.names.get(normal(o.player))??[]),
       ...(o.playerId==null?[]:index.ids.get(String(o.playerId))??[])];
     const hold=evidence.find(({r,reason})=>
-      (!r.eventId || o.eventId==null || String(r.eventId)===String(o.eventId)) &&
+      eventApplies(r,o) &&
       (reason || (r.official && Date.parse(r.official.game)===Date.parse(o.eventStart))));
-    const newerFailure=(index.report.status!=="ok" || !Array.isArray(index.report.records)) && Number.isFinite(o.confirmedUntil) &&
+    const conflict=o.playerId!=null&&(index.allIds.get(String(o.playerId))??[]).some(r=>
+      eventApplies(r,o)&&normal(r.athlete)&&normal(r.athlete)!==normal(o.player));
+    const newerFailure=(index.report.status!=="ok" || !Array.isArray(index.report.records)||index.malformed) && Number.isFinite(o.confirmedUntil) &&
       Date.parse(snapshot.observedAt)>o.confirmedUntil-1800000;
-    if(!hold && !newerFailure)continue;
-    const blocker=hold?"availability_hold":"injury_report_unavailable";
+    if(!hold && !conflict && !newerFailure)continue;
+    const blocker=hold?"availability_hold":conflict?"player_id_conflict":"injury_report_unavailable";
     const blocked={...o,blockers:[...new Set([...(o.blockers??[]),blocker])],
       rosterIssue:hold?(hold.reason??"nba_official_"+String(hold.r.official.status).toLowerCase()):blocker};
-    delete blocked.score;delete blocked.confirmedUntil;delete blocked.clearance;
+    delete blocked.score;delete blocked.expiresAt;delete blocked.confirmedUntil;delete blocked.clearance;
     offers[i]=blocked;
   }
   return offers;
