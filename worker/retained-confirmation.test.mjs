@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {recheckRetainedAvailability} from "./free-board.js";
+const now=Date.parse("2026-12-21T17:00:00Z"),iso=d=>new Date(now+d).toISOString();
+const offer={sport:"football_nfl",league:"NFL",eventId:"game",playerId:"p1",player:"Example Player",
+  availabilityContext:{homeName:"Kansas City Chiefs",awayName:"Denver Broncos"},eventStart:iso(7200000),
+  tier:"standard",books:2,quoteExpiry:now+600000,observedAt:iso(-60000),market:"Receptions",
+  blockers:["availability_unverified","history_unverified"],rosterIssue:"lineup_expected"};
+const player={player_id:"p1",player_name:"Example Player",status:"confirmed",role:"active"};
+const team={team_abbr:"KC",status:"confirmed",updated_at:iso(-1000),players:[player]};
+const game={event_id:"game",commence_time:offer.eventStart,teams:[team]};
+const setup=(games=[game],records=[],status="ok")=>({PRIZEPICKS_BOARD:{get:async key=>
+  key.startsWith("availability/live/v1/")?{observedAt:iso(-1000),reports:{nfl:{status,records}}}:
+  key==="free-roster/v1/football_nfl"?{games}:null}});
+test("scheduled writer reuses a confirmed lineup but never grants verification",async t=>{
+  t.mock.method(globalThis,"fetch",()=>assert.fail("provider call"));
+  const rows=[offer];
+  await recheckRetainedAvailability(setup(),rows,now,new Set(rows));
+  assert.equal(rows[0].confirmedUntil,now+1799000);
+  assert.deepEqual(rows[0].blockers,["history_unverified","full_reassessment_required"]);
+  assert.equal(rows[0].rosterIssue,undefined);assert.equal(rows[0].score,undefined);
+  assert.equal(offer.confirmedUntil,undefined);
+});
+test("read path remains revoke-only, even with newly confirmed roster",async()=>{
+  const rows=[offer];await recheckRetainedAvailability(setup(),rows,now);
+  assert.equal(rows[0].confirmedUntil,undefined);
+});
+test("expected, stale, wrong event, wrong club, adverse and failed reports stay unconfirmed",async()=>{
+  const cases=[
+    [setup([{...game,teams:[{...team,status:"expected"}]}]),offer],
+    [setup([{...game,teams:[{...team,updated_at:iso(-1800001)}]}]),offer],
+    [setup([{...game,event_id:"wrong"}]),offer],
+    [setup([{...game,teams:[{...team,team_abbr:"BUF"}]}]),offer],
+    [setup([game],[{athlete:"Example Player",athleteId:"p1",eventId:"game",status:"Out",statusCategory:"out"}]),offer],
+    [setup([game],[],"error"),offer],
+    [setup(),{...offer,blockers:["availability_hold"]}],
+    [setup(),{...offer,quoteExpiry:now}],
+  ];
+  for(const [env,row] of cases){
+    const rows=[row];await recheckRetainedAvailability(env,rows,now,new Set(rows));
+    assert.equal(rows[0].confirmedUntil,undefined);
+  }
+});
