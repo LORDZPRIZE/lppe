@@ -56,3 +56,27 @@ test("unresolved first event cannot be replaced; whole lines excluded from condi
  assert.equal(d.sqlite.prepare("SELECT events_recorded n FROM pp_paper_tier_performance WHERE tier='standard'").get().n,1);
  assert.equal(d.sqlite.prepare("SELECT graded_events n FROM pp_paper_tier_performance WHERE tier='standard'").get().n,0);
 });
+
+test("recover old exact finals without another lookup or rewriting corrected outcomes",async()=>{
+ const {track}=await import("./pick-tracker.js");
+ const {retainFinal}=await import("./settled-history.js");
+ const {identity,studyKey}=await import("./entry-study.js");
+ const d=db(),state={rows:[]},at=now+96*3600000;
+ const leg={...offer,capturedAt:now,result:"pending"};
+ await archivePaperForecasts(d,board,now);
+ assert(retainFinal(state,final,leg,at-1000));
+ const kv=new Map([["prop-tracker/v1",state],[studyKey,[{books:[leg],probability:[leg]}]]]);
+ kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+ const run=async t=>{
+   const snapshot={offers:[],checkedAt:new Date(t).toISOString()};
+   await track(kv,snapshot,()=>assert.fail("extra lookup"),t,true,d,false);
+   return snapshot.models.gradingQueue.recovered;
+ };
+ assert.equal(await run(at),3);
+ assert.equal(kv.get("prop-tracker/v1").entryGrades[identity(leg)],"win");
+ const corrected={...final,stats:[{...final.stats[0],stat_value:0}]};
+ assert.equal(await archivePaperSettlements(d,corrected,at+1,settle),3);
+ assert.equal(await run(at+2),0);
+ assert.equal(d.sqlite.prepare("SELECT count(*) AS n FROM pp_paper_latest_results WHERE result='loss'").get().n,3);
+ d.sqlite.close();
+});

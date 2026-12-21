@@ -78,3 +78,17 @@ export function attachSettledHistory(state,offers,now) {
   state.settledHistory=events.slice(0,maxEvents);
   return {scope:"partial_final_box_research",events:events.length,stats:events.reduce((n,g)=>n+g.values.length,0),matchingSides};
 }
+
+// Replay only the validated, unambiguous participation stats retained by retainFinal.
+// Missing stats cannot establish non-participation. Never fabricate DNP or cancellation.
+export function cachedFinal(g,now){
+  if(!g||!safeSport(g.sport)||!safeEvent(g.eventId)||!(g.start<g.observed&&g.observed<=now)||
+    !Number.isSafeInteger(g.start)||!Array.isArray(g.values)||!g.values.length||g.values.length>maxStats||
+    g.key!==JSON.stringify([g.sport,String(g.eventId),g.start]))return;
+  const stats=[];
+  for(const [player_id,player_name,stat_type,stat_value] of g.values){
+    if(!safePlayer(player_id)||!normal(player_name)||!stat_type||!Number.isFinite(stat_value))return;
+    stats.push({player_id,player_name,stat_type,stat_value});
+  }
+  return {sport_key:g.sport,id:g.eventId,commence_time:new Date(g.start).toISOString(),status:"final",stats};
+}

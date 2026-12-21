@@ -186,3 +186,24 @@ Keep the original item numbers. Work through the first ten priorities below befo
 ## December 18 follow-up · retained availability
 
 See [development status and first-ten audit](LPPE-DEVELOPMENT-STATUS.md). The retained multi-sport board now rechecks cached scheduled injury reports without further sports-provider traffic. The original stale-clearance fixture failed; seven new regression tests and the 440 existing tests passed locally. Positive participation coverage and production acceptance still need observation, so no boxes have been closed.
+
+## December 20, 2026 · Accuracy release tracking
+
+Base and rollback reference [51883798](https://github.com/LORDZPRIZE/lppe/commit/51883798347517759f84697e019c0703ff7d0f12). Revert this release as a unit to roll back code. Keep all archived grades and corrections. This table cross-references existing items and adds no new completion boxes.
+
+The [paper dashboard](https://lppe-api.lord-joseph.workers.dev/paper-test) at 7:09 PM Pacific before release showed 271 of 675 eligible records settled and 101 overdue beyond 72 hours. Standard first per game had 9 wins, 12 losses and 46 pending. No paired ranking days had settled. All rows below are implemented and tested, with operational acceptance pending.
+
+| Priority | Items | Change | Live evidence still required |
+|---|---|---|---|
+| 1 | 38–41 | Rotate saved finals through pending D1 records and daily entries. Expose oldest gaps by market. | Reconcile exact outcomes, corrections and remaining missing boxes. Reach 98% of gradeable results. |
+| 2 | 1–5 | Handle conflicting workload notes, pitch and snap caps and local negation on top of event-specific checks. | Audit starters, restrictions, missed clearances and false positives by slate. |
+| 3 | 16, 18 | Normalize aliases and consolidate shared price sources before paired scoring. | Accumulate 30 first-event outcomes per reported book and market. |
+| 4 | 19, 84 | Test bounded weights based on prior relative Brier error against both market and equal weights. | Compare on future slates. No live promotion. |
+| 5 | 88, 130 | Add sport, market and direction calibration from Dec 21 Pacific after 20 earlier grades per group. | Require 100 paired games over 20 days and 90% settlement for review. |
+| 6 | 46, 78–81 | Reduce volatile opportunity shifts and include passing, rushing and receiving touchdown workloads and interceptions. | Validate by sport and market against the original estimates. |
+| 7 | 47, 50, 84 | Temper opponent and venue overlap. Compare NBA pace and personnel scenarios with a neutral baseline. | Confirm matched samples and accuracy on future games. |
+| 8 | 26–29 | Add five-minute same-book, same-line observations. Reject superseded quotes. | Quantify missing closes. Last observed prices are proxies. |
+| 9 | 108 | Compare joint hit rates and residual products for distinct same-game and separate-game pairs. | Report sufficient pairs by game and uncertainty before adjusting rankings. |
+| 10 | 129–130 | Show head-to-head wins and ties by size on fully settled shared boards for all three strategies. | Await complete paired days. No winning strategy established. |
+
+Local regression passed 489/489, up from 483/483. See [new checks](worker/accuracy-release.test.mjs), [SQLite replay and correction checks](worker/paper-history-d1.test.mjs) and [paired study checks](worker/entry-study.test.mjs). Run the [offline suite](.github/workflows/lppe-offline-regression.yml) to reproduce. The recovery fixture graded three records at 96 hours with zero lookups. Live recovery depends on the saved finals available. No new provider requests, schema migration, public personal records or experimental live probability changes.

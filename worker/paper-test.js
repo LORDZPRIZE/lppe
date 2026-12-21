@@ -23,7 +23,8 @@ const pacificDay=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"
 // Coefficients in [0,1] never increase confidence or change the selected side.
 function fit(rows) {
   const ready=rows.filter(r=>r.y!=null).sort((a,b)=>a.graded_at-b.graded_at);
-  const bySport=new Map();
+  const bySport=new Map(),markets=new Map();
+  const key=r=>JSON.stringify([r.sport,r.market,r.side]);
   const clip=x=>Math.min(1,Math.max(0,x));
   let xx=0,xy=0,k=0;
   for(const r of rows) {
@@ -32,6 +33,9 @@ function fit(rows) {
       const local=bySport.get(prior.sport)??{xx:0,xy:0};
       local.xx+=x*x;local.xy+=x*y;
       bySport.set(prior.sport,local);
+      const group=markets.get(key(prior))??{n:0,xx:0,xy:0};
+      group.n++;group.xx+=x*x;group.xy+=x*y;
+      markets.set(key(prior),group);
       xx+=x*x;xy+=x*y;
     }
     if(k<minTraining)continue;
@@ -39,6 +43,9 @@ function fit(rows) {
     const local=bySport.get(r.sport)??{xx:0,xy:0};
     const slope=clip((local.xy+.25*global)/(local.xx+.25));
     r.q=.5+slope*(r.p-.5);
+    // Independent challenger; keep the sport-only protocol and start date intact.
+    const g=markets.get(key(r));
+    if(r.market&&g?.n>=20)r.marketQ=.5+clip((g.xy+.25*slope)/(g.xx+.25))*(r.p-.5);
   }
 }
 
@@ -71,7 +78,7 @@ export function calibrationStudy(rows,now) {
     const valid=Number.isSafeInteger(r.graded_at)&&Date.parse(r.event_start)<r.graded_at&&r.graded_at<=now;
     const final=valid&&Number.isFinite(r.actual)&&r.actual!==r.line&&
       r.result===((r.actual>r.line)===(r.side==="MORE")?"win":"loss");
-    first.set(key,{...r,result:valid?r.result:null,y:final?Number(r.result==="win"):null});
+    first.set(key,{...r,q:undefined,marketQ:undefined,result:valid?r.result:null,y:final?Number(r.result==="win"):null});
   }
   const games=[...first.values()];
   fit(games);
@@ -79,6 +86,7 @@ export function calibrationStudy(rows,now) {
   const sports=[...new Set(games.map(r=>r.sport))].sort();
   return {version:"sport-shrink-v1",start:calibrationStart,minTraining,live:false,
     replay:compare(games.filter(r=>r.captured_at<calibrationStart)),forward:compare(forward),
+    marketTrial:compare(games.filter(r=>r.captured_at>=Date.parse("2026-12-21T08:00:00Z")).map(r=>({...r,q:r.marketQ}))),
     sports:sports.map(sport=>({sport,forward:compare(forward.filter(r=>r.sport===sport))}))};
 }
 
@@ -138,7 +146,15 @@ export function report(rows,now){
  }
  const due=valid.filter(r=>now-Date.parse(r.event_start)>5*3600000);
  const pending=due.filter(r=>!r.result);
- const grading={due:due.length,graded:due.length-pending.length,pending:pending.length,
+ const backlog=new Map();
+ for(const r of pending){
+   const key=r.sport+" · "+r.market;
+   const item=backlog.get(key)??{key,n:0,old:0};
+   item.n++;
+   if(now-Date.parse(r.event_start)>72*3600000)item.old++;
+   backlog.set(key,item);
+ }
+ const grading={backlog:[...backlog.values()].sort((a,b)=>b.old-a.old||b.n-a.n).slice(0,15),due:due.length,graded:due.length-pending.length,pending:pending.length,
    overdue:pending.filter(r=>now-Date.parse(r.event_start)>72*3600000).length,
    coverage:due.length?1-pending.length/due.length:null};
  return {grading,calibrationStudy:calibrationStudy(valid,now),model:propModelVersion,start,asOf:now,lastCapture:valid.at(-1)?.captured_at??null,rejected,disputed,tiers};

@@ -53,9 +53,10 @@ export function consensus(line,index,now) {
 
 // A report can forbid participation, but an empty injury list never proves it.
 export function availabilityReportHold(row) {
-  const restrictions=/\b(?:minutes? (?:limit|restriction|cap)|limited minutes|restricted minutes|snap count restriction|workload restriction|pitch count restriction)\b/i;
-  const details=(row.status??"")+" "+(row.details??"");
-  if(restrictions.test(details) && !/\b(?:no|without) (?:a )?(?:minutes?|workload|snap count|pitch count) (?:limit|restriction|cap)\b/i.test(row.details??""))
+  // A denial applies only to the matching phrase, never an entire report.
+  const details=[row.status,row.details,row.note].join(" ").replace(/[-_]+/g," ")
+    .replace(/\b(?:no|without) (?:a )?(?:minutes?|workload|snap count|pitch count) (?:limits?|restrictions?|caps?)\b/gi,"");
+  if(/\b(?:(?:minutes?|workload|snap count|pitch count) (?:limits?|restrictions?|caps?)|(?:limited|restricted) minutes|(?:limited to|capped at) \d+ (?:minutes?|snaps?|pitches))\b/i.test(details))
     return "workload_restriction";
   if(!["available","active"].includes(row.statusCategory))return row.statusCategory||"injury_conflict";
   const raw=String(row.status??"").trim().toLowerCase().replace(/[_-]+/g," ");
@@ -89,8 +90,8 @@ export function confirmed(line,roster,injuries,now) {
       if(game.commence_time!=null && when(game.commence_time)!==when(line.eventStart))
         return {reason:"availability_unverified",detail:"event_time_conflict"};
       if(player.minutes_limit!=null && Number(player.minutes_limit)>0 ||
-          player.workload_restriction===true || player.snap_count_limit>0 ||
-          availabilityReportHold({statusCategory:"active",details:player.details??player.note})==="workload_restriction")
+          player.workload_restriction===true || player.snap_count_limit>0 || player.pitch_count_limit>0 ||
+          availabilityReportHold({statusCategory:"active",details:player.details,note:player.note})==="workload_restriction")
         return {reason:"availability_hold",detail:"workload_restriction"};
       entries.push({team:{...team,status:token(team.status)},player:{...player,status:token(player.status),role:token(player.role)}});
     }

@@ -30,7 +30,7 @@ export function roleScenarios(games,indices,offer) {
   const delta=clamp(context?.without>=2 && context.absenceDelta ? context.absenceDelta :
     (context?.against>=2?context.matchupDelta:0),-.1*(context?.base??0),.1*(context?.base??0));
   const shift=Number.isFinite(delta)?delta:0;
-  const values=[],minutes=[],baseline=[];
+  const values=[],minutes=[],baseline=[],neutral=[];
   for(const role of pool) {
     const m=clamp(role.minutes-center+target,0,48);
     minutes.push(m);
@@ -38,6 +38,7 @@ export function roleScenarios(games,indices,offer) {
       const rate=indices.reduce((v,i)=>v+g.values[i],0)/g.minutes;
       const pooled=offer.workload?.forecast/offer.workload?.minutes;
       const smoothed=Number.isFinite(pooled)?(rate*g.minutes+pooled*10)/(g.minutes+10):rate;
+      neutral.push(Math.round(m*smoothed));
       baseline.push(Math.round(m*smoothed*pace));
       values.push(Math.max(0,Math.round(m*smoothed*pace+shift)));
     }
@@ -49,6 +50,7 @@ export function roleScenarios(games,indices,offer) {
   const wins=values.filter(v=>offer.side==="MORE"?v>offer.line:v<offer.line).length;
   const pushes=values.filter(v=>v===offer.line).length;
   return {games:sample.length,scenarios:values.length,pace,range:quantiles(values),minutes:quantiles(minutes),
+    neutralChance:neutral.filter(v=>offer.side==="MORE"?v>offer.line:v<offer.line).length/neutral.length,
     wins,pushes,shift,more:values.filter(v=>v>offer.line).length/values.length,
     less:values.filter(v=>v<offer.line).length/values.length,push:pushes/values.length,
     floor:Math.min(...values),ceiling:Math.max(...values),baseline:avg(baseline),mean:avg(values)};
