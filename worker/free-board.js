@@ -679,7 +679,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       const kv=env.PRIZEPICKS_BOARD;
       const prior=await kv.get("target-checks/v1","json");
       const ledger=mergeCoverage(prior?.ledger,coverageChecks);
-      await kv.put("target-checks/v1",JSON.stringify({checkedAt,rotationCheck,ledger}),{expirationTtl:86400});
+      const lastSportsGameOdds=sgo?{...sgo,checkedAt:new Date(Date.now()).toISOString()}:prior?.lastSportsGameOdds;
+      await kv.put("target-checks/v1",JSON.stringify({checkedAt,rotationCheck,ledger,lastSportsGameOdds}),{expirationTtl:86400});
     } catch {console.log("Target check diagnostics unavailable");}
   }
   if(idle){
@@ -706,7 +707,9 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         delete o.score;delete o.confirmedUntil;
       }
       const priorSports=new Set(previous.offers.filter(o=>fresh(o.observedAt,Date.now())).map(o=>o.sport));
-      if(!offers.some(o=>o.tier==="standard"&&o.quoteExpiry>Date.now()) &&
+      // A successful refresh is authoritative even when prices or rows disappear.
+      const removed=previous.offers.some(o=>updated.has(o.sport));
+      if(!removed && !offers.some(o=>o.tier==="standard"&&o.quoteExpiry>Date.now()) &&
          !offers.some(o=>o.tier==="standard" && fresh(o.observedAt,Date.now()) &&
            !priorSports.has(o.sport))) return;
     }
@@ -715,11 +718,26 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     const priorHolds=await env.PRIZEPICKS_BOARD.get("roster-holds/v1","json");
     for(const [k,v] of Object.entries(priorHolds??{})) if(!holds[k]) holds[k]=v;
   }
-  await recheckRetainedAvailability(env,offers,Date.now());
+  let lastSportsGameOdds;
   try {
     const prior=previous??await env.PRIZEPICKS_BOARD.get(key,"json");
-    if(Array.isArray(prior?.offers)) {movement(offers,prior.offers);openingLines(offers,prior.offers);}
+    lastSportsGameOdds=prior?.lastSportsGameOdds??
+      (prior?.historyStats?.sportsGameOdds&&!["idle","not_configured"].includes(prior.historyStats.sportsGameOdds.status)?
+        {...prior.historyStats.sportsGameOdds,checkedAt:prior.checkedAt}:undefined);
+    if(Array.isArray(prior?.offers)) {
+      if(!focus){
+        const failed=new Set(Object.entries(feeds).filter(([l])=> /failed|timeout|unavailable|unexpected odds format|^HTTP 5/.test(reports[l]??"") || reports[l]==="cooldown").map(([,s])=>s));
+        const fetched=new Set(offers.map(o=>o.sport));
+        for(const o of prior.offers)if(failed.has(o.sport)&&!fetched.has(o.sport)&&fresh(o.observedAt,Date.now())&&Date.parse(o.eventStart)>Date.now()){
+          const {score,confirmedUntil,...retained}=o;
+          offers.push({...retained,blockers:[...new Set([...(o.blockers??[]),"refresh_failed"])]});
+        }
+      }
+      movement(offers,prior.offers);openingLines(offers,prior.offers);
+    }
   } catch { console.log("Prior board unavailable"); }
+  await recheckRetainedAvailability(env,offers,Date.now());
+  if(sgo)lastSportsGameOdds={...sgo,checkedAt:new Date(Date.now()).toISOString()};
   previous=null;
   if(!focus) {
     const active=coverageOrder({offers},slot);
@@ -733,7 +751,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     } catch { /* Optional rotation metadata must not prevent publication. */ }
   }
   historyStats.sportsGameOdds=sgo??{status:env.SPORTSGAMEODDS_API_KEY?"idle":"not_configured"};
-  const snapshot={checkedAt,offers,reports,slot,historyStats,focus,rotation,coverageChecks,rotationCheck,
+  const snapshot={checkedAt,offers,reports,slot,historyStats,lastSportsGameOdds,focus,rotation,coverageChecks,rotationCheck,
     todaySportEnds:todaySportEnds({todaySportEnds:priorToday,offers},slot),quota:{freeHeadroom:headroom===true},version:4};
   try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
   catch {console.log("Roster supplement unavailable");}
