@@ -295,3 +295,23 @@ test("cached game log recovery rejects stale, ambiguous, wrong-time and previous
  assert.equal((await recoverFromGameLogs(d,withLog(),absent,at,settle)).saved,3);
  d.sqlite.close();
 });
+
+test("unrelated old pending rows cannot starve a cache-recoverable exact player event",async()=>{
+ const {recoverFromGameLogs}=await import("./paper-history-d1.js");
+ const d=db(),at=now+8*3600000;
+ await archivePaperForecasts(d,{topTen:[offer]},now);
+ const cols="sport,league,player_id,player,market,period,tier,side,line,model_version,market_probability,books,verified,rank,quotes_json";
+ const copy=d.sqlite.prepare("INSERT INTO pp_paper_forecasts(prediction_key,event_id,event_start,observed_at,captured_at,"+cols+") SELECT ?,?,?,?,?,"+cols+" FROM pp_paper_forecasts WHERE event_id='game1'");
+ d.sqlite.exec("BEGIN");
+ for(let i=0;i<1050;i++) copy.run("unrelated"+i,"unrelated"+i,iso(-2*86400000),iso(-2*86400000-3600000),now-2*86400000-3600000);
+ d.sqlite.exec("COMMIT");
+ const log={sport_key:offer.sport,player_id:offer.playerId,player_name:offer.player,games:[{
+   event_id:offer.eventId,commence_time:offer.eventStart,status:"final",season_type:"regular",stats:{shots_on_goal:3}}]};
+ const key=JSON.stringify([offer.sport,"next",offer.playerId,"fixtureplayer"]);
+ const kv=new Map([["free-history/v1",[[key,{time:at-1000,log}]]]]);
+ const result=await recoverFromGameLogs(d,kv,[],at,settle);
+ assert.equal(result.saved,1);
+ assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE event_id='game1'").get().result,"win");
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_settlements").get().n,1);
+ d.sqlite.close();
+});
