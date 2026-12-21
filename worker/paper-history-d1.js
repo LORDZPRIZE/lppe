@@ -1,6 +1,7 @@
 // Cache-only D1 archive. It does not fetch providers, change approval/ranking,
 // or access private paid-entry tables. First exact observation wins.
 import {mappedStat} from "./propline-markets.js";
+import {normal,historyValue} from "./sport-checks.js";
 import {propModelVersion} from "./prop-validation.js";
 const probability=p=>Number.isFinite(p)&&p>0&&p<1;
 const timestamp=x=>typeof x==="string"&&Number.isFinite(Date.parse(x));
@@ -69,6 +70,76 @@ export async function archivePaperSettlements(db,box,now,settle,pendingOnly=fals
   }
   // Bound each batch, and avoid starving the production tracker if a game has many editions.
   if(!writes.length)return 0;
+  return writeSettlements(db,writes);
+}
+async function writeSettlements(db,writes){
+  if(!writes.length)return 0;
   const batches=chunks(writes,20).map(group=>db.prepare("INSERT INTO pp_paper_settlements(prediction_key,graded_at,actual,result,reason) VALUES "+values(group,5)+" ON CONFLICT(prediction_key,graded_at) DO NOTHING").bind(...group.flat()));
   return (await db.batch(batches)).reduce((sum,r)=>sum+(r.meta?.changes??0),0);
+}
+
+// Reuse the existing six-hour player-game cache, not an additional API call.
+// A final log can fill an absent player in a partial event box. Never replace
+// an earlier grade, infer a DNP, combine different snapshots, or resolve an
+// existing player's contradictory box with a less detailed source.
+const eventKey=(sport,id,start)=>JSON.stringify([sport,String(id),start]);
+const playerKey=(event,id)=>JSON.stringify([event,String(id)]);
+export async function recoverFromGameLogs(db,kv,retained,now,settle){
+  const empty={saved:0,updates:[]};
+  if(!db||!kv||!Number.isSafeInteger(now))return empty;
+  const cache=await kv.get("free-history/v1","json");
+  if(!Array.isArray(cache))return empty;
+  const logs=new Map(),events=new Set();
+  for(const entry of cache.slice(-73)){
+    if(!Array.isArray(entry)||typeof entry[0]!=="string"||entry[0]==="rolling")continue;
+    let id;
+    try{id=JSON.parse(entry[0]);}catch{continue;}
+    const item=entry[1],log=item?.log;
+    if(!Array.isArray(id)||id.length!==4||!id[2]||!normal(id[3])||
+       !Number.isFinite(item?.time)||item.time>now||now-item.time>=6*3600000||
+       !Array.isArray(log?.games)||log.games.length>30||log.sport_key!==id[0]||
+       String(log.player_id)!==String(id[2])||normal(log.player_name)!==id[3])continue;
+    for(const g of log.games){
+      if(!g||!g.event_id||!timestamp(g.commence_time)||g.status!=="final"||
+         g.did_not_play===true||g.played===false||!["regular","postseason","play_in"].includes(g.season_type)||
+         !g.stats||typeof g.stats!=="object"||Array.isArray(g.stats))continue;
+      const start=Date.parse(g.commence_time);
+      if(!(start<item.time&&now-start>5*3600000&&now-start<=14*86400000))continue;
+      const event=eventKey(log.sport_key,g.event_id,start),k=playerKey(event,log.player_id);
+      const signature=JSON.stringify([normal(log.player_name),Object.entries(g.stats).sort(([a],[b])=>a.localeCompare(b))]);
+      const old=logs.get(k);
+      if(old===null||old&&old.signature!==signature){logs.set(k,null);continue;}
+      logs.set(k,{event,start,log,g,signature});
+      events.add(event);
+    }
+  }
+  if(!logs.size)return empty;
+  const present=new Set();
+  for(const box of retained??[])if(typeof box?.key==="string"&&Array.isArray(box.values))
+    for(const tuple of box.values)if(Array.isArray(tuple)&&tuple.length>=4)present.add(playerKey(box.key,tuple[0]));
+  const {results=[]}=await db.prepare(`SELECT * FROM pp_paper_latest_results
+    WHERE result IS NULL AND period='Full game' AND event_start>=? AND event_start<?
+    ORDER BY event_start,captured_at,prediction_key LIMIT 1024`)
+    .bind(new Date(now-14*86400000).toISOString(),new Date(now-5*3600000).toISOString()).all();
+  const writes=[],updates=[],used=new Set();
+  for(const r of results){
+    const event=eventKey(r.sport,r.event_id,Date.parse(r.event_start)),k=playerKey(event,r.player_id),item=logs.get(k);
+    if(!events.has(event)||!item||present.has(k)||normal(r.player)!==normal(item.log.player_name))continue;
+    if(!used.has(event)&&used.size>=2)continue;
+    const row={sport:r.sport,league:r.league,eventId:r.event_id,eventStart:r.event_start,playerId:r.player_id,player:r.player,
+      market:r.market,period:r.period,side:r.side,line:r.line,capturedAt:r.captured_at,result:"pending"};
+    const value=historyValue(item.g,row,row.sport);
+    if(!Number.isFinite(value))continue;
+    const stats=Object.entries(item.g.stats).filter(([,v])=>Number.isFinite(v)).map(([stat_type,stat_value])=>({
+      player_id:item.log.player_id,player_name:item.log.player_name,stat_type,stat_value}));
+    const box={sport_key:r.sport,id:r.event_id,commence_time:r.event_start,status:"final",stats};
+    settle(row,box,now);
+    if(!["win","loss","push"].includes(row.result)||row.actual!==value||row.gradedAt!==now)continue;
+    writes.push([r.prediction_key,now,row.actual,row.result,"cached_final_game_log"]);
+    updates.push({row,box});
+    used.add(event);
+    if(writes.length>=120)break;
+  }
+  const saved=await writeSettlements(db,writes);
+  return {saved,updates:saved===writes.length?updates:[]};
 }
