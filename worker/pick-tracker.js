@@ -1,3 +1,4 @@
+import {hockeyIdentity} from "./nhl-identity.js";
 import {entryPool} from "./sport-views.js";
 import {daily,studyKey,legs,gradeStudy,identity as entryId} from "./entry-study.js";
 import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
@@ -74,12 +75,14 @@ export function settle(row,box,now) {
      Date.parse(box.commence_time)!==Date.parse(row.eventStart) || !Array.isArray(box.stats)) return;
   // Fighter odds often omit stable athlete IDs. Do not settle name-only MMA records.
   if(row.sport==="mma_ufc"&&!row.playerId) return;
-  const matches=box.stats.filter(s=>s.stat_type===statFor(row) && normal(s.player_name)===normal(row.player) &&
-    (!row.playerId || String(s.player_id)===String(row.playerId)));
-  const playerStats=row.playerId?box.stats.filter(s=>String(s.player_id)===String(row.playerId)&&normal(s.player_name)===normal(row.player)):[];
+  const hockey=row.sport==="hockey_nhl"&&row.league==="NHL"&&row.playerId;
+  if(hockey&&!hockeyIdentity(row,box.stats))return;
+  const playerStats=box.stats.filter(s=>s&&(!row.playerId||String(s.player_id)===String(row.playerId))&&
+    (hockey||normal(s.player_name)===normal(row.player)));
+  const matches=playerStats.filter(s=>s.stat_type===statFor(row));
   // DNP can be itemized on another stat. Conflicting participation data
   // is unresolved, not a win, loss or automatic void.
-  if(playerStats.some(s=>s.did_not_play===true||s.played===false)) {
+  if(row.playerId&&playerStats.some(s=>s.did_not_play===true||s.played===false)) {
     if(playerStats.some(s=>s.did_not_play===false||s.played===true||Number.isFinite(s.stat_value)&&s.stat_value!==0)) return;
     delete row.actual;row.result="void";row.gradedAt=now;row.reason="did_not_play";return;
   }
@@ -97,8 +100,7 @@ export function settle(row,box,now) {
   }
   let actual=matches.length===1?matches[0].stat_value:undefined;
   if(!matches.length && row.league==="NHL" && row.market==="Assists" && row.playerId) {
-    const stat=type=>box.stats.filter(s=>s.stat_type===type && String(s.player_id)===String(row.playerId) &&
-      normal(s.player_name)===normal(row.player));
+    const stat=type=>playerStats.filter(s=>s.stat_type===type);
     const pts=stat("points_nhl"),goals=stat("goals");
     if(pts.length===1 && goals.length===1) actual=assists(pts[0].stat_value,goals[0].stat_value);
   }
