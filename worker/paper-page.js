@@ -11,12 +11,13 @@ function comparison(name,s) {
  const line=(label,x)=>`<tr><td>${label}</td><td>${pct(x.expected)}</td><td>${metric(x.brier)}</td><td>${metric(x.logLoss)}</td></tr>`;
  return `<h3>${name}</h3><p>${s.n} paired games across ${s.days} capture days · ${s.pending} awaiting results · ${s.warmup} before training was ready</p>
  ${s.n?`<p>Observed hit rate ${pct(s.observed)}</p><div class="scroll"><table><thead><tr><th>Forecast</th><th>Mean</th><th>Brier</th><th>Log loss</th></tr></thead>
- <tbody>${line("Market",s.market)}${line("Calibration trial",s.trial)}${line("Fixed 50%",s.chance)}</tbody></table></div>`:"<p>No paired scores yet.</p>"}`;
+ <tbody>${line("Market",s.market)}${line("Calibration trial",s.trial)}${line("Fixed 50%",s.chance)}</tbody></table></div>
+ ${s.uncertainty?.market?.brier?.lower!=null?'<p>Paired market Brier improvement: '+metric(s.uncertainty.market.brier.mean)+' (conservative day-clustered range '+metric(s.uncertainty.market.brier.lower)+' to '+metric(s.uncertainty.market.brier.upper)+'). Positive is better.</p>':""}`:"<p>No paired scores yet.</p>"}`;
 }
 function studyCard(data){
  const study=data.calibrationStudy;
  if(!study)return "";
- const status={collecting:"Collecting evidence",keep_market:"Trial has not beaten both baselines",review_only:"Ready for review only"};
+ const status={collecting:"Collecting evidence",keep_market:"Improvement over both baselines not established",review_only:"Ready for review only"};
  const bySport=study.sports.filter(x=>x.forward.n).map(x=>comparison(esc(x.sport),x.forward)).join("");
  return `<article id="calibration"><b>Standard probability calibration · Paper only</b>
  <h2>${status[study.forward.status]}</h2>
@@ -29,7 +30,7 @@ function studyCard(data){
  ${data.rollingCalibration?comparison("Separate 30-day tracker before cutoff",data.rollingCalibration.replay):""}
  <p>The two histories may overlap. We never combine their counts. Replays can change with corrected grades.</p>
  <p>Only the first qualifying standard half-point pick per game with at least two books counts. Each forecast needs ${study.minTraining} earlier grades before its capture time. Pending picks keep their place. Voids do not score.</p>
- <p>Review requires 100 paired games over at least 20 Pacific capture days, 90% settlement excluding voids, and both scores below the market and 50% baselines. This screen cannot promote a model or establish profit.</p></details></article>`;
+ <p>Review requires 100 paired games over at least 20 Pacific capture days, 90% settlement excluding voids, and positive paired improvement over the market and 50% baselines on both scores, including a conservative uncertainty bound clustered by Pacific capture day. This screen cannot promote a model or establish profit.</p></details></article>`;
 }
 
 export function paperPage(data,params){
