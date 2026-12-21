@@ -50,7 +50,11 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   const rolling=entries.find(([id])=>id==="rolling")?.[1]?.samples;
   const samples=new Map(Array.isArray(rolling)?rolling.filter(e=>Array.isArray(e)&&typeof e[0]==="string"&&Array.isArray(e[1])&&
     e[1].every(r=>Array.isArray(r)&&typeof r[0]==="string"&&Array.isArray(r[1])&&r[1].length===2&&r[1].every(Number.isFinite))):[]);
-  const saved=new Map(entries.filter(([id,v])=>id!=="rolling" && Number.isFinite(v.time)&&v.time<=now&&now-v.time<6*3600000&&Array.isArray(v.log?.games)));
+  // A valid but empty response is not six hours of player evidence. Retry
+  // only in an already-budgeted slot after 30 minutes; nonempty logs retain
+  // their original six-hour TTL and never acquire a renewed timestamp.
+  const saved=new Map(entries.filter(([id,v])=>id!=="rolling" && Number.isFinite(v.time)&&v.time<=now&&
+    Array.isArray(v.log?.games)&&now-v.time<(v.log.games.length?6*3600000:1800000)));
   const players=new Map();
   // Share a fresh game log across events only when the provider confirmed the
   // exact sport, player ID and normalized name. Never renew its original TTL.
@@ -76,18 +80,16 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   // Give each sport one turn before a second player in any sport.
   const sports=[...new Set(eligible.map(c=>c.sport))];
   const offset=Math.floor(now/1800000)%Math.max(1,sports.length);
-  // Use the first existing slot for a confirmed candidate missing only
-  // history. Continue rotating sports with the remaining budget.
-  const ready=eligible.find(c=>comparable(c) && c.availability.until>now && c.price.score>=.60 &&
-    c.offer.books>=2 && c.line.id && !cached(c));
+  // Finish evidence for every verification-ready player first, not just
+  // the first one. Remaining slots rotate sports as before. Cache hits
+  // consume no slots, and the caller's original limit is unchanged.
+  const ready=eligible.filter(c=>comparable(c) && c.availability.until>now && c.price.score>=.60 &&
+    !cached(c));
+  const readyPlayers=new Set(ready.map(c=>lookupKey(c)??identity(c)));
   const leading=[...sports.slice(offset),...sports.slice(0,offset)].map(s=>
-    eligible.find(c=>c.sport===s&&!cached(c))).filter(Boolean);
+    eligible.find(c=>c.sport===s&&!cached(c)&&!readyPlayers.has(lookupKey(c)??identity(c)))).filter(Boolean);
   leading.sort((a,b)=>Number(!!comparable(b))-Number(!!comparable(a)));
-  if(ready) {
-    const i=leading.findIndex(c=>c.sport===ready.sport);
-    if(i>=0) leading.splice(i,1);
-    leading.unshift(ready);
-  }
+  leading.unshift(...ready);
   const front=new Set(leading);
   const seen=new Set();
   const rejected=new Map();
@@ -155,3 +157,4 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   }
   return {calls,reused,assessed,...(misses.size?{misses:Object.fromEntries(misses)}:{})};
 }
+
