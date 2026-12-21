@@ -215,3 +215,11 @@ Local regression passed 489/489, up from 483/483. See [new checks](worker/accura
 All 101 records over 72 hours old were NHL selections, comprising 35 assists, 35 points, 30 shots and 1 saves selection. The D1 queue previously stopped offering them after 72 hours. The rolling audit also found 137 of 139 first observations lacked confirmed availability at capture. Keep the live acceptance boxes open.
 
 Follow-up for 38–41 uses one of every four occupied full grading slots with confirmed free headroom for games older than 72 hours through 14 days. Each overdue game has a 24-hour retry cooldown. There are no additional provider slots. Current work can move back one slot. NHL points can be recovered from unique same-player goals and assists in the exact final. No zero imputation. Check the last overdue status on the paper dashboard after a qualifying scan. Local suite passed 491/491 including occupied-slot, idle-slot, quota and incomplete-stat tests. Roll back this follow-up by reverting its merge to restore PR 307.
+
+### December 20 · Fixed NHL recovery sample · Items 38–41
+
+[PR 308](https://github.com/LORDZPRIZE/lppe/pull/308) shipped as e2bd337194cb578e654728422eb6c8abfdff8dbe. [Worker verification](https://github.com/LORDZPRIZE/lppe/actions/runs/50720844803) and [regression](https://github.com/LORDZPRIZE/lppe/actions/runs/50720844931) passed. The live revision was 93a0ecd6-c7bb-4b6a-ae96-f3cc075c4433. At 7:26:15 PM Pacific the cached NHL scan was 7:15:29 PM. The 101 overdue picks remained open.
+
+Track those same picks using event start and first settlement time, separately from the moving 72-hour count. Count each outcome once even after a correction. Show the remaining event count and game-level missing-ID and incomplete-stat totals. On equal retry history prefer the game with more missing grades. Reject mismatched events before applying an archive or study result. No changes to provider slots, quota gates or cooldowns. Roll back to PR 308 if necessary.
+
+Local regression passed 494/494, including the [SQLite cohort, priority and evidence checks](worker/paper-history-d1.test.mjs). Pending acceptance requires the actual refresh, exact recovered counts and reconciliation of gaps.

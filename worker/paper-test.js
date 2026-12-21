@@ -7,9 +7,15 @@ import {propModelVersion} from "./prop-validation.js";
 // Protocol fixed before inspecting outcomes. Only the first scheduled selection per
 // game and tier enters the primary sample, including when it never settles.
 export const start=Date.parse("2026-12-18T03:50:00Z");
+// Freeze the observed pre-refresh backlog. A rolling 72-hour count can increase
+// as other games age. First settlement distinguishes corrections from recovery.
+export const recoveryCutoff=Date.parse("2026-12-21T03:26:15.320Z");
 export const query=`SELECT sport,event_id,event_start,market,tier,side,line,captured_at,
- observed_at,market_probability AS p,books,verified,rank,result,actual,graded_at
- FROM pp_paper_latest_results WHERE model_version=? AND period='Full game'
+ observed_at,market_probability AS p,books,verified,rank,result,actual,graded_at,
+ CASE WHEN sport='hockey_nhl' AND graded_at IS NOT NULL THEN
+   (SELECT MIN(s.graded_at) FROM pp_paper_settlements s WHERE s.prediction_key=f.prediction_key)
+ END AS first_grade
+ FROM pp_paper_latest_results f WHERE model_version=? AND period='Full game'
  ORDER BY captured_at,rank,prediction_key LIMIT 10001`;
 // Frozen before the first prospective slate. Only grading timestamps strictly
 // earlier than a capture can influence that forecast. All results are paper-only.
@@ -146,6 +152,17 @@ export function report(rows,now){
  }
  const due=valid.filter(r=>now-Date.parse(r.event_start)>5*3600000);
  const pending=due.filter(r=>!r.result);
+ const original=now>=recoveryCutoff?valid.filter(r=>r.sport==="hockey_nhl"&&
+   Date.parse(r.event_start)<recoveryCutoff-72*3600000&&
+   (r.graded_at==null||r.first_grade>recoveryCutoff)):[];
+ const recovery=now>=recoveryCutoff?{
+   asOf:recoveryCutoff,total:original.length,settled:original.filter(r=>r.result).length,
+   pendingGames:new Set(original.filter(r=>!r.result).map(r=>r.game)).size,
+   markets:[...new Set(original.map(r=>r.market))].sort().map(m=>{
+     const sample=original.filter(r=>r.market===m);
+     return {market:m,total:sample.length,settled:sample.filter(r=>r.result).length};
+   })
+ }:null;
  const backlog=new Map();
  for(const r of pending){
    const key=r.sport+" · "+r.market;
@@ -154,7 +171,7 @@ export function report(rows,now){
    if(now-Date.parse(r.event_start)>72*3600000)item.old++;
    backlog.set(key,item);
  }
- const grading={backlog:[...backlog.values()].sort((a,b)=>b.old-a.old||b.n-a.n).slice(0,15),due:due.length,graded:due.length-pending.length,pending:pending.length,
+ const grading={recovery,backlog:[...backlog.values()].sort((a,b)=>b.old-a.old||b.n-a.n).slice(0,15),due:due.length,graded:due.length-pending.length,pending:pending.length,
    overdue:pending.filter(r=>now-Date.parse(r.event_start)>72*3600000).length,
    coverage:due.length?1-pending.length/due.length:null};
  return {grading,calibrationStudy:calibrationStudy(valid,now),model:propModelVersion,start,asOf:now,lastCapture:valid.at(-1)?.captured_at??null,rejected,disputed,tiers};
@@ -167,6 +184,7 @@ export async function paperReport(db,now=Date.now(),kv=null){
  const value=report(results,now);
  if(kv)try{
    const state=await kv.get("prop-tracker/v1","json");
+   if(state?.lastGradeRun)value.lastGradeRun=state.lastGradeRun;
    if(state?.lastBackfill)value.lastBackfill=state.lastBackfill;
    const summary=topTenPerformance(state?.topTenRows??[],now)[0];
    if(summary)value.rollingStandard=summary;
