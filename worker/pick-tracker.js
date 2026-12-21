@@ -271,14 +271,17 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   // Reallocate one in four already scheduled, free-headroom grading reads.
   // Never increase the number of requests or turn an idle slot into a lookup.
   let backfill=false;
+  let retryStatus=!historyDb?"archive unavailable":!allowTopTenOnly?"free quota or complete scan unconfirmed":
+    !queued.length?"no occupied lookup":"regular rotation";
   if(grade&&allowTopTenOnly&&historyDb&&queued.length){
     const turn=state.gradeTurn??0;
     state.gradeTurn=(turn+1)%4;
     if(turn===0)try{
+      retryStatus="no eligible overdue game";
       const {results=[]}=await historyDb.prepare(`SELECT sport,event_id AS eventId,event_start AS eventStart,
-        MIN(captured_at) AS capturedAt FROM pp_paper_latest_results
+        MIN(captured_at) AS capturedAt,COUNT(*) AS pendingCount FROM pp_paper_latest_results
         WHERE result IS NULL AND event_start>=? AND event_start<?
-        GROUP BY sport,event_id,event_start ORDER BY event_start,sport,event_id LIMIT 256`)
+        GROUP BY sport,event_id,event_start ORDER BY pendingCount DESC,event_start,sport,event_id LIMIT 256`)
         .bind(new Date(now-14*24*hour).toISOString(),new Date(now-72*hour).toISOString()).all();
       const retries=Object.fromEntries(Object.entries(state.backfillChecks??{}).filter(([,at])=>
         Number.isSafeInteger(at)&&at<=now&&now-at<14*24*hour));
@@ -292,9 +295,10 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
         queued[0]=next;
         retries[eventKey(next.row)]=now;
         backfill=true;
+        retryStatus="overdue lookup";
       }
       state.backfillChecks=retries;
-    }catch{console.log("Overdue queue unavailable, keeping regular grade slot");}
+    }catch{retryStatus="queue unavailable";console.log("Overdue queue unavailable, keeping regular grade slot");}
   }
   const first=queued[0]?.row;
   const grading={archive,recovered,cacheError,dueEvents:queued.length,attempted:false,topTenOnly:false};
@@ -302,18 +306,19 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     grading.attempted=true;grading.topTenOnly=!queued[0].primary;
     paperChecks[eventKey(first)]=now;
     const box=await lookup(first.sport+"/events/"+first.eventId+"/stats");
-    try {grading.settlements=await archivePaperSettlements(historyDb,box,now,settle);}
+    const exact=box?.sport_key===first.sport&&String(box.id)===String(first.eventId)&&
+      Date.parse(box.commence_time)===Date.parse(first.eventStart);
+    const diagnostic={};
+    try {grading.settlements=exact?await archivePaperSettlements(historyDb,box,now,settle,false,diagnostic):0;}
     catch {grading.settlementError=true;console.log("Paper settlement archive unavailable; KV grading continues");}
     if(backfill){
-      const exact=box?.sport_key===first.sport&&String(box.id)===String(first.eventId)&&
-        Date.parse(box.commence_time)===Date.parse(first.eventStart);
       const status=grading.settlementError?"write failed":!box||box.failure?"lookup unavailable":
         !exact?"event mismatch":grading.settlements?"grades saved":box.status==="final"?"no new exact grades":"no final";
-      state.lastBackfill={at:now,sport:first.sport,status,settled:grading.settlements??0};
+      state.lastBackfill={at:now,sport:first.sport,status,diagnostic,settled:grading.settlements??0};
     }
-    try {if(paired.length)gradeStudy(paired,state.entryGrades??={},box,now,settle);}
+    try {if(exact&&paired.length)gradeStudy(paired,state.entryGrades??={},box,now,settle);}
     catch {console.log("Paired grading unavailable");}
-    try {settleConfidence(state.confidenceStudy,box,now,settle);}
+    try {if(exact)settleConfidence(state.confidenceStudy,box,now,settle);}
     catch {console.log("Confidence paper settlement unavailable");}
     try {retainFinal(state,box,first,now);}
     catch {console.log("Final-box research cache unavailable");}
@@ -346,6 +351,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   try {ageConfidence(state.confidenceStudy,now);state.confidenceStudySummary=confidenceSummary(state.confidenceStudy,now);}
   catch {console.log("Confidence paper summary unavailable");}
   const retained=attachSettledHistory(state,snapshot.offers,now);
+  if(grade)state.lastGradeRun={at:now,status:retryStatus,recovered,saved:grading.settlements??0};
   state.gradingSummary=grading;
   state.settledHistorySummary=retained;
   state.summary=summarize(state.rows);

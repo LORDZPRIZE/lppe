@@ -112,3 +112,51 @@ test("missing, ambiguous or wrong-player NHL components never imply zero",()=>{
    assert.equal(row.result,"pending");
  }
 });
+
+test("freeze the original NHL backlog across new overdue records and later corrections",async()=>{
+ const {paperReport,recoveryCutoff}=await import("./paper-test.js");
+ const d=db(),hour=3600000;
+ const at=delta=>new Date(recoveryCutoff+delta*hour).toISOString();
+ const save=async (id,h)=>{
+   const t=recoveryCutoff+(h-1)*hour;
+   await archivePaperForecasts(d,{topTen:[{...offer,eventId:id,observedAt:at(h-1),eventStart:at(h),quoteExpiry:t+10000}]},t);
+ };
+ await save("first",-75);await save("second",-74);await save("prior",-76);await save("later",-71);
+ const grade=(id,h,dt,v)=>archivePaperSettlements(d,{...final,id,commence_time:at(h),stats:[{...final.stats[0],stat_value:v}]},recoveryCutoff+dt*hour,settle);
+ await grade("prior",-76,-1,2);
+ const initial=await paperReport(d,recoveryCutoff);
+ assert.equal(initial.grading.recovery.total,2);
+ await grade("prior",-76,1,5);await grade("first",-75,1,4);await grade("first",-75,2,1);
+ const after=await paperReport(d,recoveryCutoff+3*hour);
+ assert.equal(after.grading.overdue,2);
+ assert.equal(after.grading.recovery.total,2);
+ assert.equal(after.grading.recovery.settled,1);
+ assert.equal(after.grading.recovery.pendingGames,1);
+ d.sqlite.close();
+});
+test("diagnose missing IDs separately from missing stats without inferring results",async()=>{
+ const d=db(),diagnostic={};
+ await archivePaperForecasts(d,{topTen:[offer,{...offer,playerId:"p2"}]},now);
+ const wrong={...final,stats:[{...final.stats[0],stat_type:"goals"}]};
+ assert.equal(await archivePaperSettlements(d,wrong,now+7*3600000,settle,false,diagnostic),0);
+ assert.deepEqual(diagnostic,{pending:2,missingPlayer:1,incomplete:1});
+ d.sqlite.close();
+});
+test("choose the larger overdue game on equal retry history, preserve the run through coverage refresh",async()=>{
+ const {track}=await import("./pick-tracker.js");
+ const d=db(),hour=3600000,t=now+100*hour;
+ const recent={...offer,eventId:"regular",observedAt:iso(92*hour),quoteExpiry:t,eventStart:iso(93*hour)};
+ await archivePaperForecasts(d,{topTen:[offer,{...offer,eventId:"busy",eventStart:iso(2*hour)},
+   {...offer,eventId:"busy",eventStart:iso(2*hour),line:3.5}]},now);
+ await archivePaperForecasts(d,{topTen:[recent]},t-8*hour);
+ const kv=new Map();kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+ const calls=[];
+ const lookup=path=>{calls.push(path);return final;}; // Mismatched response must never settle the other game.
+ await track(kv,{offers:[]},lookup,t,true,d,true);
+ await track(kv,{offers:[]},lookup,t+300000,false,d,true);
+ assert.deepEqual(calls,["hockey_nhl/events/busy/stats"]);
+ assert.equal(kv.get("prop-tracker/v1").lastGradeRun.at,t);
+ assert.equal(kv.get("prop-tracker/v1").lastBackfill.status,"event mismatch");
+ assert.equal(d.sqlite.prepare("SELECT count(*) AS n FROM pp_paper_settlements").get().n,0);
+ d.sqlite.close();
+});

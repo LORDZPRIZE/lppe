@@ -40,18 +40,27 @@ export async function archivePaperForecasts(db,board,now){
   const results=await db.batch(chunks(rows,4).map(group=>db.prepare("INSERT INTO pp_paper_forecasts("+forecastColumns+") VALUES "+values(group,20)+" ON CONFLICT(prediction_key) DO NOTHING").bind(...group.flat())));
   return results.reduce((sum,r)=>sum+(r.meta?.changes??0),0);
 }
-export async function archivePaperSettlements(db,box,now,settle,pendingOnly=false){
+export async function archivePaperSettlements(db,box,now,settle,pendingOnly=false,diagnostic=null){
   if(!db||!box||!["final","cancelled","canceled"].includes(box.status)||!box.sport_key||!box.id||
      !timestamp(box.commence_time)||!(Date.parse(box.commence_time)<now))return 0;
   // This only reuses the exact already-returned box, never calls a provider.
   const {results=[]}=await db.prepare("SELECT * FROM pp_paper_latest_results WHERE sport=? AND event_id=? AND event_start=? ORDER BY (result IS NULL) DESC,captured_at LIMIT 120")
     .bind(box.sport_key,String(box.id),new Date(box.commence_time).toISOString()).all();
   const writes=[];
+  if(diagnostic)Object.assign(diagnostic,{pending:0,missingPlayer:0,incomplete:0});
   for(const r of results){
     if(pendingOnly&&r.result!=null)continue;
     const row={sport:r.sport,league:r.league,eventId:r.event_id,eventStart:r.event_start,playerId:r.player_id,player:r.player,
       market:r.market,period:r.period,side:r.side,line:r.line,capturedAt:r.captured_at,result:"pending"};
     settle(row,box,now);
+    if(diagnostic&&r.result==null){
+      diagnostic.pending++;
+      if(row.result==="pending"){
+        const found=Array.isArray(box.stats)&&box.stats.some(s=>s?.player_id!=null&&String(s.player_id)===String(row.playerId));
+        if(found)diagnostic.incomplete++;
+        else diagnostic.missingPlayer++;
+      }
+    }
     if(!["win","loss","push","void"].includes(row.result)||row.gradedAt!==now)continue;
     const actual=Number.isFinite(row.actual)?row.actual:null,reason=row.reason??null;
     if(r.result===row.result&&r.actual===actual&&r.reason===reason)continue;
