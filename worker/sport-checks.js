@@ -168,11 +168,17 @@ export function confirmed(line,roster,injuries,now) {
     const cleared=reports.filter(r=>r.eventId!=null && String(r.eventId)===String(line.eventId) &&
       reportIdMatches(r,line) && normal(r.athlete)===normal(line.player) && r.team &&
       ["active","available"].includes(r.statusCategory) && /^(active|available)$/i.test(r.status));
-    if(cleared.length===1) {
-      const row=cleared[0],t=when(row.sourceUpdatedAt),checked=when(injuries.observedAt);
-      const matchingClub=(!entry || sameClub(line.league,row.team,entry.team.team_abbr))&&inMatchup(line,row.team);
-      if(matchingClub && (!projected || t>=rosterTime) && t<=now && checked<=now && now-Math.min(t,checked)<age)
-        return {until:Math.min(t,checked)+age,club:row.team,playerId:line.playerId,source:"Game report available"};
+    // Repeated consistent positive declarations are not ambiguity. Require
+    // the same exact athlete/event and a single canonical club, and use only
+    // fresh, non-future source timestamps. Adverse rows were checked above.
+    if(cleared.length && cleared.every(r=>sameClub(line.league,r.team,cleared[0].team))) {
+      const checked=when(injuries.observedAt);
+      const row=cleared.filter(r=>{
+        const t=when(r.sourceUpdatedAt);
+        return t<=now && checked<=now && now-Math.min(t,checked)<age && (!projected||t>=rosterTime);
+      }).sort((a,b)=>when(b.sourceUpdatedAt)-when(a.sourceUpdatedAt))[0];
+      if(row && (!entry || sameClub(line.league,row.team,entry.team.team_abbr)) && inMatchup(line,row.team))
+        return {until:Math.min(when(row.sourceUpdatedAt),checked)+age,club:row.team,playerId:line.playerId,source:"Game report available"};
     }
   }
   if(entries.length!==1) return {reason:entries.length?"ambiguous_player":"availability_unverified",detail:roster?.failure?"lineup_request_failed":!roster?.games?"no_lineup_feed":roster.games.some(g=>String(g.event_id)===String(line.eventId))?"player_not_listed":"game_not_listed"};
@@ -275,3 +281,4 @@ export function evaluate(line,price,availability,history,now) {
   if(!(expiresAt>now) && !blockers.length) blockers.push("evidence_expired");
   return blockers.length?{blockers}:{blockers,score:price.score,expiresAt};
 }
+
