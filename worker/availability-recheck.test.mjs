@@ -76,3 +76,20 @@ test("official NBA game designation is applied only to its own event",async()=>{
     assert.equal(o.blockers.includes("availability_hold"),dt===3600000);
   }
 });
+
+test("retained college board applies namespaced athlete holds without a name match",async()=>{
+ const offer={...row,sport:"basketball_ncaab",league:"CBB",playerId:"espn:42"};
+ const hold={...status,athleteId:42,athlete:"Different spelling",conference:true};
+ for(const [r,expected] of [[hold,true],[{...hold,conference:false},false],[{...hold,eventId:"other"},false]]){
+   const {env}=setup({ncaam:{status:"ok",records:[r]}},iso(-1000),[offer]);
+   const [o]= (await combinedFeed(env,()=>assert.fail("provider access"),now)).offers;
+   assert.equal(o.blockers.includes("availability_hold"),expected);
+   if(expected)assert.equal(o.expiresAt,undefined);
+ }
+});
+test("retained positive report with a conflicting athlete label withdraws clearance",async()=>{
+ const {env}=setup({nhl:{status:"ok",records:[{...status,athlete:"Wrong name",status:"Available",statusCategory:"available"}]}});
+ const [o]= (await combinedFeed(env,()=>assert.fail("provider access"),now)).offers;
+ assert.ok(o.blockers.includes("player_id_conflict"));
+ assert.equal(o.score,undefined);assert.equal(o.confirmedUntil,undefined);
+});
