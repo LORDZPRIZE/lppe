@@ -31,8 +31,10 @@ function contextHold(line,holds) {
 // scheduled injury poll covers all eight leagues. Apply fresh adverse
 // evidence before publication or archival, even if the odds were not fetched
 // again. This is one shared KV snapshot read (up to four existing slot keys),
-// not a provider request. Never grant new clearance here.
-export async function recheckRetainedAvailability(env,offers,now=Date.now()) {
+// not a provider request. Only the scheduled writer may reassess retained
+// rows using a cached exact-game roster; read paths only revoke clearance.
+export async function recheckRetainedAvailability(env,offers,now=Date.now(),retained=null) {
+  const rosters=new Map();
   const sports=new Map(Object.entries(PROPLINE_SPORTS).map(([league,sport])=>[sport,league]));
   if(!offers.some(o=>sports.has(o.sport)))return offers;
   const snapshot=await latestLiveAvailabilitySnapshot(env,now);
@@ -66,7 +68,36 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now()) {
       eventApplies(r,o)&&normal(r.athlete)&&normal(r.athlete)!==normal(o.player));
     const newerFailure=(index.report.status!=="ok" || !Array.isArray(index.report.records)||index.malformed) && Number.isFinite(o.confirmedUntil) &&
       Date.parse(snapshot.observedAt)>o.confirmedUntil-1800000;
-    if(!hold && !conflict && !newerFailure)continue;
+    if(!hold && !conflict && !newerFailure){
+      // A fresh independent lineup may arrive before this sport's next odds
+      // turn. Reuse it only on the scheduled writer and re-run the existing
+      // exact-game confirmation rule, not the prediction model.
+      const match=o.availabilityContext;
+      if(retained?.has(o)&&["NBA","NFL","NHL"].includes(o.league)&&
+        o.tier==="standard"&&o.books>=2&&o.quoteExpiry>now&&fresh(o.observedAt,now)&&
+        Date.parse(o.eventStart)>now&&!(o.confirmedUntil>now)&&o.playerId&&o.eventId&&
+        match?.homeName&&match?.awayName&&index.report.status==="ok"&&!index.malformed&&
+        Array.isArray(index.report.records)&&!o.blockers?.some(b=>
+          ["availability_hold","player_id_conflict","ambiguous_player","refresh_failed"].includes(b))) {
+        if(!rosters.has(o.sport)){
+          let roster=null;
+          try{roster=await env.PRIZEPICKS_BOARD.get("free-roster/v1/"+o.sport,"json");}catch{}
+          rosters.set(o.sport,roster);
+        }
+        const roster=rosters.get(o.sport);
+        if(Array.isArray(roster?.games)){
+          const result=confirmed({...o,...match},roster,{...index.report,observedAt:snapshot.observedAt},now);
+          if(result.until>now && result.source.startsWith("Confirmed ")){
+            const refreshed={...o,confirmedUntil:result.until,clearance:result.source,
+              blockers:[...new Set([...(o.blockers??[]).filter(b=>!["availability_unverified","injury_report_unavailable"].includes(b)),
+                "full_reassessment_required"])]};
+            delete refreshed.rosterIssue;delete refreshed.score;delete refreshed.expiresAt;
+            offers[i]=refreshed;
+          }
+        }
+      }
+      continue;
+    }
     const blocker=hold?"availability_hold":conflict?"player_id_conflict":"injury_report_unavailable";
     const blocked={...o,blockers:[...new Set([...(o.blockers??[]),blocker])],
       rosterIssue:hold?(hold.reason??"nba_official_"+String(hold.r.official.status).toLowerCase()):blocker};
@@ -306,6 +337,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   let headroom=initialHeadroom,shardFailure=false;
   let targets,rotation,sgo,attempted=[],last={};
   let idle=false,evidencePlan=null,rosterSport=only&&oddsOnly&&rosterRefresh?feeds[only]:null,evidenceRead=false;
+  const retained=new Set();
   let previous=focus&&!only?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
   const priorToday=todaySportEnds(previous,slot);
   if(focus==="coverage") {
@@ -546,7 +578,10 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         if(availability.until && availability.until<=Date.now()) availability.reason="availability_unverified";
         Object.assign(offer,{eventId:line.eventId,playerId:line.playerId,sport,rosterIssue:availability.detail??availability.reason,confirmedUntil:availability.until,
           clearance:availability.source,team:league==="nba"?line.team:availability.club});
-        if(offer.tier==="standard") offer.lineComparison=compare(offer);
+        if(offer.tier==="standard") {
+          offer.lineComparison=compare(offer);
+          if(line.homeName&&line.awayName)offer.availabilityContext={homeName:line.homeName,awayName:line.awayName};
+        }
         if(price.prices.length) {
           offer.books=price.prices.length;
           offer.consensus=marketStrength(price,offer.side);
@@ -754,7 +789,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
          !offers.some(o=>o.tier==="standard" && fresh(o.observedAt,Date.now()) &&
            !priorSports.has(o.sport))) return;
     }
-    for(const o of previous.offers) if(!updated.has(o.sport) && fresh(o.observedAt,Date.now())&&Date.parse(o.eventStart)>Date.now()) offers.push(o);
+    for(const o of previous.offers) if(!updated.has(o.sport) && fresh(o.observedAt,Date.now())&&Date.parse(o.eventStart)>Date.now()) {offers.push(o);retained.add(o);}
     for(const [k,v] of Object.entries(previous.reports??{})) if(!Object.hasOwn(reports,k)) reports[k]=v;
     const priorHolds=await env.PRIZEPICKS_BOARD.get("roster-holds/v1","json");
     for(const [k,v] of Object.entries(priorHolds??{})) if(!holds[k]) holds[k]=v;
@@ -777,7 +812,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       movement(offers,prior.offers);openingLines(offers,prior.offers);
     }
   } catch { console.log("Prior board unavailable"); }
-  await recheckRetainedAvailability(env,offers,Date.now());
+  await recheckRetainedAvailability(env,offers,Date.now(),retained);
   if(sgo)lastSportsGameOdds={...sgo,checkedAt:new Date(Date.now()).toISOString()};
   previous=null;
   if(!focus) {

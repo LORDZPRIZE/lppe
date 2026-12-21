@@ -72,3 +72,22 @@ test("cached evidence reuse never consumes a provider slot or renews evidence ag
   await enrich([b],cache([[key,{time:now-6*3600000,log:verifiedLog(b)}]]),()=>assert.fail("lookup"),now,0);
   assert.equal(b.offer.history,undefined);
 });
+
+test("numeric and string event/player IDs reuse exact event logs without a request",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const a=candidate("Ready A","42",nfl,.63,true);
+  a.line.eventId="123";
+  const log=verifiedLog(a);delete log.player_id;
+  const oldKey=JSON.stringify([nfl,123,42,"readya"]);
+  const result=await enrich([a],cache([[oldKey,{time:now-60000,log}]]),()=>assert.fail("lookup"),now,0);
+  assert.equal(result.calls,0);assert.equal(a.offer.history.games,12);
+});
+test("newer exact-player game log wins over an older empty event cache",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const a=candidate("Ready A","a",nfl,.63,true);
+  const key=JSON.stringify([nfl,a.line.eventId,"a","readya"]);
+  const other=JSON.stringify([nfl,"other-event","a","readya"]);
+  await enrich([a],cache([[key,{time:now-120000,log:verifiedLog(a,0)}],
+    [other,{time:now-60000,log:verifiedLog(a)}]]),()=>assert.fail("lookup"),now,0);
+  assert.equal(a.offer.history.games,12);
+});
