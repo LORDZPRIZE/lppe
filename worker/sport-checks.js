@@ -4,6 +4,7 @@ import {canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
 import {historicalLineResearch} from "./prop-coverage-inventory.js";
 import {gameFeatures,matchup} from "./prop-matchups.js";
 import {splits,assists,distribution} from "./prop-insights.js";
+import {teamCode} from "../fanduel-optimizer.js";
 export const normal=x=>String(x??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const identity=o=>JSON.stringify([o.league,String(o.eventId),when(o.eventStart),normal(o.player),o.period,o.market,o.line]);
 const age=1800000;
@@ -72,18 +73,29 @@ export function eventApplies(r,line){
 // A college conference report uses ESPN IDs. Apply the same namespaced
 // identity to adverse reports as to positive clearance; never match the raw
 // numeric ID across namespaces unless the report is explicitly a conference feed.
-function reportIdMatches(r,line) {
-  return line.playerId!=null && r.athleteId!=null &&
-    (String(line.playerId)===String(r.athleteId) ||
-     (["CFB","CBB","WCBB"].includes(line.league)&&r.conference&&/^\d+$/.test(r.athleteId)&&
-      String(line.playerId)==="espn:"+r.athleteId));
+export function reportAthleteIds(r,league) {
+  if(r?.athleteId==null||!String(r.athleteId))return [];
+  const id=String(r.athleteId);
+  return ["CFB","CBB","WCBB"].includes(league)&&r.conference&&/^\d+$/.test(id)?[id,"espn:"+id]:[id];
+}
+const reportIdMatches=(r,line)=>line.playerId!=null&&reportAthleteIds(r,line.league).includes(String(line.playerId));
+export function clubKey(league,club) {
+  return normal(["NBA","NFL"].includes(league)?teamCode(String(club??""),league):club);
+}
+const sameClub=(league,a,b)=>!!clubKey(league,a)&&clubKey(league,a)===clubKey(league,b);
+function inMatchup(line,club) {
+  if(!["NBA","NFL"].includes(line.league))return true;
+  const pair=line.homeName&&line.awayName?[line.homeName,line.awayName]:[line.team,line.opponent];
+  return !pair.every(Boolean)||pair.some(x=>sameClub(line.league,x,club));
 }
 export function confirmed(line,roster,injuries,now) {
+  const malformed=Array.isArray(injuries?.records)&&injuries.records.some(r=>!r||typeof r!=="object");
   const reports=injuries?.status==="ok" && Array.isArray(injuries.records)?
-    injuries.records.filter(r=>eventApplies(r,line)).filter(r=>normal(r.athlete)===normal(line.player) ||
+    injuries.records.filter(r=>r&&typeof r==="object"&&eventApplies(r,line)).filter(r=>normal(r.athlete)===normal(line.player) ||
       reportIdMatches(r,line)):[];
   const adverse=reports.map(availabilityReportHold).find(Boolean);
   if(adverse)return {reason:"availability_hold",detail:adverse};
+  if(malformed)return {reason:"injury_report_unavailable"};
   if(reports.some(r=>reportIdMatches(r,line)&&normal(r.athlete)!==normal(line.player)))
     return {reason:"player_id_conflict",detail:"report_name_conflict"};
   const official=reports.filter(r=>line.league==="NBA" && r.official &&
@@ -121,8 +133,7 @@ export function confirmed(line,roster,injuries,now) {
   // confirm participation. Accept explicit current game-specific clearance.
   const entry=entries.length===1 ? entries[0] : null;
   const rosterTime=when(entry?.team.updated_at);
-  if(entry && line.team && line.opponent && entry.team.team_abbr &&
-      ![line.team,line.opponent].some(c=>normal(c)===normal(entry.team.team_abbr)) && line.league==="NBA")
+  if(entry && entry.team.team_abbr && !inMatchup(line,entry.team.team_abbr))
     return {reason:"player_id_conflict",detail:"wrong_matchup"};
   if(entry && line.playerId && String(entry.player.player_id)!==String(line.playerId))
     return {reason:"player_id_conflict"};
@@ -148,8 +159,8 @@ export function confirmed(line,roster,injuries,now) {
     // an empty injury list, a probable or a projected lineup as available.
     if(official.length===1 && reports.length===1) {
       const r=official[0],t=when(r.official.at),checked=when(injuries.observedAt);
-      if(r.team && [line.team,line.opponent].some(x=>normal(x)===normal(r.team)) &&
-         (!entry || normal(entry.team.team_abbr)===normal(r.team)) &&
+      if(r.team && line.team && line.opponent && inMatchup(line,r.team) &&
+         (!entry || sameClub(line.league,entry.team.team_abbr,r.team)) &&
          normal(r.athlete)===normal(line.player) && String(r.athleteId)===String(line.playerId) && (r.eventId==null||String(r.eventId)===String(line.eventId)) &&
          t<=now && checked<=now && now-Math.min(t,checked)<age && (!projected||t>=rosterTime))
         return {until:Math.min(t,checked)+age,club:r.team,playerId:line.playerId,source:"NBA official available"};
@@ -159,9 +170,8 @@ export function confirmed(line,roster,injuries,now) {
       ["active","available"].includes(r.statusCategory) && /^(active|available)$/i.test(r.status));
     if(cleared.length===1) {
       const row=cleared[0],t=when(row.sourceUpdatedAt),checked=when(injuries.observedAt);
-      const sameClub=(!entry || normal(row.team)===normal(entry.team.team_abbr)) &&
-        (line.league!=="NBA" || !line.team || !line.opponent || [line.team,line.opponent].some(c=>normal(c)===normal(row.team)));
-      if(sameClub && (!projected || t>=rosterTime) && t<=now && checked<=now && now-Math.min(t,checked)<age)
+      const matchingClub=(!entry || sameClub(line.league,row.team,entry.team.team_abbr))&&inMatchup(line,row.team);
+      if(matchingClub && (!projected || t>=rosterTime) && t<=now && checked<=now && now-Math.min(t,checked)<age)
         return {until:Math.min(t,checked)+age,club:row.team,playerId:line.playerId,source:"Game report available"};
     }
   }
@@ -218,7 +228,7 @@ export function historyCheck(line,log,sport,now,club) {
     const at=when(g.commence_time),value=historyValue(g,line,sport);
     if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||g.did_not_play===true||g.played===false||!Number.isFinite(value)||
       !["regular","postseason","play_in"].includes(g.season_type) || !(at<Math.min(now,when(line.eventStart))) ||
-      (club && normal(g.team_abbr)!==normal(club))) continue;
+      (club && !sameClub(line.league,g.team_abbr,club))) continue;
     const id=String(g.event_id);
     if(games.has(id)&&(games.get(id).value!==value||games.get(id).at!==at)) return {reason:"conflicting_history"};
     games.set(id,{value,at,...gameFeatures(g,line)});
