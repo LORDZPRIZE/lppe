@@ -3,7 +3,7 @@ import {daily,studyKey,legs,gradeStudy,identity as entryId} from "./entry-study.
 import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
 import {mergeCoverage} from "./provider-coverage.js";
 import {signedStat} from "./propline-markets.js";
-import {eventKey,validTrackedEvent,retainFinal,attachSettledHistory} from "./settled-history.js";
+import {eventKey,validTrackedEvent,cachedFinal,retainFinal,attachSettledHistory} from "./settled-history.js";
 import {captureTopTen,topTenPerformance} from "./top-ten-performance.js";
 import {captureConfidence,settleConfidence,ageConfidence,confidenceSummary} from "./confidence-study.js";
 import {measurements,firstPublications,pairedScores} from "./prop-performance.js";
@@ -44,7 +44,7 @@ export function capture(state,snapshot,now) {
     const meta={modelVersion:propModelVersion,tier:o.tier,books:o.books,confirmedUntil:o.confirmedUntil,
       availability:o.confirmedUntil>now?o.clearance??"confirmed":"unconfirmed",
       issues:o.blockers??[],quoteExpiry:o.quoteExpiry,modelGap:o.modelGap,disagreement:o.consensus?.spread,
-      trial:o.trial,projection:o.context?.estimate??o.history?.forecast??scenarios?.mean,
+      trial:o.trial,neutralChance:o.simulation?.neutralChance,projection:o.context?.estimate??o.history?.forecast??scenarios?.mean,
       simChance:side==="MORE"?scenarios?.more:scenarios?.less,
       prices:o.quotes?.map(q=>[q.book,side==="MORE"?q.more:1-q.more,q.over,q.under,q.at])};
     const version={kind,side,line,observedAt,capturedAt:now,probability:chance,...meta};
@@ -206,6 +206,16 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   const paperChecks=Object.fromEntries(Object.entries(state.paperChecks??{}).filter(([,at])=>
     Number.isFinite(at)&&at<=now&&now-at<6*hour));
   state.paperChecks=paperChecks;
+  // Rotate through old unresolved games without adding any provider calls.
+  // Only one cached D1 settlement batch per grading slot, independent of live lookups.
+  let recovered=0,cacheError=false;
+  if(grade&&historyDb&&state.settledHistory?.length)try{
+    const games=state.settledHistory;
+    const index=(state.replayIndex??0)%games.length;
+    state.replayIndex=(index+1)%games.length;
+    const box=cachedFinal(games[index],now);
+    if(box)recovered=await archivePaperSettlements(historyDb,box,now,settle,true);
+  }catch{cacheError=true;console.log("Cached grade recovery unavailable");}
   if(grade&&allowTopTenOnly&&historyDb){
     try{
       const {results}=await historyDb.prepare(`SELECT sport,event_id AS eventId,event_start AS eventStart,
@@ -228,9 +238,21 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   }
   // Share one existing lookup and its cooldown. Never start an idle lookup.
   let paired=[];
-  if(grade&&historyDb&&due.size)try{
+  if(grade&&historyDb&&(due.size||state.settledHistory?.length))try{
     paired=legs(await kv.get(studyKey,"json")??[]);
-    if(allowTopTenOnly)for(const r of paired){
+    const missing=new Map();
+    for(const r of paired)if(!state.entryGrades?.[entryId(r)]&&validTrackedEvent(r,now)){
+      const k=eventKey(r);
+      if(!missing.has(k))missing.set(k,[]);
+      missing.get(k).push(r);
+    }
+    for(const g of state.settledHistory??[]){
+      const rows=missing.get(g.key);
+      if(!rows)continue;
+      const box=cachedFinal(g,now);
+      if(box)gradeStudy(rows,state.entryGrades??={},box,now,settle);
+    }
+    if(due.size&&allowTopTenOnly)for(const r of paired){
       const k=eventKey(r),age=now-Date.parse(r.eventStart);
       const checked=Math.max(last.get(k)??0,paperChecks[k]??0);
       if(!validTrackedEvent(r,now)||!r.playerId||r.period!=="Full game"||state.entryGrades?.[entryId(r)]||
@@ -241,7 +263,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   const queued=[...due.values()].sort((a,b)=>a.checked-b.checked||
     Date.parse(a.row.eventStart)-Date.parse(b.row.eventStart)||Number(b.primary)-Number(a.primary));
   const first=queued[0]?.row;
-  const grading={archive,dueEvents:queued.length,attempted:false,topTenOnly:false};
+  const grading={archive,recovered,cacheError,dueEvents:queued.length,attempted:false,topTenOnly:false};
   if(grade && first) {
     grading.attempted=true;grading.topTenOnly=!queued[0].primary;
     paperChecks[eventKey(first)]=now;

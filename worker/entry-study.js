@@ -104,7 +104,7 @@ export async function report(env,state){
       .bind(propModelVersion,Date.parse("2026-12-19T03:20:00Z")).all();
     if(rows.length<=10000)historical=replay(rows);
   }catch{console.log("Entry replay unavailable");}
-  return {historical,trial:threeWay(pairs,results),daily:summary(pairs,results),lastCapture:pairs.at(-1)?.at??null};
+  return {contrasts:contrasts(pairs,results),dependence:dependence(pairs,results),historical,trial:threeWay(pairs,results),daily:summary(pairs,results),lastCapture:pairs.at(-1)?.at??null};
 }
 export function threeWay(pairs,results){
   return sizes.map(size=>{
@@ -121,6 +121,41 @@ export function threeWay(pairs,results){
     return counts;
   });
 }
+// One observation per distinct leg pair, even across sizes or repeated boards.
+// Residual products measure co-movement after accounting for published chances.
+export function dependence(pairs,results={}){
+  const seen=new Set(),groups=[true,false].map(same=>({same,n:0,pending:0,total:0,joint:0,expected:0}));
+  for(const pair of pairs)for(const mode of [...modes,"balanced"]){
+    const rows=pair[mode]??[];
+    for(let i=0;i<rows.length;i++)for(const b of rows.slice(i+1)){
+      const a=rows[i],ids=[identity(a),identity(b)].sort(),key=JSON.stringify(ids);
+      if(ids[0]===ids[1]||seen.has(key)||![a,b].every(r=>r.sport&&r.eventId&&r.playerId&&
+        Number.isFinite(r.p)&&r.p>0&&r.p<1&&r.capturedAt<Date.parse(r.eventStart)))continue;
+      seen.add(key);
+      const g=groups[Number(!(a.sport===b.sport&&String(a.eventId)===String(b.eventId)))];
+      const grades=[a,b].map(r=>results[identity(r)]??r.result);
+      if(grades.some(x=>x==="void"||x==="push"))continue;
+      if(!grades.every(x=>x==="win"||x==="loss")){g.pending++;continue;}
+      const [x,y]=grades.map(x=>Number(x==="win"));
+      g.n++;g.total+=(x-a.p)*(y-b.p);g.joint+=x*y;g.expected+=a.p*b.p;
+    }
+  }
+  return groups;
+}
+// Paired head-to-head record. Keep ties separate from decisive slates.
+export function contrasts(pairs,results){
+  const methods=[...modes,"balanced"];
+  return sizes.flatMap(size=>{
+    const games=pairs.filter(p=>p.size===size&&methods.every(m=>p[m]?.length===size))
+      .map(p=>methods.map(m=>p[m].map(r=>results[identity(r)]??r.result)))
+      .filter(g=>g.flat().every(x=>x==="win"||x==="loss"))
+      .map(g=>g.map(a=>a.every(x=>x==="win")));
+    return [[0,1],[0,2],[1,2]].map(([a,b])=>{
+      const left=games.filter(g=>g[a]&&!g[b]).length,right=games.filter(g=>!g[a]&&g[b]).length;
+      return {size,a:methods[a],b:methods[b],left,right,ties:games.length-left-right};
+    });
+  });
+}
 export function page(r){
   const rate=(w,n)=>n?w+"/"+n+" ("+(100*w/n).toFixed(1)+"%)":"—";
   const table=rows=>`<div style="overflow:auto"><table style="min-width:620px;width:100%;text-align:center"><tr><th>Picks</th><th>Coverage wins</th><th>Percentage wins</th><th>Pending pairs</th><th>Excluded</th><th>Same entry graded</th></tr>
@@ -129,5 +164,10 @@ export function page(r){
   ${table(r.daily)}<p>Every leg must hit. A day counts only when both entries have complete results. Pushes and voids exclude the pair. Missing finals stay pending. A dash means no graded pairs. Repeated players across dates can make results dependent. These are observed win rates, not profit or proof of an edge.</p>
   ${r.trial?`<h2>Three-way trial · shared boards</h2><p>Only days with all three entries on the same scan. Every leg must settle. Prior two-way records stay separate.</p><div style="overflow:auto"><table><tr><th>Picks</th><th>Coverage</th><th>Percentage</th><th>Balanced</th><th>Pending</th><th>Excluded</th></tr>
   ${r.trial.map(x=>`<tr><td>${x.size}</td><td>${rate(x.books,x.n)}</td><td>${rate(x.probability,x.n)}</td><td>${rate(x.balanced,x.n)}</td><td>${x.eligible-x.n-x.excluded}</td><td>${x.excluded}</td></tr>`).join("")}</table></div>`:""}
+  ${r.contrasts?`<details><summary>Head-to-head results on the same board</summary><p>Only fully graded three-way days count. Ties include both entries missing.</p>
+  ${r.contrasts.map(x=>`<p>${x.size} picks · ${x.a} vs ${x.b} · ${x.left}–${x.right} · ${x.ties} tied</p>`).join("")}</details>`:""}
+  ${r.dependence?`<h2>Shared picks and game dependence</h2>
+  <p>Distinct pairs across all sizes and rankings. Joint hit rate compared with the product of the two estimates. Positive residual products indicate picks tending to miss or hit together relative to forecasts. Pairs can share players.</p>
+  ${r.dependence.map(g=>`<p>${g.same?"Same game":"Different games"} · ${g.n} settled · ${g.pending} pending · ${g.n?"Joint "+rate(g.joint,g.n)+" · independent estimate "+(100*g.expected/g.n).toFixed(1)+"% · mean residual product "+(g.total/g.n).toFixed(4):"Collecting results"}</p>`).join("")}`:""}
   <h2>Limited historical replay</h2>${r.historical?`<p>${r.historical.records} archived standard forecasts before Dec 18, 2026 at 7:20 pm Pacific. Only first-seen Top 10 lines from the same scan, earliest eligible pair per size per Pacific day at any hour. Full pools, team exclusions and eligibility flags were not archived. This sample cannot establish how the full buttons performed.</p>${table(r.historical.rows)}`:"Archive unavailable."}</section>`;
 }
