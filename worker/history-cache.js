@@ -1,5 +1,5 @@
 import {splits} from "./prop-insights.js";
-import {normal,historyCheck,evaluate,statFor,historyValue} from "./sport-checks.js";
+import {normal,historyCheck,evaluate,statFor,historyValue,clubKey} from "./sport-checks.js";
 
 const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 const key="free-history/v1";
@@ -15,13 +15,13 @@ export function rollingRates(samples,line,sport,log,club,now) {
   if(!line.playerId || String(line.playerId)!==String(log.player_id) || !club ||
      log.sport_key!==sport || normal(log.player_name)!==normal(line.player)) return;
   const stat=statFor({...line,sport});
-  const k=JSON.stringify([sport,String(line.playerId),normal(line.player),normal(club),line.period,stat]);
+  const k=JSON.stringify([sport,String(line.playerId),normal(line.player),clubKey(line.league,club),line.period,stat]);
   const fresh=new Map();
   for(const g of log.games) {
     if(!g||typeof g!=="object")continue;
     const t=Date.parse(g.commence_time),v=historyValue(g,line,sport);
     if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||g.did_not_play===true||g.played===false||
-       !["regular","postseason","play_in"].includes(g.season_type)||normal(g.team_abbr)!==normal(club)||
+       !["regular","postseason","play_in"].includes(g.season_type)||clubKey(line.league,g.team_abbr)!==clubKey(line.league,club)||
        !Number.isFinite(v)||!(t<now && t<Date.parse(line.eventStart))||now-t>180*86400000) continue;
     const id=String(g.event_id);
     if(fresh.has(id)&&(fresh.get(id)[0]!==t||fresh.get(id)[1]!==v)) return;
