@@ -34,7 +34,7 @@ function studyCard(data){
 
 export function paperPage(data,params){
  const tier=["standard","goblin","demon"].includes(params.get("tier"))?params.get("tier"):"standard";
- const cache=data.grading?.recovery?.evidence;
+ const recovery=data.grading?.recovery,cache=recovery?.evidence;
  const group=data.tiers[tier],past=params.get("period")==="historical",sample=past?group.historical:group.forward;
  const p=sample.primary,a=sample.all,r=data.rollingStandard;
  const link=(t,h,name)=>`<a ${t===tier&&h===past?'aria-current="page"':""} href="?tier=${t}&amp;period=${h?"historical":"forward"}">${name}</a>`;
@@ -43,12 +43,13 @@ export function paperPage(data,params){
 <main><a href="https://lppe.pages.dev/">← LPPE</a><h1>Paper test</h1>
 ${data.evidence?evidenceCard(data.evidence):""}
 ${data.grading?.recovery?.total?`<details open><summary>NHL recovery · ${data.grading.recovery.settled} of ${data.grading.recovery.total} settled</summary>
-<p>Overdue at ${date(data.grading.recovery.asOf)} · ${data.grading.recovery.pendingGames} games still need results. Later additions and corrections to previously graded picks are excluded.</p>
+${recovery.lastRecovered?`<p>Latest recovery · ${date(recovery.lastRecovered)} · ${recovery.lastCount} newly settled</p>`:""}
+<p>Overdue at ${date(recovery.asOf)} · ${recovery.pendingGames===1?"1 game still needs results":recovery.pendingGames+" games still need results"}. Later additions and corrections to previously graded picks are excluded.</p>
 <p>${data.grading.recovery.markets.map(r=>esc(r.market)+" "+r.settled+"/"+r.total).join(" · ")}</p>
 ${cache?`<p>Saved final evidence for remaining picks · ${cache.noFinal} without a retained game · ${cache.noPlayer} without a retained player · ${cache.nameConflict} name conflicts · ${cache.missingStat} missing statistics · ${cache.otherConflict} other conflicts · ${cache.ready} ready for replay. Missing values stay pending.</p>`:""}</details>`:""}
-${data.lastGradeRun?`<p>Last full grading run · ${date(data.lastGradeRun.at)} · ${esc(data.lastGradeRun.status)} · ${Number(data.lastGradeRun.recovered)} recovered from cache · ${Number(data.lastGradeRun.saved)} final updates across all sports</p>`:""}
-${data.lastBackfill?`<p>Last overdue check · ${date(data.lastBackfill.at)} · ${esc(data.lastBackfill.sport)} · ${esc(data.lastBackfill.status)} · ${Number(data.lastBackfill.settled)} grades saved</p>`:""}
-${data.lastBackfill?.diagnostic?.pending?`<p>${Number(data.lastBackfill.diagnostic.pending)} pending selections in that game before grading · ${Number(data.lastBackfill.diagnostic.missingPlayer)} missing player IDs in the final · ${Number(data.lastBackfill.diagnostic.incomplete)} with matching IDs but insufficient or conflicting evidence</p>`:""}
+${data.lastGradeRun?`<p>Last full board scan with grading · ${date(data.lastGradeRun.at)} · ${esc(data.lastGradeRun.status)} · ${Number(data.lastGradeRun.recovered)} recovered from cache · ${Number(data.lastGradeRun.saved)} final updates across all sports</p>`:""}
+${data.lastBackfill?`<p>Last single-game provider retry · ${date(data.lastBackfill.at)} · ${esc(data.lastBackfill.sport)} · ${esc(data.lastBackfill.status)} · ${Number(data.lastBackfill.settled)} grades saved</p>`:""}
+${data.lastBackfill?.diagnostic?.pending?`<p>${Number(data.lastBackfill.diagnostic.pending)} pending selections at that earlier lookup · ${Number(data.lastBackfill.diagnostic.missingPlayer)} missing player IDs in the final · ${Number(data.lastBackfill.diagnostic.incomplete)} with matching IDs but insufficient or conflicting evidence</p>`:""}
 ${data.grading?`<p>Archive grading · ${data.grading.graded}/${data.grading.due} settled including pushes and voids (${pct(data.grading.coverage)}) among valid forecasts more than five hours past start. ${data.grading.overdue} still pending after 72 hours. Disputed results count as pending.</p>
 ${data.grading.backlog?.length?`<details><summary>Oldest grading gaps by sport and market</summary><p>Up to 15 groups ordered by count past 72 hours.</p>${data.grading.backlog.map(x=>`<p>${esc(x.key)} · ${x.n} pending · ${x.old} past 72 hours</p>`).join("")}</details>`:""}`:""}
 ${data.entryStudy?entryPage(data.entryStudy):""}

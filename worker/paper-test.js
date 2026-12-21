@@ -156,8 +156,11 @@ export function report(rows,now){
  const original=now>=recoveryCutoff?valid.filter(r=>r.sport==="hockey_nhl"&&
    Date.parse(r.event_start)<recoveryCutoff-72*3600000&&
    (r.graded_at==null||r.first_grade>recoveryCutoff)):[];
+ const settled=original.filter(r=>r.result);
+ const lastRecovered=settled.reduce((at,r)=>Math.max(at,r.first_grade),0);
  const recovery=now>=recoveryCutoff?{
-   asOf:recoveryCutoff,total:original.length,settled:original.filter(r=>r.result).length,
+   asOf:recoveryCutoff,total:original.length,settled:settled.length,
+   lastRecovered:lastRecovered||null,lastCount:settled.filter(r=>r.first_grade===lastRecovered).length,
    pendingGames:new Set(original.filter(r=>!r.result).map(r=>r.game)).size,
    markets:[...new Set(original.map(r=>r.market))].sort().map(m=>{
      const sample=original.filter(r=>r.market===m);

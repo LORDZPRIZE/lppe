@@ -247,3 +247,20 @@ The follow-up tests full-game NHL initial and surname variants only with the exa
 [PR 311](https://github.com/LORDZPRIZE/lppe/pull/311) passed [regression](https://github.com/LORDZPRIZE/lppe/actions/runs/50724268817) and [deployment](https://github.com/LORDZPRIZE/lppe/actions/runs/50724268829). Production tag 58c583ef1eec6600f7d796186014d2b532572058 reported revision 31c4ec37-4d30-450f-bdb8-d53f4a3d5703. At 7:54 PM Pacific, 100/101 were ready and one lacked a retained player. The 8:00 PM replay raised archive settlements from 271 to 377. None of the 106 additional settlements belonged to the original 101.
 
 Replace rotating offsets with oldest-first processing of games with exact replayable records. Leave unavailable evidence pending without consuming the eight-game cap. Reuse the 8:10 PM Pacific tick for a cache-only catch-up. Local regression passed 498/498. The 18-game fixture skipped an incomplete box, processed 8, 8 and 1 eligible games, then saved zero duplicates. Production recovery still requires confirmation on the [live report](https://lppe-api.lord-joseph.workers.dev/paper-test). Revert to PR 311 to roll back scheduling.
+
+### December 20 · Verified production recovery · Items 38–41
+
+[PR 312](https://github.com/LORDZPRIZE/lppe/pull/312) passed [offline regression](https://github.com/LORDZPRIZE/lppe/actions/runs/50725326429) and [deployment](https://github.com/LORDZPRIZE/lppe/actions/runs/50725326416). The live Worker returned tag 3b318074b4fbe68b0491ad2e3ecb2a9213594bde and revision 644a0c68-cc9d-4eab-8fe1-071cc29beec5.
+
+The 8:10 PM Pacific cache-only replay recovered **100/101 original NHL selections (99.0%)**, confirmed at 8:11:01 PM through the [production report](https://lppe-api.lord-joseph.workers.dev/paper-test). First settlement times exclude later corrections. This measures grading coverage only.
+
+| Market | Recovered | Pending |
+|---|---:|---:|
+| Assists | 35 | 0 |
+| Points | 35 | 0 |
+| Saves | 1 | 0 |
+| Shots on goal | 29 | 1 |
+
+The remaining player was absent from the retained stats. Require matching final evidence or explicit non-participation before settlement. Keep the scheduled retry and never assume a zero. No unresolved name conflicts remained in the original group. Archive-wide settlement improved from 271/675 before the refresh to 377/702 at 8 PM and 477/702 (67.9%) at 8:11 PM. The report flagged zero invalid records and zero inconsistent grades. No paid provider calls were added.
+
+Keep the broader items open. The original NHL recovery meets the 98% target for this group alone. The archive-wide target, individual corrections and other sports still need validation. The report now separates the first-grade recovery timestamp from single-game retry history. See the [SQLite and dashboard tests](worker/paper-history-d1.test.mjs).
