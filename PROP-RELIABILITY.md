@@ -235,3 +235,9 @@ Local regression passed 494/494, including the [SQLite cohort, priority and evid
 | 7:45:31 PM | Overdue NHL lookup returned the matching final. Six pending selections had matching player IDs and unresolved evidence. | 0/101 |
 
 At 7:46:14 PM, 271/675 archive rows were settled. The other 95 overdue picks were outside the game checked. A successful scan does not demonstrate successful grading. The next read-only audit separates missing boxes, missing players, conflicting names and missing stats using retained evidence. No imputed zeroes, name-only matches, provider requests or reported accuracy changes.
+
+### December 20 · Retained NHL finals · Items 38–41
+
+[PR 310](https://github.com/LORDZPRIZE/lppe/pull/310) passed [offline checks](https://github.com/LORDZPRIZE/lppe/actions/runs/50723832150) and [deployment](https://github.com/LORDZPRIZE/lppe/actions/runs/50723832200). Production tag d4d4b7694e264fa3fe544f5e91f04ace769f1e0b reported revision bd567ae5-b8cf-45fc-aacf-c6978049e5e8. At 7:51 PM Pacific all eight games had cached finals. The retained player ID matched on 100 picks with conflicting name strings. One lacked retained player evidence. Zero could be replayed under the original matching rule.
+
+The follow-up tests full-game NHL initial and surname variants only with the exact player ID, game, start and stat evidence. Conflicting names or collisions remain unresolved. Cache-only replay uses the existing 8 PM and 9 PM Pacific ticks, up to eight games per tick. It never requests a provider or revises an existing grade. Local suite passed 497/497, including [ambiguous names and repeated replay](worker/paper-history-d1.test.mjs). Verify the original cohort independently after the tick. Revert the code to PR 310 if necessary and retain the append-only settlement history.

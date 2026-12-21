@@ -1,3 +1,4 @@
+import {replayHockey} from "./nhl-recovery.js";
 import {entryPool} from "./sport-views.js";
 import {paperReport} from "./paper-test.js";
 import {paperPage} from "./paper-page.js";
@@ -954,6 +955,11 @@ export default {
     };
     // Run grading and refresh independently so older results cannot hold up today's data.
     const extras = async () => {
+      // Reuse overnight cron ticks outside normal board collection.
+      if(["20:00","21:00"].includes(pacificClock.format(propSlot))&&env.PRIZEPICKS_HISTORY_DB&&env.PRIZEPICKS_BOARD){
+        try{console.log("NHL cached grades saved",await replayHockey(env.PRIZEPICKS_HISTORY_DB,env.PRIZEPICKS_BOARD,Date.now()));}
+        catch{console.log("NHL saved finals unavailable");}
+      }
       if(env.DFS_ARCHIVE && env.DFS_BENCHMARK_URL) {
         const sport = BENCHMARK_SPORTS[Math.floor(controller.scheduledTime/900000)%BENCHMARK_SPORTS.length];
         try { await refreshBenchmark(env,sport); } catch { console.log("DFS benchmark archive refresh failed"); }

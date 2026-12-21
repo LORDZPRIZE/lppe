@@ -176,3 +176,44 @@ test("cache audit counts exact pending evidence without revealing an athlete or 
  assert.equal(d.sqlite.prepare("SELECT count(*) AS n FROM pp_paper_settlements").get().n,0);
  d.sqlite.close();
 });
+
+test("NHL final requires exact identity, rejects ambiguous initials, and never accepts arbitrary full names",()=>{
+ const r={...offer,player:"Example Skater",capturedAt:now,result:"pending"};
+ const grade=(player_name,extra=[],overrides={})=>{
+   const x={...r,...overrides};
+   settle(x,{...final,stats:[{...final.stats[0],player_name},...extra]},now+12*3600000);
+   return x.result;
+ };
+ assert.equal(grade("E. Skater"),"win");
+ assert.equal(grade("Skater, Example"),"win");
+ assert.equal(grade("Example Skater",[],{player:"E. Skater"}),"win");
+ assert.equal(grade("Erin Skater"),"pending");
+ assert.equal(grade("E. Skater",[],{playerId:"other"}),"pending");
+ assert.equal(grade("E. Skater",[],{eventId:"other"}),"pending");
+ assert.equal(grade("E. Skater",[],{period:"First period"}),"pending");
+ assert.equal(grade("E. Skater",[{...final.stats[0],player_name:"Erin Skater",player_id:"p2"}]),"pending");
+ assert.equal(grade("E. Skater",[{...final.stats[0],player_name:"Erin Skater"}]),"pending");
+ assert.equal(grade("E. Skater",[],{playerId:null}),"pending");
+});
+test("nightly cache-only replay grades exact abbreviated NHL finals once and skips other games",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider access"));
+ const {retainFinal}=await import("./settled-history.js");
+ const {replayHockey}=await import("./nhl-recovery.js");
+ const {paperReport}=await import("./paper-test.js");
+ const d=db(),at=now+6*86400000,state={rows:[]};
+ const picks=[offer,{...offer,eventId:"other"},{...offer,market:"Assists"},{...offer,market:"Saves"}];
+ await archivePaperForecasts(d,{topTen:picks},now);
+ const stats=[["shots_on_goal",3],["points_nhl",1],["goals",1]].map(([stat_type,stat_value])=>({
+   player_id:offer.playerId,player_name:"F. Player",stat_type,stat_value}));
+ assert(retainFinal(state,{...final,stats},{...offer,capturedAt:now},at-1));
+ const kv=new Map([["prop-tracker/v1",state]]);
+ const report=await paperReport(d,at,kv);
+ assert.equal(report.grading.recovery.evidence.ready,2);
+ assert.equal(await replayHockey(d,kv,at),2);
+ assert.equal(await replayHockey(d,kv,at+1),0);
+ const after=await paperReport(d,at+61000,kv);
+ assert.equal(after.grading.recovery.settled,2);
+ assert.equal(after.grading.recovery.evidence.missingStat,1);
+ assert.equal(after.grading.recovery.evidence.noFinal,1);
+ d.sqlite.close();
+});
