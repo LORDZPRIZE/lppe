@@ -102,6 +102,12 @@ export function settle(row,box,now) {
     const pts=stat("points_nhl"),goals=stat("goals");
     if(pts.length===1 && goals.length===1) actual=assists(pts[0].stat_value,goals[0].stat_value);
   }
+  if(!matches.length&&row.league==="NHL"&&row.sport==="hockey_nhl"&&row.market==="Points"&&
+     row.period==="Full game"&&row.playerId){
+    const parts=["goals","assists"].map(type=>playerStats.filter(s=>s.stat_type===type));
+    if(parts.every(a=>a.length===1&&Number.isSafeInteger(a[0].stat_value)&&a[0].stat_value>=0))
+      actual=parts[0][0].stat_value+parts[1][0].stat_value;
+  }
   // Derive full-game PRA only from a unique, complete final box.
   if(!matches.length && row.league==="NBA" && row.period==="Full game" &&
      row.market==="Points + Rebounds + Assists" && row.playerId) {
@@ -262,6 +268,34 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   }catch{console.log("Entry grade queue unavailable");}
   const queued=[...due.values()].sort((a,b)=>a.checked-b.checked||
     Date.parse(a.row.eventStart)-Date.parse(b.row.eventStart)||Number(b.primary)-Number(a.primary));
+  // Reallocate one in four already scheduled, free-headroom grading reads.
+  // Never increase the number of requests or turn an idle slot into a lookup.
+  let backfill=false;
+  if(grade&&allowTopTenOnly&&historyDb&&queued.length){
+    const turn=state.gradeTurn??0;
+    state.gradeTurn=(turn+1)%4;
+    if(turn===0)try{
+      const {results=[]}=await historyDb.prepare(`SELECT sport,event_id AS eventId,event_start AS eventStart,
+        MIN(captured_at) AS capturedAt FROM pp_paper_latest_results
+        WHERE result IS NULL AND event_start>=? AND event_start<?
+        GROUP BY sport,event_id,event_start ORDER BY event_start,sport,event_id LIMIT 256`)
+        .bind(new Date(now-14*24*hour).toISOString(),new Date(now-72*hour).toISOString()).all();
+      const retries=Object.fromEntries(Object.entries(state.backfillChecks??{}).filter(([,at])=>
+        Number.isSafeInteger(at)&&at<=now&&now-at<14*24*hour));
+      const eligible=results.filter(r=>validTrackedEvent(r,now)&&now-Date.parse(r.eventStart)>72*hour&&
+        now-Date.parse(r.eventStart)<=14*24*hour).map(row=>{
+          const k=eventKey(row);
+          return {row,primary:false,checked:Math.max(last.get(k)??0,paperChecks[k]??0,retries[k]??0)};
+        }).filter(x=>now-x.checked>=24*hour).sort((a,b)=>a.checked-b.checked);
+      if(eligible.length){
+        const next=eligible[0];
+        queued[0]=next;
+        retries[eventKey(next.row)]=now;
+        backfill=true;
+      }
+      state.backfillChecks=retries;
+    }catch{console.log("Overdue queue unavailable, keeping regular grade slot");}
+  }
   const first=queued[0]?.row;
   const grading={archive,recovered,cacheError,dueEvents:queued.length,attempted:false,topTenOnly:false};
   if(grade && first) {
@@ -270,6 +304,13 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     const box=await lookup(first.sport+"/events/"+first.eventId+"/stats");
     try {grading.settlements=await archivePaperSettlements(historyDb,box,now,settle);}
     catch {grading.settlementError=true;console.log("Paper settlement archive unavailable; KV grading continues");}
+    if(backfill){
+      const exact=box?.sport_key===first.sport&&String(box.id)===String(first.eventId)&&
+        Date.parse(box.commence_time)===Date.parse(first.eventStart);
+      const status=grading.settlementError?"write failed":!box||box.failure?"lookup unavailable":
+        !exact?"event mismatch":grading.settlements?"grades saved":box.status==="final"?"no new exact grades":"no final";
+      state.lastBackfill={at:now,sport:first.sport,status,settled:grading.settlements??0};
+    }
     try {if(paired.length)gradeStudy(paired,state.entryGrades??={},box,now,settle);}
     catch {console.log("Paired grading unavailable");}
     try {settleConfidence(state.confidenceStudy,box,now,settle);}

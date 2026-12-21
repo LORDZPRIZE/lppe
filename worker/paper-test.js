@@ -167,6 +167,7 @@ export async function paperReport(db,now=Date.now(),kv=null){
  const value=report(results,now);
  if(kv)try{
    const state=await kv.get("prop-tracker/v1","json");
+   if(state?.lastBackfill)value.lastBackfill=state.lastBackfill;
    const summary=topTenPerformance(state?.topTenRows??[],now)[0];
    if(summary)value.rollingStandard=summary;
    // Older rolling records are a separate diagnostic, never merged into D1.

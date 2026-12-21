@@ -80,3 +80,35 @@ test("recover old exact finals without another lookup or rewriting corrected out
  assert.equal(d.sqlite.prepare("SELECT count(*) AS n FROM pp_paper_latest_results WHERE result='loss'").get().n,3);
  d.sqlite.close();
 });
+
+test("overdue NHL games rotate only through occupied free slots and never duplicate a lookup",async()=>{
+ const {track}=await import("./pick-tracker.js");
+ const d=db(),t=now+100*3600000;
+ const old={...offer,market:"Points",line:1.5};
+ const fresh={...offer,eventId:"recent",observedAt:new Date(t-8*3600000).toISOString(),
+   eventStart:new Date(t-7*3600000).toISOString(),quoteExpiry:t-7*3600000};
+ const kv=new Map();kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+ const calls=[];
+ const lookup=async path=>{
+   calls.push(path);
+   return {...final,stats:["goals","assists"].map(stat_type=>({...final.stats[0],stat_type,stat_value:1}))};
+ };
+ const run=(at,free)=>track(kv,{offers:[],checkedAt:new Date(at).toISOString()},lookup,at,true,d,free);
+ await archivePaperForecasts(d,{topTen:[old]},now);
+ await run(t,true);assert.equal(calls.length,0);
+ await archivePaperForecasts(d,{topTen:[fresh]},t-8*3600000);
+ await run(t+1,false);assert.equal(calls.length,0);
+ await run(t+2,true);assert.deepEqual(calls,["hockey_nhl/events/game1/stats"]);
+ assert.equal(kv.get("prop-tracker/v1").lastBackfill.settled,1);
+ assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE event_id='game1'").get().result,"win");
+ await run(t+3,true);assert.equal(calls[1],"hockey_nhl/events/recent/stats");
+ d.sqlite.close();
+});
+test("missing, ambiguous or wrong-player NHL components never imply zero",()=>{
+ const row={...offer,capturedAt:now,result:"pending",market:"Points"};
+ const goals={...final.stats[0],stat_type:"goals"},a={...goals,stat_type:"assists"};
+ for(const stats of [[goals],[a,goals,a],[goals,{...a,player_id:"other"}],[goals,{...a,stat_value:null}]]){
+   settle(row,{...final,stats},now+36000000);
+   assert.equal(row.result,"pending");
+ }
+});
