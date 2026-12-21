@@ -134,3 +134,18 @@ test("final complete stat components can extend history without fabricating miss
   const contradiction={...games[0],commence_time:iso(-15*86400000)};
   assert.equal(historyCheck(offer,{...log,games:[...games,contradiction]},"hockey_nhl",now,"ABC").reason,"conflicting_history");
 });
+
+test("canonical league club aliases expand history and do not clear a wrong NFL matchup",()=>{
+ const nfl={...line,league:"NFL",sport:"football_nfl",market:"Rushing yards",playerId:"p1",homeName:"Jacksonville Jaguars",awayName:"Tennessee Titans"};
+ const active={athlete:nfl.player,athleteId:"p1",eventId:nfl.eventId,team:"JAX",status:"Active",statusCategory:"active",sourceUpdatedAt:iso(-100)};
+ assert.equal(confirmed(nfl,null,{...injuries,records:[active]},now).source,"Game report available");
+ assert.equal(confirmed(nfl,null,{...injuries,records:[{...active,team:"BUF"}]},now).until,undefined);
+ const games=log.games.slice(0,8).map(g=>({...g,team_abbr:"JAC",stats:{rushing_yards:40}}));
+ assert.equal(historyCheck(nfl,{...log,player_id:"p1",sport_key:nfl.sport,games},nfl.sport,now,"JAX").games,8);
+ const wrong=games.map(g=>({...g,team_abbr:"BUF"}));
+ assert.equal(historyCheck(nfl,{...log,player_id:"p1",sport_key:nfl.sport,games:wrong},nfl.sport,now,"JAX").games,0);
+ const nba={...line,league:"NBA",team:"BKN",opponent:"NYK",playerId:"p1"};
+ const nbaRoster={games:[{event_id:"game",teams:[{...roster.games[0].teams[0],team_abbr:"BRK",
+   players:[{...roster.games[0].teams[0].players[0],player_id:"p1"}]}]}]};
+ assert.ok(confirmed(nba,nbaRoster,injuries,now).until>now);
+});
