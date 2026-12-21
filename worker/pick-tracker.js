@@ -15,7 +15,7 @@ import {validateHistory,attachValidation,propModelVersion} from "./prop-validati
 // selection's first publication. Never reconstruct past lines from results.
 import {lastLines,compareModels} from "./board-review.js";
 import {audit,assists} from "./prop-insights.js";
-import {normal,statFor} from "./sport-checks.js";
+import {normal,statFor,historyValue} from "./sport-checks.js";
 import {publishPicks} from "./prop-research-feed.js";
 import {paperForecastRows,archivePaperForecasts,archivePaperSettlements} from "./paper-history-d1.js";
 const key="prop-tracker/v1",hour=3600000;
@@ -117,6 +117,19 @@ export function settle(row,box,now) {
       s.stat_type===type && String(s.player_id)===String(row.playerId) && normal(s.player_name)===normal(row.player)));
     if(parts.every(a=>a.length===1 && Number.isSafeInteger(a[0].stat_value) && a[0].stat_value>=0))
       actual=parts.reduce((n,a)=>n+a[0].stat_value,0);
+  }
+  // A direct total and independently available exact components must agree.
+  // Do not overwrite an earlier settlement with a contradictory new box.
+  if(row.playerId&&row.period==="Full game"&&matches.length===1) {
+    const stat=statFor(row),values=Object.create(null),duplicates=new Set();
+    for(const s of playerStats) {
+      if(s.stat_type===stat||!s.stat_type)continue;
+      if(Object.hasOwn(values,s.stat_type))duplicates.add(s.stat_type);
+      values[s.stat_type]=s.stat_value;
+    }
+    for(const type of duplicates)delete values[type];
+    const derived=historyValue({stats:values},row,row.sport);
+    if(Number.isFinite(derived)&&derived!==actual)return;
   }
   if(!Number.isFinite(actual)||actual<0&&!signedStat(row.sport,row.market)) return;
   delete row.reason;
