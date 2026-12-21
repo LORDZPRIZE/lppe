@@ -132,6 +132,12 @@ test("freeze the original NHL backlog across new overdue records and later corre
  assert.equal(after.grading.recovery.total,2);
  assert.equal(after.grading.recovery.settled,1);
  assert.equal(after.grading.recovery.pendingGames,1);
+ assert.equal(after.grading.recovery.lastRecovered,recoveryCutoff+hour);
+ assert.equal(after.grading.recovery.lastCount,1);
+ const {paperPage}=await import("./paper-page.js");
+ const page=paperPage(after,new URLSearchParams());
+ assert.match(page,/Latest recovery .*1 newly settled/);
+ assert.match(page,/1 game still needs results/);
  d.sqlite.close();
 });
 test("diagnose missing IDs separately from missing stats without inferring results",async()=>{
