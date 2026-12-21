@@ -56,6 +56,23 @@ function fit(rows) {
   }
 }
 
+// Paired, day-clustered uncertainty for each score improvement. Games on
+// the same Pacific slate are not independent. This is a conservative review
+// diagnostic, not a guarantee or a live model approval.
+function improvement(rows,metric,baseline) {
+  if(!rows.length)return {mean:null,lower:null,upper:null};
+  const deltas=rows.map(r=>({day:pacificDay.format(r.captured_at),
+    value:score(baseline(r),r.y)[metric]-score(r.q,r.y)[metric]}));
+  const mean=deltas.reduce((s,d)=>s+d.value,0)/deltas.length;
+  const clusters=new Map();
+  for(const d of deltas)clusters.set(d.day,(clusters.get(d.day)??0)+d.value-mean);
+  const n=clusters.size;
+  if(n<20)return {mean,lower:null,upper:null};
+  const se=Math.sqrt(n/(n-1)*[...clusters.values()].reduce((s,x)=>s+x*x,0))/deltas.length;
+  // 2.5 standard errors is intentionally stricter than a normal 95% band;
+  // uncertainty is descriptive and does not authorize automatic promotion.
+  return {mean,lower:mean-2.5*se,upper:mean+2.5*se};
+}
 function compare(rows) {
   const trained=rows.filter(r=>Number.isFinite(r.q));
   const pairs=trained.filter(r=>r.y!=null);
@@ -67,9 +84,13 @@ function compare(rows) {
   const pending=trained.filter(r=>r.y==null&&r.result!=="void").length;
   const complete=n? n/(n+pending):0;
   const enough=n>=100&&days>=20&&complete>=.9;
-  const better=enough&&[market,chance].every(b=>trial.brier<b.brier&&trial.logLoss<b.logLoss);
+  const uncertainty={
+    market:{brier:improvement(pairs,"brier",r=>r.p),logLoss:improvement(pairs,"logLoss",r=>r.p)},
+    chance:{brier:improvement(pairs,"brier",()=>.5),logLoss:improvement(pairs,"logLoss",()=>.5)}
+  };
+  const better=enough&&Object.values(uncertainty).every(b=>Object.values(b).every(x=>x.lower!=null&&x.lower>0));
   return {games:rows.length,warmup:rows.length-trained.length,n,days,pending,observed:mean(r=>r.y),
-    market,trial,chance,status:!enough?"collecting":better?"review_only":"keep_market"};
+    market,trial,chance,uncertainty,status:!enough?"collecting":better?"review_only":"keep_market"};
 }
 
 export function calibrationStudy(rows,now) {
