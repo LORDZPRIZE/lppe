@@ -1,3 +1,4 @@
+import {recoveryEvidence} from "./nhl-recovery.js";
 import {auditEvidence} from "./evidence-audit.js";
 import {report as entryReport} from "./entry-study.js";
 import {topTenPerformance} from "./top-ten-performance.js";
@@ -10,7 +11,7 @@ export const start=Date.parse("2026-12-18T03:50:00Z");
 // Freeze the observed pre-refresh backlog. A rolling 72-hour count can increase
 // as other games age. First settlement distinguishes corrections from recovery.
 export const recoveryCutoff=Date.parse("2026-12-21T03:26:15.320Z");
-export const query=`SELECT sport,event_id,event_start,market,tier,side,line,captured_at,
+export const query=`SELECT sport,league,event_id,event_start,player,player_id,market,tier,side,line,captured_at,
  observed_at,market_probability AS p,books,verified,rank,result,actual,graded_at,
  CASE WHEN sport='hockey_nhl' AND graded_at IS NOT NULL THEN
    (SELECT MIN(s.graded_at) FROM pp_paper_settlements s WHERE s.prediction_key=f.prediction_key)
@@ -184,6 +185,10 @@ export async function paperReport(db,now=Date.now(),kv=null){
  const value=report(results,now);
  if(kv)try{
    const state=await kv.get("prop-tracker/v1","json");
+   if(value.grading.recovery&&Array.isArray(state?.settledHistory)){
+     try{value.grading.recovery.evidence=recoveryEvidence(results,state.settledHistory,now,recoveryCutoff);}
+     catch{console.log("NHL cache audit unavailable");}
+   }
    if(state?.lastGradeRun)value.lastGradeRun=state.lastGradeRun;
    if(state?.lastBackfill)value.lastBackfill=state.lastBackfill;
    const summary=topTenPerformance(state?.topTenRows??[],now)[0];

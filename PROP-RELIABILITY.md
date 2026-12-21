@@ -223,3 +223,15 @@ Follow-up for 38–41 uses one of every four occupied full grading slots with co
 Track those same picks using event start and first settlement time, separately from the moving 72-hour count. Count each outcome once even after a correction. Show the remaining event count and game-level missing-ID and incomplete-stat totals. On equal retry history prefer the game with more missing grades. Reject mismatched events before applying an archive or study result. No changes to provider slots, quota gates or cooldowns. Roll back to PR 308 if necessary.
 
 Local regression passed 494/494, including the [SQLite cohort, priority and evidence checks](worker/paper-history-d1.test.mjs). Pending acceptance requires the actual refresh, exact recovered counts and reconciliation of gaps.
+
+### December 20 · Live refresh verification · Items 38–41 still open
+
+[PR 309](https://github.com/LORDZPRIZE/lppe/pull/309) passed [regression](https://github.com/LORDZPRIZE/lppe/actions/runs/50721691285) and [deployment](https://github.com/LORDZPRIZE/lppe/actions/runs/50721691293). Production reported tag c4507af142d97641f5f84ff0f09cefb3163d1a4c and revision e3ebef48-5267-4201-a67e-12b9ff5d5a4b. The [paper report](https://lppe-api.lord-joseph.workers.dev/paper-test) matched all 101 original pending outcomes across eight games.
+
+| Pacific time | Observed operation | Original NHL grades recovered |
+|---|---|---|
+| 7:30:16 PM | Targeted tennis coverage only | 0/101 |
+| 7:45:17 PM | Full refresh, NHL success at 7:45:29, free quota confirmed | 0/101 |
+| 7:45:31 PM | Overdue NHL lookup returned the matching final. Six pending selections had matching player IDs and unresolved evidence. | 0/101 |
+
+At 7:46:14 PM, 271/675 archive rows were settled. The other 95 overdue picks were outside the game checked. A successful scan does not demonstrate successful grading. The next read-only audit separates missing boxes, missing players, conflicting names and missing stats using retained evidence. No imputed zeroes, name-only matches, provider requests or reported accuracy changes.
