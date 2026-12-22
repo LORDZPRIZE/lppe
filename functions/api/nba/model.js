@@ -1,7 +1,7 @@
 import {gameProfile,rosterReports} from "../../../worker/board-review.js";
 import {defenses,gameReports} from "../../../worker/prop-insights.js";
 import {pregameObservations} from "../../../nba-projection-research.js";
-import {team as nbaTeamCode} from "../../../worker/prop-evidence.js";
+import {team as nbaTeamCode,name as athleteName} from "../../../worker/prop-evidence.js";
 const json = body => Response.json(body,{headers:{"Cache-Control":"no-store"}});
 
 async function getJson(url) {
@@ -57,6 +57,41 @@ function playerBoxScores(summary,includeFantasy=false) {
   }
   if (!results.length) throw new Error("Missing NBA player stats");
   return results;
+}
+
+// The ordinary six-game model deliberately samples a bounded number of
+// summaries. For longer research windows, use only the contiguous sequence
+// of completed club games whose exact player participation is documented.
+// No request is made here and a missing summary/athlete is not a DNP.
+function researchGame(summary,game,rows) {
+  if(String(summary.header?.id)!==String(game.id)||
+     summary.header?.competitions?.[0]?.status?.type?.completed!==true)return null;
+  const observations=new Map();
+  const add=(club,id,value)=>{
+    const key=JSON.stringify([nbaTeamCode(club),String(id)]);
+    if(observations.has(key)&&JSON.stringify(observations.get(key))!==JSON.stringify(value))observations.set(key,null);
+    else observations.set(key,value);
+  };
+  for(const r of rows)add(r.team,r.id,{name:athleteName(r.player),date:game.date,minutes:r.minutes,values:r.values});
+  for(const club of summary.boxscore.players??[])for(const group of club.statistics??[])for(const r of group.athletes??[])
+    if(r.didNotPlay===true&&r.athlete?.id&&r.athlete.displayName)
+      add(club.team?.abbreviation,r.athlete.id,{name:athleteName(r.athlete.displayName),dnp:true});
+  return observations;
+}
+
+function contiguousResearch(player,finished,observed,missingDate) {
+  const club=nbaTeamCode(player.team),name=athleteName(player.player);
+  const recent=[...finished.values()].filter(g=>g.competitions?.[0]?.competitors?.some(x=>nbaTeamCode(x.team?.abbreviation)===club))
+    .sort((a,b)=>Date.parse(b.date)-Date.parse(a.date));
+  const games=[];
+  for(const game of recent){
+    if(missingDate&&nbaDate(Date.parse(game.date))<=missingDate)break;
+    const row=observed.get(game.id)?.get(JSON.stringify([club,String(player.id)]));
+    if(!row||row.name!==name)break;
+    if(!row.dnp)games.push({date:row.date,minutes:row.minutes,values:row.values});
+    if(games.length===30)break;
+  }
+  return games;
 }
 
 function impliedPoints(game) {
@@ -119,13 +154,15 @@ async function recentNBA(request, now, part, matchup = null) {
   const target=new URL(request.url).searchParams.get("slateDate");
   const day=dfs && [nbaDate(now),nbaDate(now+86400000)].includes(target) ? target : null;
   const scope = dfs ? (older?"dfs-history-v2-":"dfs-v3-")+(day??"all") : matchup ? "matchup/"+matchup : part ?? "all";
-  const cachePath = "model-v15/" + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + scope;
+  const cachePath = (dfs?"model-v15/":"model-v16/") + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + scope;
   return cachedNBA(request,cachePath,900,async () => {
     const boards = await Promise.allSettled(dates.map(date => getJson(espnNBA + "/scoreboard?dates=" + date)));
     if (boards[1].status !== "fulfilled" || !Array.isArray(boards[1].value.events)) {
       throw new Error("NBA schedule unavailable");
     }
     const days = boards.filter(board => board.status === "fulfilled" && Array.isArray(board.value.events));
+    const missingDate=dates.filter((date,i)=>date<=nbaDate(now)&&
+      (boards[i].status!=="fulfilled"||!Array.isArray(boards[i].value.events))).sort().at(-1);
     const regular = game => [2,3].includes(game.season?.type);
     const schedule = slateGames(days.flatMap(board => board.value.events),today,through,part)
       .filter(game => (!day || nbaDate(Date.parse(game.date))===day) && Date.parse(game.date) > now && game.status?.type?.state === "pre")
@@ -150,12 +187,14 @@ async function recentNBA(request, now, part, matchup = null) {
     const profiles=[];
     const bench=[];
     const players = new Map();
+    const research = new Map();
     let partial = games.length < finished.size || days.length < dates.length;
     for (let offset = 0; offset < games.length; offset += 6) {
       await Promise.all(games.slice(offset,offset+6).map(async game => {
         try {
           const summary=await getJson(espnNBA + "/summary?event=" + encodeURIComponent(game.id));
           const rows = playerBoxScores(summary,dfs);
+          if(!dfs)research.set(game.id,researchGame(summary,game,rows));
           profiles.push(...gameProfile(summary,game,nbaTeamCode));
           const absent=new Map(summary.boxscore.players.map(group=>[nbaTeamCode(group.team.abbreviation),
             (group.statistics??[]).flatMap(stat=>(stat.athletes??[]).filter(a=>a.didNotPlay===true&&a.athlete?.displayName).map(a=>a.athlete.displayName))]));
@@ -186,7 +225,8 @@ async function recentNBA(request, now, part, matchup = null) {
         .map(({date,minutes,starter,fd})=>({date,minutes,starter,fd}))
     })).filter(p=>p.games.length)} : {};
     return {...detail,profiles,defenses:defenses(days.flatMap(board=>board.value.events),now,nbaTeamCode),players:[...players.values()].map(player => ({
-      ...player,games:pregameObservations(player.games,now,{limit:6,windowDays:matchup?21:14})
+      ...player,games:pregameObservations(player.games,now,{limit:6,windowDays:matchup?21:14}),
+      ...(!dfs?{researchGames:contiguousResearch(player,finished,research,missingDate)}:{})
     })).filter(player => player.games.length >= 4 && (!matchup || pregameObservations(player.games,now).length>=2)),schedule,part,partial};
   });
 }

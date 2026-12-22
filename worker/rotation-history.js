@@ -27,9 +27,11 @@ export async function reconcileRotations(kv,plan,results,schedule,now) {
     }
     const games=part.schedule.filter(g=>Date.parse(g.start)===start && g.id);
     if(games.length!==1) {delete current[pair];continue;}
-    const players=part.players.map(({id,team,player,games})=>({
+    const players=part.players.map(({id,team,player,games,researchGames})=>({
       id,team,player,games:(games??[]).filter(g=>Date.parse(g.date)<now).slice(0,6)
-        .map(({date,minutes,starter,values,opponent,home,inactive})=>({date,minutes,starter,values,opponent,home,inactive}))
+        .map(({date,minutes,starter,values,opponent,home,inactive})=>({date,minutes,starter,values,opponent,home,inactive})),
+      ...(Array.isArray(researchGames)?{researchGames:researchGames.filter(g=>Date.parse(g.date)<now).slice(0,30)
+        .map(({date,minutes,values})=>({date,minutes,values}))}:{})
     })).filter(p=>p.games.length>=4);
     if(!players.length && current[pair]?.players.length && part.partial) continue;
     current[pair]={at:now,start,event:String(games[0].id),players};
