@@ -1,4 +1,4 @@
-import {replayHockey} from "./nhl-recovery.js";
+import {replayCachedFinals} from "./nhl-recovery.js";
 import {entryPool} from "./sport-views.js";
 import {paperReport} from "./paper-test.js";
 import {paperPage} from "./paper-page.js";
@@ -916,9 +916,9 @@ export default {
   async scheduled(controller,env,ctx) {
     if (controller.cron===latePropEvidenceCron) {
       // A short catch-up pass after the evening replay, using saved boxes only.
-      if(pacificClock.format(controller.scheduledTime)==="20:10"&&env.PRIZEPICKS_HISTORY_DB&&env.PRIZEPICKS_BOARD){
-        try{console.log("NHL cached catch-up",await replayHockey(env.PRIZEPICKS_HISTORY_DB,env.PRIZEPICKS_BOARD,Date.now()));}
-        catch{console.log("NHL cached catch-up unavailable");}
+      if(["20:10","21:10"].includes(pacificClock.format(controller.scheduledTime))&&env.PRIZEPICKS_HISTORY_DB&&env.PRIZEPICKS_BOARD){
+        try{console.log("All-sport cached catch-up",await replayCachedFinals(env.PRIZEPICKS_HISTORY_DB,env.PRIZEPICKS_BOARD,Date.now()));}
+        catch{console.log("All-sport cached catch-up unavailable");}
       }
       await recheckLatePropEvidence(env,controller.scheduledTime);
       return;
@@ -963,8 +963,8 @@ export default {
     const extras = async () => {
       // Reuse overnight cron ticks outside normal board collection.
       if(["20:00","21:00"].includes(pacificClock.format(propSlot))&&env.PRIZEPICKS_HISTORY_DB&&env.PRIZEPICKS_BOARD){
-        try{console.log("NHL cached grades saved",await replayHockey(env.PRIZEPICKS_HISTORY_DB,env.PRIZEPICKS_BOARD,Date.now()));}
-        catch{console.log("NHL saved finals unavailable");}
+        try{console.log("All-sport cached grades saved",await replayCachedFinals(env.PRIZEPICKS_HISTORY_DB,env.PRIZEPICKS_BOARD,Date.now()));}
+        catch{console.log("Saved finals unavailable");}
       }
       if(env.DFS_ARCHIVE && env.DFS_BENCHMARK_URL) {
         const sport = BENCHMARK_SPORTS[Math.floor(controller.scheduledTime/900000)%BENCHMARK_SPORTS.length];

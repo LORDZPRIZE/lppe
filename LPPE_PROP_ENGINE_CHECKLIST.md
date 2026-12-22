@@ -200,3 +200,15 @@ The original 94-item numbering remains unavailable; use the existing numbered re
 | 5 Entry comparison | Comparable/captured pair counts and descriptive intervals by size. | Collecting paired outcomes; no size or ranking proven superior. |
 
 65/65 targeted offline tests passed, including five new regressions. No new green status pending CI, deployment, and operational evidence; no paid sports-provider requests or private data published.
+
+## Dec 21 · Outstanding grading and pregame evidence (offline follow-up)
+
+See [implementation and baseline evidence](PROP-RELIABILITY.md#december-21--outstanding-all-sport-grading-availability-and-historical-coverage).
+
+| Priority | Baseline and repair | Status |
+|---|---|---|
+| Automatic grading | 661/877 settled, 216 pending, three overdue. Extend nightly retained-final replay to all archived sports; exact event and athlete matching, bounded pending-only writes and aggregate audit. | Partial: next live replay and reduction need verification. |
+| Player availability | Recognize existing exact fresh game-report/official positive evidence in scheduled retained-board reassessment; retain full reassessment blocker. | Partial: real-slate coverage, not merely successful software deployment. |
+| Historical coverage | Seed rolling research from already-cached complete game logs; reject any conflicting overlap. | Partial: actual coverage change needs fresh pregame evidence. |
+
+68/68 local regression tests passed; no additional paid provider calls, no forecasting threshold/model changes, and no new green award. Original 94-item numbering remains unavailable; preserve the existing cumulative tally.

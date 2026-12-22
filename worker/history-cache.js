@@ -31,7 +31,8 @@ export function rollingRates(samples,line,sport,log,club,now) {
   const prior=samples.get(k)??[];
   const oldest=Math.min(...[...fresh.values()].map(([t])=>t));
   // Only chain overlapping logs. Do not bridge unobserved schedule gaps.
-  if(prior.some(([id,[t,v]])=>fresh.get(id)?.[0]===t && fresh.get(id)[1]===v))
+  if(prior.some(([id,[t,v]])=>fresh.get(id)?.[0]===t && fresh.get(id)[1]===v) &&
+     prior.every(([id,[t,v]])=>!fresh.has(id)||(fresh.get(id)[0]===t&&fresh.get(id)[1]===v)))
     for(const [id,[t,v]] of prior) if(t<oldest && now-t<=180*86400000 && !fresh.has(id) &&
       id!==String(line.eventId)) fresh.set(id,[t,v]);
   const rows=[...fresh].sort((a,b)=>b[1][0]-a[1][0]).slice(0,30);
@@ -145,9 +146,9 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     if(!item) continue;
     if(!seen.has(requestKey)) reused++;
     const history=historyCheck(line,item.log,sport,now,availability.club);
-    if(history.rates && history.games===20 && !history.rates.some(w=>w.n===30)) {
+    if(history.rates && history.games===20) {
       const extended=rollingRates(samples,line,sport,item.log,availability.club,now);
-      if(extended) history.rates.push(extended);
+      if(extended&&!history.rates.some(w=>w.n===30)) history.rates.push(extended);
     }
     if(history.research) {
       Object.assign(offer,history.research);
