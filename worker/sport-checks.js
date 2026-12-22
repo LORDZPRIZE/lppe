@@ -162,13 +162,21 @@ export function confirmed(line,roster,injuries,now) {
   if((!entries.length || staleMatch || projected) && line.playerId && line.eventId && injuries?.status==="ok") {
     // Official designation is scoped to the tip time. Do not interpret
     // an empty injury list, a probable or a projected lineup as available.
-    if(official.length===1 && reports.length===1) {
-      const r=official[0],t=when(r.official.at),checked=when(injuries.observedAt);
-      if(r.team && line.team && line.opponent && inMatchup(line,r.team) &&
-         (!entry || sameClub(line.league,entry.team.team_abbr,r.team)) &&
-         normal(r.athlete)===normal(line.player) && String(r.athleteId)===String(line.playerId) && (r.eventId==null||String(r.eventId)===String(line.eventId)) &&
-         t<=now && checked<=now && now-Math.min(t,checked)<age && (!projected||t>=rosterTime))
-        return {until:Math.min(t,checked)+age,club:r.team,playerId:line.playerId,source:"NBA official available"};
+    // Multiple official rows can describe the same exact game and athlete.
+    // Do not mistake duplicate positive reports for conflicting evidence.
+    // Require every matching row to agree on the same identity and club,
+    // and keep the actual freshest eligible report timestamp.
+    if(official.length && reports.length===official.length && line.team && line.opponent &&
+      official.every(r=>r.team && inMatchup(line,r.team) && sameClub(line.league,r.team,official[0].team) &&
+        (!entry || sameClub(line.league,entry.team.team_abbr,r.team)) &&
+        normal(r.athlete)===normal(line.player) && String(r.athleteId)===String(line.playerId) &&
+        (r.eventId==null||String(r.eventId)===String(line.eventId)))) {
+      const checked=when(injuries.observedAt);
+      const row=official.filter(r=>{
+        const t=when(r.official.at);
+        return t<=now && checked<=now && now-Math.min(t,checked)<age && (!projected||t>=rosterTime);
+      }).sort((a,b)=>when(b.official.at)-when(a.official.at))[0];
+      if(row)return {until:Math.min(when(row.official.at),checked)+age,club:row.team,playerId:line.playerId,source:"NBA official available"};
     }
     const cleared=reports.filter(r=>r.eventId!=null && String(r.eventId)===String(line.eventId) &&
       reportIdMatches(r,line) && normal(r.athlete)===normal(line.player) && r.team &&

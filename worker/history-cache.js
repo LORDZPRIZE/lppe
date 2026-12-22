@@ -55,6 +55,10 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   // A valid but empty response is not six hours of player evidence. Retry
   // only in an already-budgeted slot after 30 minutes; nonempty logs retain
   // their original six-hour TTL and never acquire a renewed timestamp.
+  // Apply the same nonempty-first rule while canonicalizing old numeric and
+  // string event/player IDs, not only when sharing logs across events.
+  const preferred=(next,old)=>!old || Number(!!next.log.games.length)>Number(!!old.log.games.length) ||
+    Boolean(next.log.games.length)===Boolean(old.log.games.length)&&next.time>old.time;
   const saved=new Map();
   for(const [id,v] of entries) {
     if(id==="rolling" || !Number.isFinite(v.time)||v.time>now||!Array.isArray(v.log?.games)||
@@ -63,13 +67,10 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     try{parts=JSON.parse(id);}catch{continue;}
     if(!Array.isArray(parts)||parts.length!==4)continue;
     const canonical=JSON.stringify([parts[0],String(parts[1]??""),String(parts[2]??""),parts[3]]);
-    if(!saved.has(canonical)||saved.get(canonical).time<v.time)saved.set(canonical,v);
+    if(!validLog(v.log,{sport:parts[0],line:{player:parts[3],playerId:parts[2]}}))continue;
+    if(preferred(v,saved.get(canonical)))saved.set(canonical,v);
   }
   const players=new Map();
-  // An empty response is a short retry cooldown, not a contradiction of
-  // still-fresh exact game history. Prefer nonempty logs, then recency.
-  const preferred=(next,old)=>!old || Number(!!next.log.games.length)>Number(!!old.log.games.length) ||
-    Boolean(next.log.games.length)===Boolean(old.log.games.length)&&next.time>old.time;
   // Share a fresh game log across events only when the provider confirmed the
   // exact sport, player ID and normalized name. Never renew its original TTL.
   for(const [id,item] of saved) {
