@@ -152,6 +152,22 @@ function applySettlement(row,box,now) {
   if(Number.isFinite(next.actual))row.actual=next.actual;else delete row.actual;
   if(next.reason)row.reason=next.reason;else delete row.reason;
 }
+// Retained boxes are partial observations, not new corrections. Reconcile only
+// outstanding full-game forecasts with stable identities, including the frozen
+// confidence study. Existing grades remain authoritative.
+function recoverCachedTrackers(state,box,now) {
+  let count=0;
+  const candidates=[...state.rows,...(state.topTenRows??[]),
+    ...(state.confidenceStudy?.events??[]).flatMap(e=>[e.baseline,e.challenger])];
+  for(const row of candidates) {
+    if(!row?.playerId||row.period!=="Full game"||!["pending","unresolved"].includes(row.result)||
+       !validTrackedEvent(row,now)||row.sport!==box?.sport_key||String(row.eventId)!==String(box.id)||
+       Date.parse(row.eventStart)!==Date.parse(box.commence_time))continue;
+    applySettlement(row,box,now);
+    if(["win","loss","push","void"].includes(row.result))count++;
+  }
+  return count;
+}
 export function summarize(rows) {
   const result={};
   for(const row of rows) {
@@ -229,7 +245,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   state.paperChecks=paperChecks;
   // Rotate through old unresolved games without adding any provider calls.
   // Only one cached D1 settlement batch per grading slot, independent of live lookups.
-  let recovered=0,logRecovered=0,cacheError=false,logUpdates=[];
+  let recovered=0,logRecovered=0,cachedTrackerRecovered=0,cacheError=false,logUpdates=[];
   // Alternate cache-log recovery with the existing retained-box replay.
   // The same full grading slot is used; no new provider lookup or cooldown.
   if(grade&&historyDb)try{
@@ -238,13 +254,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     if(turn===0){
       const result=await recoverFromGameLogs(historyDb,kv,state.settledHistory,now,settle);
       logRecovered=result.saved;logUpdates=result.updates;recovered+=logRecovered;
-      for(const {row,box} of logUpdates){
-        for(const target of [...fullRows,...topRows]){
-          if(["pending","unresolved"].includes(target.result)&&eventKey(target)===eventKey(row)&&
-             target.period==="Full game"&&String(target.playerId)===String(row.playerId)&&normal(target.player)===normal(row.player))
-            applySettlement(target,box,now);
-        }
-      }
+      for(const {box} of logUpdates)cachedTrackerRecovered+=recoverCachedTrackers(state,box,now);
     }
   }catch{cacheError=true;console.log("Cached game-log grading unavailable");}
   if(grade&&historyDb&&!logRecovered&&state.settledHistory?.length)try{
@@ -252,7 +262,10 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     const index=(state.replayIndex??0)%games.length;
     state.replayIndex=(index+1)%games.length;
     const box=cachedFinal(games[index],now);
-    if(box)recovered=await archivePaperSettlements(historyDb,box,now,settle,true);
+    if(box){
+      cachedTrackerRecovered+=recoverCachedTrackers(state,box,now);
+      recovered=await archivePaperSettlements(historyDb,box,now,settle,true);
+    }
   }catch{cacheError=true;console.log("Cached grade recovery unavailable");}
   if(grade&&allowTopTenOnly&&historyDb){
     try{
@@ -338,7 +351,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     }catch{retryStatus="queue unavailable";console.log("Overdue queue unavailable, keeping regular grade slot");}
   }
   const first=queued[0]?.row;
-  const grading={archive,recovered,logRecovered,cacheError,dueEvents:queued.length,attempted:false,topTenOnly:false};
+  const grading={archive,recovered,logRecovered,cachedTrackerRecovered,cacheError,dueEvents:queued.length,attempted:false,topTenOnly:false};
   if(grade && first) {
     grading.attempted=true;grading.topTenOnly=!queued[0].primary;
     paperChecks[eventKey(first)]=now;
@@ -388,7 +401,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   try {ageConfidence(state.confidenceStudy,now);state.confidenceStudySummary=confidenceSummary(state.confidenceStudy,now);}
   catch {console.log("Confidence paper summary unavailable");}
   const retained=attachSettledHistory(state,snapshot.offers,now);
-  if(grade)state.lastGradeRun={at:now,status:retryStatus,recovered,logRecovered,saved:grading.settlements??0};
+  if(grade)state.lastGradeRun={at:now,status:retryStatus,recovered,logRecovered,cachedTrackerRecovered,saved:grading.settlements??0};
   state.gradingSummary=grading;
   state.settledHistorySummary=retained;
   state.summary=summarize(state.rows);

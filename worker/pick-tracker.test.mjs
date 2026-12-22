@@ -247,3 +247,30 @@ test("a direct final total that contradicts exact components stays unresolved",(
   settle(row,{...box,stats:stats.slice(1)},now+3600000);
   assert.equal(row.actual,2);assert.equal(row.result,"win");
 });
+test("malformed lineup response cannot crash evaluation or confer clearance",()=>{
+ const injuries={status:"ok",observedAt:iso(0),records:[]};
+ for(const roster of [{games:{}},{games:[null]},{games:[{event_id:"evt1",teams:{}}]},
+   {games:[{event_id:"evt1",teams:[{players:null}]}]}]){
+   const result=confirmed(offer,roster,injuries,now);
+   assert.equal(result.until,undefined);
+   assert.equal(result.detail,"lineup_malformed");
+ }
+});
+test("rolling final-game sample built entirely from cached history is persisted without renewing TTL",async t=>{
+ t.mock.method(Date,"now",()=>now);
+ const store=kv();
+ const line={...offer,id:"x",sides:[{tier:"standard",side:"more"}]};
+ const c={line,sport:"hockey_nhl",offer:{...offer},price:{score:.63,prices:[{},{}],spread:0,until:now+10000},availability:{club:"ABC",until:now+20000}};
+ const log={sport_key:"hockey_nhl",player_id:"p1",player_name:offer.player,
+   games:Array.from({length:20},(_,i)=>({event_id:i+1,status:"final",season_type:"regular",team_abbr:"ABC",commence_time:iso(-86400000*(i+1)),stats:{shots_on_goal:3}}))};
+ // Normalized identity comes from the actual helper.
+ const {normal}=await import("./sport-checks.js");
+ const item={time:now-1000,log};
+ const cacheKey=JSON.stringify(["hockey_nhl","evt1","p1",normal(offer.player)]);
+ await store.put("free-history/v1",JSON.stringify([[cacheKey,item]]));
+ const result=await enrich([c],store,()=>assert.fail("extra provider read"),now,0);
+ assert.equal(result.calls,0);
+ const saved=await store.get("free-history/v1");
+ assert.equal(saved[0][1].time,item.time);
+ assert.equal(saved.find(([id])=>id==="rolling")[1].samples[0][1].length,20);
+});

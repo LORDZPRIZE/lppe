@@ -109,15 +109,19 @@ function compare(rows) {
     logLoss:mean(r=>score(f(r),r.y).logLoss)});
   const market=scores(r=>r.p),trial=scores(r=>r.q),chance=scores(()=>.5);
   const days=new Set(pairs.map(r=>pacificDay.format(r.captured_at))).size;
-  const pending=trained.filter(r=>r.y==null&&r.result!=="void").length;
-  const complete=n? n/(n+pending):0;
+  const pushes=trained.filter(r=>r.result==="push").length;
+  const voids=trained.filter(r=>r.result==="void").length;
+  const pending=trained.length-n-pushes-voids;
+  // A push is settled but cannot support binary calibration. Keep the
+  // existing conservative readiness denominator; do not pass on exclusions.
+  const complete=n? n/(n+pending+pushes):0;
   const enough=n>=100&&days>=20&&complete>=.9;
   const uncertainty={
     market:{brier:improvement(pairs,"brier",r=>r.p),logLoss:improvement(pairs,"logLoss",r=>r.p)},
     chance:{brier:improvement(pairs,"brier",()=>.5),logLoss:improvement(pairs,"logLoss",()=>.5)}
   };
   const better=enough&&Object.values(uncertainty).every(b=>Object.values(b).every(x=>x.lower!=null&&x.lower>0));
-  return {games:rows.length,warmup:rows.length-trained.length,n,days,pending,observed:mean(r=>r.y),
+  return {games:rows.length,warmup:rows.length-trained.length,n,days,pending,pushes,voids,observed:mean(r=>r.y),
     market,trial,chance,uncertainty,coverage:complete,readiness:{pairs:Math.min(n,100),pairsRequired:100,days:Math.min(days,20),daysRequired:20,coverageRequired:.9},status:!enough?"collecting":better?"review_only":"keep_market"};
 }
 
@@ -134,7 +138,10 @@ export function calibrationStudy(rows,now) {
     const valid=Number.isSafeInteger(r.graded_at)&&Date.parse(r.event_start)<r.graded_at&&r.graded_at<=now;
     const final=valid&&Number.isFinite(r.actual)&&r.actual!==r.line&&
       r.result===((r.actual>r.line)===(r.side==="MORE")?"win":"loss");
-    first.set(key,{...r,trainingGrades:trainingGrades(r,now),q:undefined,marketQ:undefined,result:valid?r.result:null,y:final?Number(r.result==="win"):null});
+    const push=valid&&r.result==="push"&&r.actual===r.line;
+    const voided=valid&&r.result==="void"&&r.actual==null;
+    first.set(key,{...r,trainingGrades:trainingGrades(r,now),q:undefined,marketQ:undefined,
+      result:final||push||voided?r.result:null,y:final?Number(r.result==="win"):null});
   }
   const games=[...first.values()];
   fit(games);

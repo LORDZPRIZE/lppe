@@ -186,3 +186,17 @@ Production cache inspection: no current board after nightly scan window; new sch
 - Cache-only Pages board at 19:42:10 reported current 19:15:17 snapshot; 0 remaining fresh same-day sides (0 standard/Goblin/Demon), but 8,884 future-date fresh sides (NFL 3,872; CFB 1,853; CBB 1,547; NHL 1,612). This is the pregame day filter, not proof that the collection failed. The board was partial. CBB had only five priced sides in the scheduled ledger and no multi-book matches; NBA reported no fresh matching lines; other rotating leagues remain unconfirmed.
 - The bounded upcoming entry pool had 150 fresh standard candidates (74 with >=2 books, 76 single-book), up to nine independent sources per candidate and nine distinct named sources represented. No expired/duplicate book counts or hard availability/identity holds in the published entry pool. Replayed the deployed entry generator on that exact snapshot without provider calls: sportsbook-first covered all 3/4/5/6 sizes with minimum per-leg counts 8/8/7/7 respectively; each entry used distinct events. Percentage-first contained single-book candidates as explicitly labeled. Expired snapshots were rejected. Production Worker tag b2d99a37637e931c8a8abdfa29ec0ea1c0a4f0a9 matched main; all four GitHub workflows succeeded.
 - Display repair: report current eligible candidate count, multi-book count, distinct independent sources, games and maximum books immediately in the entry builder, even when the same-day list is empty. Count only candidates passing the existing generator's freshness/exact price checks, clear on stale/failed snapshots, preserve both ranking modes and provider budget. Full local regression 471/471 passed; production deployment of the display update pending. Items 1/2/4/24 remain partial; no new green award or accuracy claim.
+
+## Dec 21 · Five-priority reliability update (offline evidence)
+
+The original 94-item numbering remains unavailable; use the existing numbered reliability checklist without inventing mappings or changing the certified green count. See [five-priority implementation evidence](PROP-RELIABILITY.md#december-21--five-priority-paper-reliability-follow-up).
+
+| Priority | Evidence | Status |
+|---|---|---|
+| 1 Automatic grading | Exact cached finals now reconcile outstanding rolling/confidence grades without overwriting confirmed grades; original 101 NHL cohort settled in the public report. | Partial: archive-wide and scheduled live reconciliation pending. |
+| 2 Player availability | Malformed lineup structures fail closed without aborting evaluation. | Partial: positive real-game clearance still needed. |
+| 3 Historical coverage | A changed rolling sample derived from exact cached history persists without renewing source timestamps. | Partial: real-slate coverage must improve. |
+| 4 Calibration | Explicit pushes/voids/missing results in the causal study, unchanged promotion gate. | Collecting prospective evidence. |
+| 5 Entry comparison | Comparable/captured pair counts and descriptive intervals by size. | Collecting paired outcomes; no size or ranking proven superior. |
+
+65/65 targeted offline tests passed, including five new regressions. No new green status pending CI, deployment, and operational evidence; no paid sports-provider requests or private data published.
