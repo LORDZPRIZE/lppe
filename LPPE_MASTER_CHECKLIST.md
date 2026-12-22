@@ -1,0 +1,104 @@
+# LPPE master checklist
+
+Updated 2026-12-22. Restored all original item numbers and wording from the owner's [immutable 94-item source](https://github.com/LORDZPRIZE/lppe/blob/0ca06ffd546dab667612958a8cd29a25e47a278a/LPPE_MASTER_CHECKLIST.md). The 135-item reliability tracker remains separate. Original unchecked statuses are baseline audit pending, not assertions that implementation is absent. **5/94 certified in this restored audit**; other prior accomplishment claims require evidence review. Green requires implementation, tests and production behavior. No additional paid sports API credits initiated.
+
+Phase order: prop reliability; multi-sport collection; verified outcomes; historical database; model validation; DFS availability; DFS tournament modeling; commercial release.
+
+Checkpoint: release [PR #322](https://github.com/LORDZPRIZE/lppe/pull/322), main/tag `9ccf854d96faefddd0c76f9abdcbf040924dc5ac`, Worker revision `1110177f-62aa-4067-b106-496f615b972a`. [Optimizer CI](https://github.com/LORDZPRIZE/lppe/actions/runs/50977506700), [readiness](https://github.com/LORDZPRIZE/lppe/actions/runs/50977506685), [offline regression](https://github.com/LORDZPRIZE/lppe/actions/runs/50977506682), [Worker deployment](https://github.com/LORDZPRIZE/lppe/actions/runs/50977506772) passed. Cache-only production observations 06:33 PT: 858 Standard sides, 500 exact priced, 401 two-book, 176 with at least four games of history, zero participation confirmed, zero verified. Archive 670/1115 settled, 445 pending, 3 overdue. Previous 661/877 and 216 pending were aggregate only; +238 due and +9 settled are net differences, not an original-cohort reconciliation. No model promoted. Current-code follow-up repairs (missing cached lineup with fresh exact positive report; empty newer history shadowing valid exact cache) failed on base and passed 63/63 tested locally. Rollback target `9ccf854d96faefddd0c76f9abdcbf040924dc5ac`; wait for required CI and production release verification.
+
+| ID | Objective | Status | Implementation / files / PR | Tests | Deployment | Blocker | Updated |
+|---|---|---|---|---|---|---|---|
+| 1 | Automatically retrieve available PrizePicks prop lines | 🟡 | Scheduled cache captured fresh sides; PR #322, live 06:33 PT | Existing release CI passed | Live board current; incomplete sport coverage | Verify every available league | 2026-12-22 |
+| 2 | Expand projection coverage to all supported sports | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 3 | Integrate additional authorized research and projection sources | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 4 | Compare sportsbook lines against PrizePicks lines | 🟢 | Exact independent book pairs, canonical-source deduplication (worker/sport-checks.js, worker/sport-views.js) | 61/61 targeted baseline tests; release CI passed | 401 two-book Standard sides at 06:33 PT; exact over/under quote pairs in live cache | None for exact-line comparison; broader coverage is #2/#24 | 2026-12-22 |
+| 5 | Calculate individual MORE and LESS probabilities | 🟢 | Side-specific consensus in worker/sport-checks.js; published market probabilities | 61/61 targeted baseline tests; release CI passed | Public exact-ID sample includes 89 MORE and 88 LESS sides, with exact quoted probabilities | Unpriced lines remain unestimated; market probabilities are not guaranteed outcomes | 2026-12-22 |
+| 6 | Calculate no-vig probabilities and expected value | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 7 | Automatically screen injured and inactive players | 🟡 | PR #322 plus tested missing-roster repair | Targeted regression passed; new release CI pending | 0 confirmed of 401 two-book sides at baseline | Positive current-game evidence and post-refresh verification required | 2026-12-22 |
+| 8 | Display ranked research candidates daily when sufficient evidence exists | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 9 | Explain why each candidate qualifies or fails | 🟡 | Partial draft evidence in PR #82 | Not verified | Not verified | Integration and CI verification | 2026-12-10 |
+| 10 | Prevent stale or unverified projections from appearing current | 🟡 | Partial draft evidence in PR #82 | Not verified | Not verified | Integration and CI verification | 2026-12-10 |
+| 11 | NBA | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 12 | NFL | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 13 | MLB | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 14 | NHL | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 15 | College football | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 16 | College basketball | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 17 | WNBA | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 18 | Soccer | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 19 | Tennis | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 20 | Golf | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 21 | MMA and UFC | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 22 | NASCAR and motorsports | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 23 | Esports | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 24 | All other sports currently offered by PrizePicks | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 25 | Last 5, 10, 15 and 20 game performance | 🟡 | Existing final-game history windows, rolling cache and fresh exact-log repair | Targeted regression passed; new release CI pending | 176 sides with at least 4 history games (legacy funnel); 225 below that gate | Verify exact cohort after refresh; all windows not universally available | 2026-12-22 |
+| 26 | Season and career averages | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 27 | Opponent-specific performance | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 28 | Home and away splits | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 29 | Rest days and back-to-back games | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 30 | Projected playing time and usage rates | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 31 | Defensive matchup analysis | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 32 | Pace and game environment adjustments | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 33 | Weather and venue effects | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 34 | Starting lineup and rotation changes | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 35 | Line movement tracking | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 36 | Monte Carlo probability simulations | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 37 | Regression and statistical outlier detection | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 38 | Projection source accuracy weighting | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 39 | Historically calibrated confidence scores | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 40 | Automatically import pregame projections | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 41 | Save timestamped pregame projections | 🟢 | Immutable timestamped D1 first-observation capture (worker/paper-history-d1.js) | Actual SQLite capture, dedupe and post-lock rejection tests passed; release CI passed | Live report last capture 2026-12-22 06:30:24 PT; D1 configured | None for timestamped capture; coverage is separate | 2026-12-22 |
+| 42 | Automatically collect final player statistics | 🟡 | PR #322 all-sport retained-final replay | Release CI passed; cache-only fixtures passed | Live 445 pending; 441 without saved final, 4 missing player | Require exact final statistics; no extra paid calls | 2026-12-22 |
+| 43 | Match predictions against actual outcomes | 🟡 | PR #322 exact event/athlete grading; corrected append-only archive | Actual SQLite and recovery tests passed; release CI passed | 670/1115 due settled; original NHL cohort 101/101 | Original 216 IDs not available; current backlog unresolved | 2026-12-22 |
+| 44 | Import and analyze historical FanDuel contest CSVs | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 45 | Build a permanent historical PrizePicks results database | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 46 | Prevent duplicate records and incorrect player matching | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 47 | Automatically synchronize Cloudflare databases | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 48 | Track reliability of individual data sources | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 49 | Maximize existing data without additional paid API credits | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 50 | Eliminate injured and inactive players | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 51 | Improve slate-specific player projections | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 52 | Repair automatic slate detection and loading | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 53 | Improve FanDuel player ID matching | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 54 | Optimize salary-cap utilization | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 55 | Improve player exposure controls | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 56 | Improve lineup diversification | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 57 | Analyze projected player ownership | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 58 | Improve team stacking and player correlations | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 59 | Model tournament scoring distributions | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 60 | Analyze winning historical lineups | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 61 | Track lineup performance and ROI | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 62 | Improve late-swap functionality | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 63 | Validate roster formatting before CSV export | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 64 | Expand DraftKings compatibility | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 65 | Verify historical prediction accuracy | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 66 | Measure accuracy separately for every sport | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 67 | Measure accuracy separately for every prop category | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 68 | Compare predicted probabilities against actual outcomes | 🟢 | Paper forecast outcome comparison (worker/paper-test.js) | Paper scoring and prior-grade isolation tests passed; release CI passed | Standard forward primary: 54 settled, expected 53.74%, observed 46.30% | Comparison verified; predictive improvement not established | 2026-12-22 |
+| 69 | Calculate Brier scores and probability calibration | 🟢 | Brier, log loss and calibration bins (worker/paper-test.js) | Paper scoring regressions passed; release CI passed | Standard forward primary Brier 0.254183, log loss 0.701526; calibration bins reported | Metric calculation verified; no calibrated-model superiority claim | 2026-12-22 |
+| 70 | Perform out-of-sample historical backtesting | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 71 | Prevent future information from contaminating historical tests | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 72 | Identify systematic projection errors | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 73 | Recalibrate underperforming statistical models | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 74 | Compare LPPE against independent projection benchmarks | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 75 | Automatically refresh available research data | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 76 | Monitor GitHub for failed tests | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 77 | Monitor Cloudflare deployment failures | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 78 | Automatically detect stale or unavailable data sources | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 79 | Improve mobile loading speeds | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 80 | Repair CSV import and export regressions | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 81 | Create automatic database backups | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 82 | Establish reliable deployment rollback procedures | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 83 | Build a system health dashboard | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 84 | Generate daily model performance reports | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 85 | Improve the mobile application interface | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 86 | Create individual user accounts | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 87 | Implement secure authentication | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 88 | Protect API keys and sensitive information | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 89 | Verify commercial data licensing rights | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 90 | Verify Google Play eligibility | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 91 | Develop subscription management | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 92 | Create onboarding tutorials | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 93 | Complete security and performance testing | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |
+| 94 | Prepare the application for public release | 🔴 | Baseline audit pending | Not verified | Not verified | Pending inspection | 2026-12-10 |

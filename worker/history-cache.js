@@ -66,6 +66,10 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     if(!saved.has(canonical)||saved.get(canonical).time<v.time)saved.set(canonical,v);
   }
   const players=new Map();
+  // An empty response is a short retry cooldown, not a contradiction of
+  // still-fresh exact game history. Prefer nonempty logs, then recency.
+  const preferred=(next,old)=>!old || Number(!!next.log.games.length)>Number(!!old.log.games.length) ||
+    Boolean(next.log.games.length)===Boolean(old.log.games.length)&&next.time>old.time;
   // Share a fresh game log across events only when the provider confirmed the
   // exact sport, player ID and normalized name. Never renew its original TTL.
   for(const [id,item] of saved) {
@@ -73,12 +77,12 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     try{parts=JSON.parse(id);}catch{continue;}
     if(!Array.isArray(parts)||parts.length!==4)continue;
     const k=playerKey(parts[0],parts[2],parts[3]);
-    if(k&&k===verifiedKey(item.log)&&(!players.has(k)||players.get(k).time<item.time))players.set(k,item);
+    if(k&&k===verifiedKey(item.log)&&preferred(item,players.get(k)))players.set(k,item);
   }
   const cached=c=>{
     const item=saved.get(identity(c));
     const shared=players.get(lookupKey(c));
-    if(item&&validLog(item.log,c))return shared?.time>item.time?shared:item;
+    if(item&&validLog(item.log,c))return shared&&preferred(shared,item)?shared:item;
     return shared;
   };
   const pool=candidates.filter(c=>Date.parse(c.line.eventStart)>now && day.format(Date.parse(c.line.eventStart))===day.format(now) && c.price.until>now && c.price.spread<=.1 &&
@@ -141,7 +145,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
       }
       item={time:now,log};
       saved.set(id,item);
-      if(shared&&shared===verifiedKey(log))players.set(shared,item);
+      if(shared&&shared===verifiedKey(log)&&preferred(item,players.get(shared)))players.set(shared,item);
     }
     if(!item) continue;
     if(!seen.has(requestKey)) reused++;
@@ -172,4 +176,5 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   }
   return {calls,reused,assessed,...(misses.size?{misses:Object.fromEntries(misses)}:{})};
 }
+
 
