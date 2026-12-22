@@ -346,3 +346,35 @@ test("nightly cached replay covers NBA, NFL, CFB and NHL while preserving wrong-
  assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_settlements").get().n,4);
  d.sqlite.close();
 });
+
+
+test("timestamped checkpoint uses exact immutable forecast keys and the revision known at cutoff, not net counts",async()=>{
+ const {checkpointCohort,gradeCheckpoint,query}=await import("./paper-test.js");
+ const {propModelVersion}=await import("./prop-validation.js");
+ const d=db(),cut=gradeCheckpoint.asOf,capture=cut-8*3600000;
+ const old={...offer,eventStart:new Date(cut-7*3600000).toISOString(),observedAt:new Date(capture-1000).toISOString(),quoteExpiry:capture+60000};
+ const second={...old,line:3.5};
+ const third={...old,line:4.5};
+ await archivePaperForecasts(d,{topTen:[old,second,third]},capture);
+ const freshCapture=cut-4*3600000;
+ const fresh={...old,eventId:"newly-due",eventStart:new Date(cut-3*3600000).toISOString(),observedAt:new Date(freshCapture-1000).toISOString(),quoteExpiry:freshCapture+60000};
+ await archivePaperForecasts(d,{topTen:[fresh]},freshCapture);
+ const grade=d.sqlite.prepare("INSERT INTO pp_paper_settlements SELECT prediction_key,?,?,?,NULL FROM pp_paper_forecasts WHERE event_id=? AND line=?");
+ grade.run(cut-1,3,"win",old.eventId,old.line);
+ grade.run(cut+1,5,"win",old.eventId,second.line);
+ // The later contradictory revision reopens the previously settled exact key.
+ grade.run(cut+2,3,"loss",old.eventId,old.line);
+ grade.run(cut+3*3600000-1,3,"win",fresh.eventId,fresh.line);
+ const current=cut+3*3600000+1,rows=d.sqlite.prepare(query).all(propModelVersion);
+ assert.equal(rows.length,4);
+ const sample=rows.map(r=>r.line===old.line&&r.event_id===old.eventId?{...r,result:null}:r);
+ const baseline={asOf:cut,due:3,pending:2};
+ const expected={asOf:cut,status:"reconstructed_from_timestamped_archive",baselineDue:3,baselinePending:2,resolved:1,stillPending:1,reopened:1,newlyDue:1,newlyDueSettled:1,newlyDuePending:0};
+ assert.deepEqual(checkpointCohort(sample,current,baseline),expected);
+ assert.equal(checkpointCohort(sample,current,{...baseline,pending:3}).reason,"baseline_count_mismatch");
+ assert.equal(checkpointCohort([...sample,sample[0]],current,baseline).reason,"missing_or_duplicate_keys");
+ const {prediction_key,...missing}=sample[0];
+ assert.equal(checkpointCohort([missing,...sample.slice(1)],current,baseline).reason,"missing_or_duplicate_keys");
+ assert.doesNotMatch(JSON.stringify(expected),/prediction_key|Fixture Player|newly-due/);
+ d.sqlite.close();
+});

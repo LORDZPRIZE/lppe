@@ -90,3 +90,48 @@ export function leaders(ranked,candidates,now) {
     awaiting:select(o=>!(o.confirmedUntil>now)),agreement:select(o=>o.consensus.agree>0,byAgreement),
     movement:select(o=>Math.abs(o.priceMove?.delta)>=.02,byMove)};
 }
+
+
+// Scheduled comparison only. Join exact player, sport, event, start, market,
+// period, side and line; a changed line or replacement player is not a gain.
+// The existing snapshot holds the IDs; only aggregate transitions are public.
+import {retainedPairs} from "./sport-views.js";
+const pacificDay=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
+export function exactEvidenceCohort(offers,at){
+  const rows=new Map(),conflicts=new Set();
+  if(!Number.isSafeInteger(at)||!Array.isArray(offers))return {at,rows};
+  for(const o of offers){
+    const event=Date.parse(o?.eventStart),observed=Date.parse(o?.observedAt);
+    if(!o||o.tier!=="standard"||!o.sport||!o.eventId||!o.playerId||!o.player||!o.market||!o.period||
+       !["MORE","LESS"].includes(o.side)||!Number.isFinite(o.line)||!(event>at&&observed<=at&&at-observed<1800000)||
+       pacificDay.format(event)!==pacificDay.format(at)||retainedPairs(o,at).length<2)continue;
+    const name=String(o.player).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+    if(!name)continue;
+    const key=JSON.stringify([o.sport,String(o.eventId),event,String(o.playerId),name,o.market,o.period,o.side,o.line]);
+    const facts={history:Number.isInteger(o.history?.games)&&o.history.games>=4,
+      confirmed:Number.isFinite(o.confirmedUntil)&&o.confirmedUntil>at&&typeof o.clearance==="string"&&o.clearance.length>0&&
+        !o.blockers?.some(b=>["availability_hold","availability_unverified","player_id_conflict","ambiguous_player","injury_report_unavailable","refresh_failed"].includes(b))};
+    if(conflicts.has(key))continue;
+    const prior=rows.get(key);
+    if(prior&&(prior.history!==facts.history||prior.confirmed!==facts.confirmed)){
+      rows.delete(key);conflicts.add(key);continue;
+    }
+    rows.set(key,facts);
+  }
+  return {at,rows};
+}
+export function compareExactEvidence(before,after){
+  const scope="scheduled_supplemental_exact_two_book_standard_sides";
+  if(!before||!(before.at<after.at))return {scope,status:"baseline_only",afterAt:after.at,current:after.rows.size};
+  const overlap=[...before.rows.keys()].filter(k=>after.rows.has(k));
+  const transitions=field=>{
+    const beforeCount=overlap.filter(k=>before.rows.get(k)[field]).length;
+    const afterCount=overlap.filter(k=>after.rows.get(k)[field]).length;
+    return {before:beforeCount,after:afterCount,
+      gained:overlap.filter(k=>!before.rows.get(k)[field]&&after.rows.get(k)[field]).length,
+      lost:overlap.filter(k=>before.rows.get(k)[field]&&!after.rows.get(k)[field]).length};
+  };
+  return {scope,status:"compared",beforeAt:before.at,afterAt:after.at,baseline:before.rows.size,current:after.rows.size,
+    same:overlap.length,departed:before.rows.size-overlap.length,entered:after.rows.size-overlap.length,
+    history4Plus:transitions("history"),confirmed:transitions("confirmed")};
+}

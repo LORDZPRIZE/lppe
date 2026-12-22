@@ -11,7 +11,14 @@ export const start=Date.parse("2026-12-18T03:50:00Z");
 // Freeze the observed pre-refresh backlog. A rolling 72-hour count can increase
 // as other games age. First settlement distinguishes corrections from recovery.
 export const recoveryCutoff=Date.parse("2026-12-21T03:26:15.320Z");
-export const query=`SELECT sport,league,event_id,event_start,player,player_id,market,tier,side,line,captured_at,
+// A new, timestamped checkpoint, not a reconstruction of the older 216.
+// The immutable archive provides exact keys and grade revisions as of this time.
+export const gradeCheckpoint={asOf:Date.parse("2026-12-22T14:33:07.797Z"),due:1115,pending:445};
+export const query=`SELECT f.prediction_key,sport,league,event_id,event_start,player,player_id,market,tier,side,line,captured_at,
+ CASE WHEN f.captured_at<=${gradeCheckpoint.asOf} AND f.event_start<'${new Date(gradeCheckpoint.asOf-5*3600000).toISOString()}' THEN
+   (SELECT json_object('graded_at',s.graded_at,'actual',s.actual,'result',s.result) FROM pp_paper_settlements s
+    WHERE s.prediction_key=f.prediction_key AND s.graded_at<=${gradeCheckpoint.asOf}
+    ORDER BY s.graded_at DESC LIMIT 1) END AS checkpoint_grade,
  observed_at,market_probability AS p,books,verified,rank,result,actual,graded_at,
  CASE WHEN sport='hockey_nhl' AND graded_at IS NOT NULL THEN
    (SELECT MIN(s.graded_at) FROM pp_paper_settlements s WHERE s.prediction_key=f.prediction_key)
@@ -181,6 +188,37 @@ function sample(rows,now){
    books:breakdown(rows,r=>r.books>=3?"3+ books":r.books===2?"2 books":"1 book"),
    verification:breakdown(rows,r=>r.verified?"Verified":"Unverified")};
 }
+// Reconcile one frozen observation by exact archive key, never by aggregate
+// subtraction. A baseline count mismatch, missing key or malformed revision
+// is reported rather than manufacturing an improvement. Only counts leave D1.
+export function checkpointCohort(due,now,baseline=gradeCheckpoint) {
+ if(now<baseline.asOf)return null;
+ const unavailable=reason=>({asOf:baseline.asOf,status:"unavailable",reason,expectedDue:baseline.due,expectedPending:baseline.pending});
+ if(due.some(r=>typeof r.prediction_key!=="string"||!r.prediction_key)||
+    new Set(due.map(r=>r.prediction_key)).size!==due.length)return unavailable("missing_or_duplicate_keys");
+ const original=due.filter(r=>r.captured_at<=baseline.asOf&&Date.parse(r.event_start)<baseline.asOf-5*3600000);
+ const pending=new Set();
+ for(const r of original){
+   if(r.checkpoint_grade===undefined)return unavailable("missing_revision");
+   let grade;
+   try{grade=r.checkpoint_grade===null?null:JSON.parse(r.checkpoint_grade);}catch{return unavailable("invalid_revision");}
+   if(r.checkpoint_grade!==null&&(!grade||typeof grade!=="object"||!["win","loss","push","void"].includes(grade.result)||
+      !Number.isSafeInteger(grade.graded_at)||grade.graded_at>baseline.asOf))return unavailable("invalid_revision");
+   const expected=grade?.actual===r.line?"push":(grade?.actual>r.line)===(r.side==="MORE")?"win":"loss";
+   const settled=grade&&grade.graded_at>=Date.parse(r.event_start)&&
+     (grade.result==="void"||Number.isFinite(grade.actual)&&grade.result===expected);
+   if(!settled)pending.add(r.prediction_key);
+ }
+ if(original.length!==baseline.due||pending.size!==baseline.pending)return {...unavailable("baseline_count_mismatch"),
+   reconstructedDue:original.length,reconstructedPending:pending.size};
+ const originalKeys=new Set(original.map(r=>r.prediction_key));
+ const newlyDue=due.filter(r=>!originalKeys.has(r.prediction_key));
+ const resolved=original.filter(r=>pending.has(r.prediction_key)&&r.result).length;
+ const reopened=original.filter(r=>!pending.has(r.prediction_key)&&!r.result).length;
+ return {asOf:baseline.asOf,status:"reconstructed_from_timestamped_archive",baselineDue:original.length,
+   baselinePending:pending.size,resolved,stillPending:pending.size-resolved,reopened,
+   newlyDue:newlyDue.length,newlyDueSettled:newlyDue.filter(r=>r.result).length,newlyDuePending:newlyDue.filter(r=>!r.result).length};
+}
 export function report(rows,now){
  if(!Array.isArray(rows)||rows.length>10000)throw Error("Archive outside reporting bounds");
  const prior=new Set(),valid=[];
@@ -239,7 +277,7 @@ export function report(rows,now){
    else{entry.pending++;if(now-Date.parse(r.event_start)>72*3600000)entry.overdue++;}
    bySport.set(r.sport,entry);
  }
- const grading={recovery,bySport:[...bySport.values()].sort((a,b)=>b.pending-a.pending||a.sport.localeCompare(b.sport)),backlog:[...backlog.values()].sort((a,b)=>b.old-a.old||b.n-a.n).slice(0,15),due:due.length,graded:due.length-pending.length,pending:pending.length,
+ const grading={recovery,checkpoint:checkpointCohort(due,now),bySport:[...bySport.values()].sort((a,b)=>b.pending-a.pending||a.sport.localeCompare(b.sport)),backlog:[...backlog.values()].sort((a,b)=>b.old-a.old||b.n-a.n).slice(0,15),due:due.length,graded:due.length-pending.length,pending:pending.length,
    overdue:pending.filter(r=>now-Date.parse(r.event_start)>72*3600000).length,
    coverage:due.length?1-pending.length/due.length:null};
  return {grading,calibrationStudy:calibrationStudy(valid,now),model:propModelVersion,start,asOf:now,lastCapture:valid.at(-1)?.captured_at??null,rejected,disputed,tiers};
@@ -275,3 +313,4 @@ export async function paperReport(db,now=Date.now(),kv=null){
  cache={db,kv,time:now,value};
  return value;
 }
+
