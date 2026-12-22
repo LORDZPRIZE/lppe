@@ -285,3 +285,32 @@ test("a shared NHL missing-game roster request stays inside the existing reserva
    assert.ok(board.offers.filter(o=>o.sport===sport).every(o=>o.score===undefined));
  }
 });
+
+test("an explicit ambiguous-player response cools down the exact athlete for 30 minutes and frees the existing history slot",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const mem=new Map(),store={get:async k=>mem.get(k),put:async(k,v)=>mem.set(k,JSON.parse(v))};
+  const candidate=(pid=id,label=player,score=.66,at=now,game=event)=>({offer:{books:2,blockers:["history_unverified"]},sport,
+    line:{league:"NHL",player:label,playerId:pid,eventId:game,eventStart:start,market:quote.market,period:"Full game",
+      id:"projection",line:2.5,sides:[{side:"more",tier:"standard"}]},
+    price:{score,spread:.02,until:at+60000,prices:[{more:score},{more:score}]},
+    availability:{reason:"availability_unverified"}});
+  const a=candidate();
+  const first=await enrich([a],store,async()=>({failure:"ambiguous_player"}),now,1);
+  assert.equal(first.calls,1);assert.ok(a.offer.blockers.includes("ambiguous_player"));
+  const nextTime=now+900000;
+  t.mock.timers.setTime(nextTime);
+  const retry=candidate(id,player,.66,nextTime,"another-game");
+  const b=candidate("other","Other Skater",.61,nextTime);
+  const calls=[];
+  const result=await enrich([retry,b],store,async path=>{
+    calls.push(path);return {...log,player_id:"other",player_name:"Other Skater"};
+  },nextTime,1);
+  assert.equal(result.calls,1);assert.equal(calls.length,1);assert.match(calls[0],/Other%20Skater/);
+  assert.ok(retry.offer.blockers.includes("ambiguous_player"));assert.equal(retry.offer.history,undefined);
+  assert.equal(b.offer.history.games,20);assert.equal(b.offer.score,undefined);
+  const after=now+1800000;t.mock.timers.setTime(after);
+  const expired=candidate(id,player,.66,after);
+  const resumed=await enrich([expired],store,async()=>log,after,1);
+  assert.equal(resumed.calls,1);assert.equal(expired.offer.history.games,20);
+  assert.equal(expired.offer.score,undefined);
+});

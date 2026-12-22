@@ -62,6 +62,13 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   const samples=new Map(Array.isArray(rolling)?rolling.filter(e=>Array.isArray(e)&&typeof e[0]==="string"&&Array.isArray(e[1])&&
     e[1].every(r=>Array.isArray(r)&&typeof r[0]==="string"&&Array.isArray(r[1])&&r[1].length===2&&r[1].every(Number.isFinite))):[]);
   const initialSamples=new Map(samples);
+  // An explicit provider ambiguity is not player history. Suppress only
+  // the same exact athlete for one short interval; other athletes may use
+  // the already-allocated lookup. Never renew the interval on a cache hit.
+  const failureRows=entries.find(([id])=>id==="lookup-failures")?.[1]?.items;
+  const failures=new Map((Array.isArray(failureRows)?failureRows:[]).filter(e=>
+    Array.isArray(e)&&typeof e[0]==="string"&&Number.isFinite(e[1])&&e[1]<=now&&now-e[1]<1800000));
+
   // A valid but empty response is not six hours of player evidence. Retry
   // only in an already-budgeted slot after 30 minutes; nonempty logs retain
   // their original six-hour TTL and never acquire a renewed timestamp.
@@ -71,7 +78,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     Boolean(next.log.games.length)===Boolean(old.log.games.length)&&next.time>old.time;
   const saved=new Map();
   for(const [id,v] of entries) {
-    if(id==="rolling" || !Number.isFinite(v.time)||v.time>now||!Array.isArray(v.log?.games)||
+    if(id==="rolling" || id==="lookup-failures" || !Number.isFinite(v.time)||v.time>now||!Array.isArray(v.log?.games)||
       now-v.time>=(v.log.games.length?6*3600000:1800000))continue;
     let parts;
     try{parts=JSON.parse(id);}catch{continue;}
@@ -114,11 +121,12 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   // Finish evidence for every verification-ready player first, not just
   // the first one. Remaining slots rotate sports as before. Cache hits
   // consume no slots, and the caller's original limit is unchanged.
+  const cooling=c=>!cached(c)&&failures.has(lookupKey(c));
   const ready=lookupEligible.filter(c=>comparable(c) && c.availability.until>now && c.price.score>=.60 &&
-    !cached(c));
+    !cached(c)&&!cooling(c));
   const readyPlayers=new Set(ready.map(c=>lookupKey(c)??identity(c)));
   const leading=[...sports.slice(offset),...sports.slice(0,offset)].map(s=>
-    lookupEligible.find(c=>c.sport===s&&!cached(c)&&!readyPlayers.has(lookupKey(c)??identity(c)))).filter(Boolean);
+    lookupEligible.find(c=>c.sport===s&&!cached(c)&&!cooling(c)&&!readyPlayers.has(lookupKey(c)??identity(c)))).filter(Boolean);
   leading.sort((a,b)=>Number(!!comparable(b))-Number(!!comparable(a)));
   leading.unshift(...ready);
   const front=new Set(leading);
@@ -138,6 +146,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
       delete offer.score;delete offer.expiresAt;
     };
     if(rejected.has(shared??id)) {block(rejected.get(shared??id));continue;}
+    if(!item&&shared&&failures.has(shared)){block("ambiguous_player");continue;}
     if(!item && canLookup(c) && !seen.has(requestKey) && calls<limit) {
       // Game logs use the displayed name. Cross-check any returned ID rather
       // than assuming an odds-feed ID is a valid player path.
@@ -157,6 +166,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
       if(!validLog(log,c)) {
         const reason=log?.failure??(log?"history_identity_mismatch":"history_unavailable");
         misses.set(reason,(misses.get(reason)??0)+1);
+        if(reason==="ambiguous_player"&&shared){failures.delete(shared);failures.set(shared,now);}
         rejected.set(shared??id,reason);
         block(reason);
         continue;
@@ -194,6 +204,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   if(calls||rollingChanged) {
     const payload=[...saved].slice(-72);
     if(samples.size) payload.push(["rolling",{samples:[...samples].slice(-256)}]);
+    if(failures.size) payload.push(["lookup-failures",{items:[...failures].slice(-72)}]);
     try {await kv.put(key,JSON.stringify(payload),{expirationTtl:samples.size?90*86400:21600});}
     catch {console.log("History cache unavailable");}
   }

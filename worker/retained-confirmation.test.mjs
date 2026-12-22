@@ -41,3 +41,28 @@ test("expected, stale, wrong event, wrong club, adverse and failed reports stay 
     assert.equal(rows[0].confirmedUntil,undefined);
   }
 });
+
+test("scheduled retained college sides can reuse a current exact conference participation report without lineup or provider calls",async t=>{
+  t.mock.method(globalThis,"fetch",()=>assert.fail("provider call"));
+  const college={...offer,sport:"football_ncaaf",league:"CFB",playerId:"espn:12345",rosterIssue:"no_lineup_feed",
+    availabilityContext:{homeName:"Example State",awayName:"Example University"}};
+  const good={athlete:college.player,athleteId:"12345",conference:true,eventId:college.eventId,team:"EXS",
+    status:"Available",statusCategory:"available",sourceUpdatedAt:iso(-1000)};
+  const setup=(records,status="ok")=>({PRIZEPICKS_BOARD:{get:async key=>{
+    assert.ok(key.startsWith("availability/live/v1/"),"unexpected cache read "+key);
+    return {observedAt:iso(-1000),reports:{cfb:{status,records}}};
+  }}});
+  const rows=[college];await recheckRetainedAvailability(setup([good]),rows,now,new Set(rows));
+  assert.equal(rows[0].confirmedUntil,now+1799000);
+  assert.equal(rows[0].clearance,"Game report available");
+  assert.deepEqual(rows[0].blockers,["history_unverified","full_reassessment_required"]);
+  assert.equal(rows[0].score,undefined);
+  for(const records of [[],[{...good,conference:false}],[{...good,eventId:"other"}],
+    [{...good,sourceUpdatedAt:iso(-1800001)}],[{...good,status:"Probable",statusCategory:"probable"}],
+    [good,{...good,status:"Out",statusCategory:"out"}],[good,{...good,team:"OTHER"}]]) {
+    const r=[college];await recheckRetainedAvailability(setup(records),r,now,new Set(r));
+    assert.equal(r[0].confirmedUntil,undefined);
+  }
+  const readOnly=[college];await recheckRetainedAvailability(setup([good]),readOnly,now);
+  assert.equal(readOnly[0].confirmedUntil,undefined);
+});

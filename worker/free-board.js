@@ -74,19 +74,23 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
       // turn. Reuse it only on the scheduled writer and re-run the existing
       // exact-game confirmation rule, not the prediction model.
       const match=o.availabilityContext;
-      if(retained?.has(o)&&["NBA","NFL","NHL"].includes(o.league)&&
+      const rosterLeague=["NBA","NFL","NHL"].includes(o.league);
+      const conferenceLeague=["CFB","CBB","WCBB"].includes(o.league);
+      if(retained?.has(o)&&(rosterLeague||conferenceLeague)&&
         o.tier==="standard"&&o.books>=2&&o.quoteExpiry>now&&fresh(o.observedAt,now)&&
         Date.parse(o.eventStart)>now&&!(o.confirmedUntil>now)&&o.playerId&&o.eventId&&
         match?.homeName&&match?.awayName&&index.report.status==="ok"&&!index.malformed&&
         Array.isArray(index.report.records)&&!o.blockers?.some(b=>
           ["availability_hold","player_id_conflict","ambiguous_player","refresh_failed"].includes(b))) {
-        if(!rosters.has(o.sport)){
+        if(rosterLeague&&!rosters.has(o.sport)){
           let roster=null;
           try{roster=await env.PRIZEPICKS_BOARD.get("free-roster/v1/"+o.sport,"json");}
           catch{roster={failure:"cache unavailable"};}
           rosters.set(o.sport,roster);
         }
-        const roster=rosters.get(o.sport);
+        // College sports have no lineup request here. The same existing
+        // exact-event report gate may independently confirm participation.
+        const roster=rosterLeague?rosters.get(o.sport):null;
         // An explicit fresh game report is sufficient under the existing gate
         // even if no lineup was cached. A failed read or malformed lineup
         // stays blocked; an empty injury report cannot grant clearance.
