@@ -81,8 +81,20 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   // their original six-hour TTL and never acquire a renewed timestamp.
   // Apply the same nonempty-first rule while canonicalizing old numeric and
   // string event/player IDs, not only when sharing logs across events.
-  const preferred=(next,old)=>!old || Number(!!next.log.games.length)>Number(!!old.log.games.length) ||
-    Boolean(next.log.games.length)===Boolean(old.log.games.length)&&next.time>old.time;
+  const preferred=(next,old,expectedId)=>{
+    if(!old)return true;
+    const nonempty=Number(!!next.log.games.length)-Number(!!old.log.games.length);
+    if(nonempty)return nonempty>0;
+    // An exact athlete log is strictly better identity evidence than a
+    // name-only log. Do not let a newer name-only response shadow an exact
+    // nonempty sample, including when canonicalizing numeric/string IDs.
+    if(next.log.games.length && expectedId!=null && String(expectedId)) {
+      const matches=log=>log.player_id!=null && String(log.player_id)===String(expectedId);
+      const exact=Number(matches(next.log))-Number(matches(old.log));
+      if(exact)return exact>0;
+    }
+    return next.time>old.time;
+  };
   const saved=new Map();
   for(const [id,v] of entries) {
     if(id==="rolling" || id==="lookup-failures" || !Number.isFinite(v.time)||v.time>now||!Array.isArray(v.log?.games)||
@@ -92,7 +104,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     if(!Array.isArray(parts)||parts.length!==4)continue;
     const canonical=JSON.stringify([parts[0],String(parts[1]??""),String(parts[2]??""),parts[3]]);
     if(!validLog(v.log,{sport:parts[0],line:{player:parts[3],playerId:parts[2]}}))continue;
-    if(preferred(v,saved.get(canonical)))saved.set(canonical,v);
+    if(preferred(v,saved.get(canonical),parts[2]))saved.set(canonical,v);
   }
   const players=new Map();
   // Share a fresh game log across events only when the provider confirmed the
@@ -107,7 +119,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   const cached=c=>{
     const item=saved.get(identity(c));
     const shared=players.get(lookupKey(c));
-    if(item&&validLog(item.log,c))return shared&&preferred(shared,item)?shared:item;
+    if(item&&validLog(item.log,c))return shared&&preferred(shared,item,c.line.playerId)?shared:item;
     return shared;
   };
   const pool=candidates.filter(c=>Date.parse(c.line.eventStart)>now && day.format(Date.parse(c.line.eventStart))===day.format(now) && c.price.until>now && c.price.spread<=.1 &&

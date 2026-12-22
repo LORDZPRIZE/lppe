@@ -45,3 +45,45 @@ test("canonicalized numeric and string cache IDs prefer valid nonempty history o
   }
 });
 
+
+test("identical exact-athlete lineup duplicates do not hide current participation",()=>{
+  const current={team_abbr:"BOS",status:"confirmed",updated_at:iso(-5000),
+    players:[{player_id:"42",player_name:line.player,status:"confirmed",role:"starter"}]};
+  const roster=(...teams)=>({games:[{event_id:line.eventId,commence_time:line.eventStart,teams}]});
+  const injuries={status:"ok",observedAt:iso(-1000),records:[]};
+  const check=(...teams)=>confirmed(line,roster(...teams),injuries,now);
+  assert.equal(check(current,{...current,players:[{...current.players[0],player_id:42}]}).until,now+1795000);
+  for(const change of [{team_abbr:"MIA"},{status:"expected"},{updated_at:iso(-4000)},
+    {players:[{...current.players[0],role:"bench"}]},
+    {players:[{...current.players[0],player_id:"43"}]}]){
+    const result=check(current,current,{...current,...change});
+    assert.equal(result.until,undefined);
+  }
+  assert.equal(check(current,{...current,players:[{...current.players[0],role:"out"}]}).reason,"availability_hold");
+  assert.equal(check({...current,updated_at:iso(-1800001)},{...current,updated_at:iso(-1800001)}).until,undefined);
+  assert.equal(confirmed(line,roster(current,current),{...injuries,status:"error"},now).until,undefined);
+});
+
+test("name-only cache rows cannot shadow exact player research across events or canonical IDs",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const candidate={...line,line:2,league:"NBA",sides:[{side:"less",tier:"standard"}]};
+  const games=Array.from({length:20},(_,i)=>({event_id:"prior"+i,commence_time:iso(-(i+1)*86400000),
+    team_abbr:"BOS",status:"final",season_type:"regular",stats:{points:i%3===0?2:4}}));
+  const exact={time:now-120000,log:{sport_key:line.sport,player_name:line.player,player_id:42,games}};
+  const partial={time:now-60000,log:{sport_key:line.sport,player_name:line.player,games:games.slice(0,2)}};
+  const currentKey=JSON.stringify([line.sport,"123","42","testplayer"]);
+  for(const oldKey of [JSON.stringify([line.sport,123,42,"testplayer"]),JSON.stringify([line.sport,"other","42","testplayer"])]){
+    for(const rows of [[[oldKey,exact],[currentKey,partial]],[[currentKey,partial],[oldKey,exact]]]){
+      const offer={books:2,blockers:["history_unverified"]};
+      const result=await enrich([{line:candidate,sport:line.sport,offer,price:{score:.38,spread:.02,until:now+600000,
+        prices:[{more:.62},{more:.62}]},availability:{reason:"availability_unverified"}}],
+        {get:async()=>rows,put:async()=>{}},()=>assert.fail("unexpected history call"),now,0);
+      assert.equal(result.calls,0);
+      assert.equal(offer.history?.games,20);
+      assert.deepEqual(offer.history.rates.map(w=>w.n),[5,10,15,20]);
+      assert.equal(offer.history.rates.at(-1).pushes,7);
+      assert.ok(offer.blockers.includes("push_possible"));
+      assert.equal(offer.score,undefined);
+    }
+  }
+});
