@@ -320,7 +320,7 @@ export function rotateTargets(previous,slot,width,last={}) {
 export function targetedEvidence(previous,sport,slot) {
   const league=Object.keys(feeds).find(k=>feeds[k]===sport);
   const candidates=(previous?.offers??[]).filter(o=>o.sport===sport && o.tier==="standard" &&
-    !o.marketResearch && o.playerId && o.eventId && (o.consensus?.n??o.books)>=2 &&
+    !o.marketResearch && o.line%1===.5 && o.playerId && o.eventId && (o.consensus?.n??o.books)>=2 &&
     Date.parse(o.eventStart)>slot && Date.parse(o.eventStart)<=slot+2*3600000 &&
     !o.blockers?.some(b=>["availability_hold","player_id_conflict","ambiguous_player"].includes(b)));
   if(["nba","nhl","nfl"].includes(league)&&candidates.some(o=>
@@ -678,10 +678,12 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         } else {
           Object.assign(offer,evaluate(line,price,availability,null,Date.now()));
           if(league==="nba"&&contextHold(line,gameHolds)) {availability.reason="availability_hold";offer.blockers=[...new Set([...offer.blockers,"availability_hold"])];}
-          // Keep both directions for exact two-book research. History-cache
-          // grants provider lookup slots only to the original favored pool.
-          if((price.score>.5 || (price.prices.length>=2 && Number.isFinite(price.score) && line.playerId && line.id)) &&
-            offer.tier==="standard" && line.line%1===.5)
+          // Preserve push-aware last-game evidence for exact two-book Standard
+          // integer lines as well. They are cache-only research; evaluate()
+          // still blocks push-possible lines and cannot publish an approval.
+          const exactResearch=price.prices.length>=2 && Number.isFinite(price.score) && line.playerId && line.id;
+          if(offer.tier==="standard" &&
+            (line.line%1===.5 ? price.score>.5 || exactResearch : Number.isInteger(line.line) && exactResearch))
             candidates.push({offer,line,sport,price,availability});
         }
         if(line.expanded)offer.marketResearch=true;

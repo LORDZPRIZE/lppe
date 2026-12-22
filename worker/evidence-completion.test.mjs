@@ -155,3 +155,45 @@ test("an NBA near-start exact candidate missing both history and roster can use 
  assert.equal(targetedEvidence({offers:[{...q,eventStart:iso(3*3600000)}]},s,now),null);
  assert.equal(targetedEvidence({offers:[{...q,books:1,consensus:{n:1}}]},s,now),null);
 });
+
+test("integer Standard lines share exact cached last-game history and preserve push accounting without approval",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const f=fixture({prior:{...quote,blockers:["availability_unverified"]},records:[]});
+ const key=JSON.stringify([sport,event,id,"fixtureplayer"]);
+ const withPush={...log,games:log.games.map((g,i)=>i<4?{...g,stats:{shots_on_goal:3}}:g)};
+ f.kv.set("free-history/v1",[[key,{time:now-60000,log:withPush}]]);
+ const alternate=odds.map(g=>({...g,bookmakers:g.bookmakers.map(b=>({...b,markets:b.markets.map(m=>({...m,
+   outcomes:m.outcomes.flatMap(o=>[o,{...o,point:3,book_outcome_id:o.book_outcome_id+"3"}])}))}))}));
+ t.mock.method(globalThis,"fetch",async url=>{f.calls.push(new URL(url).pathname);assert.match(String(url),/\/odds\?/);return Response.json(alternate)});
+ await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,"coverage");
+ const rows=f.kv.get("free-board/v1").offers.filter(o=>o.line===3);
+ assert.equal(rows.length,2);
+ assert.equal(f.calls.length,1);
+ const [more,less]=["MORE","LESS"].map(side=>rows.find(o=>o.side===side));
+ for(const row of [more,less]){
+   assert.equal(row.history?.games,20);
+   assert.deepEqual(row.history.rates.map(r=>r.n),[5,10,15,20]);
+   assert.ok(row.blockers.includes("push_possible"));
+   assert.equal(row.score,undefined);
+   assert.equal(row.confirmedUntil,undefined);
+ }
+ for(const r of more.history.rates) {
+   const l=less.history.rates.find(v=>v.n===r.n);
+   assert.equal(r.pushes,4);assert.equal(l.pushes,r.pushes);
+   assert.equal(r.hits+l.hits+r.pushes,r.n);
+ }
+});
+
+test("integer lines cannot reserve optional evidence or spend a history lookup, even on the favored side",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const offer={books:2,blockers:["push_possible"]};
+ const line={league:"NHL",player,playerId:id,eventId:event,eventStart:start,market:quote.market,period:"Full game",
+   id:"projection",line:3,sides:[{side:"more",tier:"standard"}]};
+ const result=await enrich([{offer,line,sport,price:{score:.64,spread:.02,until:now+60000,prices:[{more:.64},{more:.64}]},
+   availability:{reason:"availability_unverified"}}],{get:async()=>[],put:async()=>{}},
+   ()=>assert.fail("integer research spent a provider lookup"),now,3);
+ assert.equal(result.calls,0);assert.equal(offer.history,undefined);
+ const {targetedEvidence}=await import("./free-board.js");
+ assert.equal(targetedEvidence({offers:[{...quote,line:3,blockers:["push_possible","history_unverified"]}]},sport,now),null);
+ assert.equal(targetedEvidence({offers:[{...quote,line:3,history:{games:20},rosterIssue:"game_not_listed",blockers:["push_possible"]}]},sport,now),null);
+});
