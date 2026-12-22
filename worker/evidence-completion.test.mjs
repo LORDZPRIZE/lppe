@@ -94,3 +94,64 @@ test("a new exact log is shared within one scan but never across conflicting ath
  assert.equal(high.offer.history.games,20);assert.equal(low.offer.history.games,20);
  assert.equal(different.offer.history,undefined);assert.equal(low.offer.score,undefined);
 });
+
+test("NBA rolling research never manufactures a last-20 window by joining nonoverlapping segments",async()=>{
+ const {rollingNBA}=await import("./prop-insights.js");
+ const {splits}=await import("./prop-insights.js");
+ const kv=new Map(),writes=[];
+ const store={get:async k=>kv.get(k),put:async(k,v)=>{writes.push(k);kv.set(k,JSON.parse(v));}};
+ const games=(start,n)=>Array.from({length:n},(_,i)=>({date:iso(-(start+i)*86400000),minutes:30,values:[i+start,1,2,3]}));
+ const p={id:"nba-athlete",team:"BOS",player:"Fixture Player",games:games(25,20)};
+ await rollingNBA([p],store,now,String);
+ p.games=games(1,6);
+ await rollingNBA([p],store,now,String);
+ assert.equal(p.rolling30.length,6);
+ assert.deepEqual(splits(p.rolling,"MORE",10.5).map(x=>x.n),[5]);
+ // A matching adjacent overlapping sample does extend the window.
+ p.games=games(5,15);
+ await rollingNBA([p],store,now,String);
+ assert.equal(p.rolling30.length,19);
+ // An older overlapping sample that disagrees cannot overwrite the latest
+ // segment or append additional unverified games.
+ p.games=games(18,10);p.games[0].values[0]=999;
+ await rollingNBA([p],store,now,String);
+ assert.equal(p.rolling30.length,0);
+ assert.deepEqual(splits(p.rolling,"MORE",10.5),[]);
+ // Current duplicate disagreement prevents a rate spanning that game.
+ p.games=[...games(1,20),{...games(4,1)[0],values:[999,1,2,3]}];
+ await rollingNBA([p],store,now,String);
+ assert.equal(p.rolling30.length,3);
+ p.games=[];
+ await rollingNBA([p],store,now,String);
+ assert.equal(p.rolling30.length,0);
+ assert.ok(writes.every(k=>k==="nba/rolling-splits/v2"));
+});
+
+test("exact history-window acceptance compares valid 5/10/15/20-game rates rather than inferring them from a short gate sample",async()=>{
+ const {exactEvidenceCohort,compareExactEvidence}=await import("./prop-audit.js");
+ const base={...quote,observedAt:iso(-5000),quotes:["fanduel","draftkings"].map(book=>({book,over:-140,under:120,more:.56,at:iso(-1000)}))};
+ const rates=[5,10,15,20].map(n=>({n,hits:n-1,pushes:1}));
+ const prior=[{...base,history:{games:6,rates:rates.slice(0,1)}}];
+ const next=[{...base,history:{games:6,rates}}];
+ const b=exactEvidenceCohort(prior,now),a=exactEvidenceCohort(next,now+1000);
+ const comparison=compareExactEvidence(b,a);
+ assert.deepEqual(comparison.historyWindows["5"],{before:1,after:1,gained:0,lost:0});
+ for(const n of [10,15,20])assert.deepEqual(comparison.historyWindows[String(n)],{before:0,after:1,gained:1,lost:0});
+ assert.deepEqual(comparison.currentHistoryWindows,{"5":1,"10":1,"15":1,"20":1});
+ const bad={...base,history:{games:20,rates:[...rates,{n:20,hits:25,pushes:0}]}};
+ const invalid=compareExactEvidence(null,exactEvidenceCohort([bad],now+1000));
+ assert.equal(invalid.currentHistoryWindows["20"],0);
+ assert.equal(invalid.currentHistoryWindows["15"],1);
+ assert.equal(compareExactEvidence(null,exactEvidenceCohort([base],now+1000)).currentHistoryWindows["5"],0);
+ assert.doesNotMatch(JSON.stringify(comparison),/Fixture Player|p1/);
+});
+
+test("an NBA near-start exact candidate missing both history and roster can use the already-reserved optional lineup slot",async()=>{
+ const {targetedEvidence}=await import("./free-board.js");
+ const s="basketball_nba";
+ const q={...quote,sport:s,league:"NBA",blockers:["history_unverified","availability_unverified"],rosterIssue:"lineup_expected",reference:.64};
+ assert.equal(targetedEvidence({offers:[q]},s,now),"roster");
+ assert.equal(targetedEvidence({offers:[{...q,blockers:["availability_hold"]}]},s,now),null);
+ assert.equal(targetedEvidence({offers:[{...q,eventStart:iso(3*3600000)}]},s,now),null);
+ assert.equal(targetedEvidence({offers:[{...q,books:1,consensus:{n:1}}]},s,now),null);
+});

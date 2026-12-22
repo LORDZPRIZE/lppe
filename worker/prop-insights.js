@@ -127,22 +127,42 @@ export function assists(points,goals) {
 // Reuse only prior completed samples for the same player and club. Keep
 // verification on its original short window. No roster evidence is retained.
 export async function rollingNBA(players,kv,now,code) {
-  const key="nba/rolling-splits/v1";
+  // v1 could union disjoint windows. Retain it for rollback/audit, but do
+  // not assert that its accumulated sample represents consecutive games.
+  const key="nba/rolling-splits/v2";
   const saved=await kv.get(key,"json")??[];
   const recent=t=>t<now&&now-t<90*86400000;
   const index=new Map(saved.map(([id,rows])=>[id,new Map(rows.filter(([t])=>recent(t)))]).filter(([,m])=>m.size));
   for(const p of players) {
+    p.rolling30=[];p.rolling=[];
     if(!p.id||!p.team) continue;
-    const id=JSON.stringify([p.id,code(p.team)]),rows=index.get(id)??new Map();
+    const id=JSON.stringify([String(p.id),code(p.team)]),prior=index.get(id)??new Map(),rows=new Map();
     for(const g of p.games??[]) {
       const t=Date.parse(g.date);
-      if(!recent(t)||!(g.minutes>0)||g.values?.length!==4||!g.values.every(Number.isFinite)) continue;
+      if(!recent(t)||!Number.isFinite(g.minutes)||!(g.minutes>0&&g.minutes<=68)||g.values?.length!==4||!g.values.every(Number.isFinite)) continue;
       if(rows.has(t)&&JSON.stringify(rows.get(t))!==JSON.stringify(g.values)) rows.set(t,null);
       else rows.set(t,g.values);
     }
+    if(!rows.size) continue;
+    const overlap=[...rows].filter(([t])=>prior.has(t));
+    const conflict=[...rows.values()].some(v=>v===null);
+    // Only extend a same-athlete/club sample with a positively matching
+    // completed game and no conflicting overlapping values. Never bridge
+    // an unobserved stretch of the season or refresh timestamps.
+    if(!conflict&&overlap.length&&overlap.every(([t,v])=>v&&JSON.stringify(v)===JSON.stringify(prior.get(t)))) {
+      for(const [t,v] of prior) if(!rows.has(t)&&v)rows.set(t,v);
+    } else if(prior.size&&Math.max(...prior.keys())>Math.max(...rows.keys())) {
+      // An older nonmatching shard cannot replace a newer observed sample.
+      // Do not publish either chain for this pass without fresh agreement.
+      p.rolling30=[];p.rolling=[];
+      continue;
+    }
     const latest=[...rows].sort(([a],[b])=>b-a).slice(0,30);
-    index.set(id,new Map(latest));
-    p.rolling30=latest.map(([,v])=>v).filter(Boolean).reverse();
+    // Do not label older rows beyond a conflicting game as the last N.
+    const boundary=latest.findIndex(([,v])=>v===null);
+    const usable=boundary<0?latest:latest.slice(0,boundary);
+    index.set(id,new Map(usable));
+    p.rolling30=usable.map(([,v])=>v).reverse();
     p.rolling=p.rolling30.slice(-20);
   }
   if(players.length) await kv.put(key,JSON.stringify([...index].map(([k,m])=>[k,[...m]])),{expirationTtl:90*86400});
