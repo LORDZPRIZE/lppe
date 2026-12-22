@@ -16,6 +16,7 @@ import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {slotHasFreeQuota,latestLiveAvailability,latestLiveAvailabilitySnapshot,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team,canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
 import {readPropResearchFeed} from "./prop-research-feed.js";
+import {exactEvidenceCohort,compareExactEvidence} from "./prop-audit.js";
 
 const key="free-board/v1",checkpointKey="free-board/partial-v1";
 const feeds={...PROPLINE_SPORTS,esports:"esports"};
@@ -798,13 +799,15 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     const priorHolds=await env.PRIZEPICKS_BOARD.get("roster-holds/v1","json");
     for(const [k,v] of Object.entries(priorHolds??{})) if(!holds[k]) holds[k]=v;
   }
-  let lastSportsGameOdds;
+  let lastSportsGameOdds,priorEvidence;
   try {
     const prior=previous??await env.PRIZEPICKS_BOARD.get(key,"json");
     lastSportsGameOdds=prior?.lastSportsGameOdds??
       (prior?.historyStats?.sportsGameOdds&&!["idle","not_configured"].includes(prior.historyStats.sportsGameOdds.status)?
         {...prior.historyStats.sportsGameOdds,checkedAt:prior.checkedAt}:undefined);
     if(Array.isArray(prior?.offers)) {
+      try {if(Number.isSafeInteger(prior.evidenceMeasuredAt))priorEvidence=exactEvidenceCohort(prior.offers,prior.evidenceMeasuredAt);}
+      catch {console.log("Prior evidence comparison unavailable");}
       if(!focus){
         const failed=new Set(Object.entries(feeds).filter(([l])=> /failed|timeout|unavailable|unexpected odds format|^HTTP 5/.test(reports[l]??"") || reports[l]==="cooldown").map(([,s])=>s));
         const fetched=new Set(offers.map(o=>o.sport));
@@ -831,7 +834,12 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     } catch { /* Optional rotation metadata must not prevent publication. */ }
   }
   historyStats.sportsGameOdds=sgo??{status:env.SPORTSGAMEODDS_API_KEY?"idle":"not_configured"};
+  const evidenceMeasuredAt=Date.now();
+  let evidenceComparison;
+  try {evidenceComparison=compareExactEvidence(priorEvidence,exactEvidenceCohort(offers,evidenceMeasuredAt));}
+  catch {console.log("Exact evidence comparison unavailable");}
   const snapshot={checkedAt,offers,reports,slot,historyStats,lastSportsGameOdds,focus,rotation,coverageChecks,rotationCheck,
+    evidenceMeasuredAt,evidenceComparison,
     todaySportEnds:todaySportEnds({todaySportEnds:priorToday,offers},slot),quota:{freeHeadroom:headroom===true},version:4};
   try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
   catch {console.log("Roster supplement unavailable");}
@@ -909,7 +917,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
-    checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
+    checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?snapshot.historyStats:null,evidenceComparison:live?snapshot.evidenceComparison:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
 
 
