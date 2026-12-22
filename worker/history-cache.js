@@ -34,10 +34,17 @@ function rollingResearchWindows(samples,line,sport,log,club,now) {
   }
   if(!fresh.size) return;
   const prior=samples.get(k)??[];
-  const oldest=Math.min(...[...fresh.values()].map(([t])=>t));
-  // Only chain overlapping logs. Do not bridge unobserved schedule gaps.
-  if(prior.some(([id,[t,v]])=>fresh.get(id)?.[0]===t && fresh.get(id)[1]===v) &&
-     prior.every(([id,[t,v]])=>!dnp.has(id)&&(!fresh.has(id)||(fresh.get(id)[0]===t&&fresh.get(id)[1]===v))))
+  const times=[...fresh.values()].map(([t])=>t),oldest=Math.min(...times),newest=Math.max(...times);
+  const priorTimes=prior.map(([,v])=>v[0]),priorOldest=Math.min(...priorTimes),priorNewest=Math.max(...priorTimes);
+  const priorIndex=new Map(prior),agrees=(pair,t,v)=>pair?.[0]===t&&pair[1]===v;
+  // One agreeing game is not enough if either observed sample omits a
+  // known played game inside their overlapping date ranges. Do not invent
+  // a consecutive extended window by jumping over that known gap.
+  if(prior.some(([id,[t,v]])=>agrees(fresh.get(id),t,v)) &&
+     prior.every(([id,[t,v]])=>!dnp.has(id)&&
+       (fresh.has(id)||t>=oldest&&t<=newest?agrees(fresh.get(id),t,v):true)) &&
+     [...fresh].every(([id,[t,v]])=>
+       (priorIndex.has(id)||t>=priorOldest&&t<=priorNewest?agrees(priorIndex.get(id),t,v):true)))
     for(const [id,[t,v]] of prior) if(t<oldest && now-t<=180*86400000 && !fresh.has(id) &&
       id!==String(line.eventId)) fresh.set(id,[t,v]);
   const rows=[...fresh].sort((a,b)=>b[1][0]-a[1][0]).slice(0,30);
@@ -50,9 +57,9 @@ function rollingResearchWindows(samples,line,sport,log,club,now) {
 export function rollingRates(samples,line,sport,log,club,now) {
   return rollingResearchWindows(samples,line,sport,log,club,now)?.find(w=>w.n===30);
 }
-function priority(c) {
-  const best=c.price.score>=.60&&c.offer.books>=2;
-  return (best&&c.availability.until?8:best?4:0)+(c.availability.until?2:0)+(c.offer.books>=2?1:0)+c.price.score;
+function priority(c,now) {
+  const best=c.price.score>=.60&&c.offer.books>=2,active=c.availability.until>now;
+  return (best&&active?8:best?4:0)+(active?2:0)+(c.offer.books>=2?1:0)+c.price.score;
 }
 export async function enrich(candidates,kv,lookup,now,limit=3) {
   let cache=[];
@@ -109,7 +116,22 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   // player log is still applied to every eligible market for that player.
   const comparable=c=>c.offer.books>=2 && !c.line.expanded && c.line.id &&
     !c.offer.blockers?.includes("books_disagree");
-  const eligible=pool.sort((a,b)=>Number(!!comparable(b))-Number(!!comparable(a))||priority(b)-priority(a));
+  // Below the verification threshold, prefer the exact athlete whose one
+  // log can help the most distinct two-book Standard research sides. The
+  // primary clearance/verification-ready priority and sport rotation remain
+  // unchanged; duplicate rows and already-cached players add no benefit.
+  const coverage=new Map();
+  for(const c of pool) {
+    const k=lookupKey(c),l=c.line;
+    if(!k||!l.eventId||!comparable(c)||l.sides[0].tier!=="standard"||cached(c))continue;
+    if(!coverage.has(k))coverage.set(k,new Set());
+    coverage.get(k).add(JSON.stringify([String(l.eventId),Date.parse(l.eventStart),l.market,l.period,l.line,l.sides[0].side]));
+  }
+  const breadth=c=>coverage.get(lookupKey(c))?.size??0;
+  const researchOnly=c=>comparable(c)&&!(c.availability.until>now)&&c.price.score<.60;
+  const eligible=pool.sort((a,b)=>Number(!!comparable(b))-Number(!!comparable(a))||
+    Math.floor(priority(b,now))-Math.floor(priority(a,now))||
+    (researchOnly(a)&&researchOnly(b)?breadth(b)-breadth(a):0)||priority(b,now)-priority(a,now));
   // Unfavored and push-possible sides can use exact cached player logs
   // for research but never compete for an existing provider lookup.
   const canLookup=c=>c.price.score>.5 && c.line.line%1===.5;

@@ -152,8 +152,11 @@ export async function supplement(env,league,lines,quotes,slot,now) {
 // The coordinator already reserved one read for each targeted slot.
 // On ordinary UTC days: 576 injury + 23*16 full + 35 targeted + 2 evening
 // fallback + 19 optional = 1000. No optional reads on DST transitions.
-export async function extraTarget(storage,slot,available) {
-  if(available<2||!storage?.transaction||slot%900000)return false;
+export async function extraTarget(storage,slot,available,{evidence=false}={}) {
+  // A second sport is necessary only for a second odds request. A planned
+  // same-sport evidence read can instead consume this very same reservation.
+  // The writer still requires live free headroom after the base odds read.
+  if(available<1||available<2&&!evidence||!storage?.transaction||slot%900000)return false;
   const date=new Date(slot).toISOString().slice(0,10);
   const utc=Date.parse(date+"T00:00:00Z");
   const hour=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Los_Angeles",hour:"2-digit",hourCycle:"h23"});

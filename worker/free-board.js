@@ -363,10 +363,44 @@ export function targetedEvidence(previous,sport,slot) {
   return null;
 }
 
+// Aggregate observations of the already-read lineup payload. In particular,
+// a same-start alternate ID is only a diagnostic hint, never a match or
+// positive participation evidence. No raw game/player IDs leave this scope.
+export function rosterObservation(lines,roster,scheduled,now) {
+  const source=scheduled?"scheduled":"cache",today=rotationDay.format(now);
+  const odds=new Map();
+  for(const l of lines) {
+    const start=Date.parse(l.eventStart);
+    if(l.eventId==null||!String(l.eventId)||!(start>now)||rotationDay.format(start)!==today||
+      !l.sides?.some(s=>s.tier==="standard"))continue;
+    odds.set(JSON.stringify([String(l.eventId),start]),[String(l.eventId),start]);
+  }
+  const base={source,evaluatedAt:new Date(now).toISOString(),oddsGames:odds.size};
+  if(roster?.failure)return {...base,status:"failed"};
+  if(roster==null)return {...base,status:"unavailable"};
+  if(!Array.isArray(roster.games)||roster.games.some(g=>!g||typeof g!=="object"||
+     g.event_id==null||!String(g.event_id)))return {...base,status:"malformed"};
+  const games=new Map(),starts=new Set();
+  for(const g of roster.games) {
+    const id=String(g.event_id),t=Date.parse(g.commence_time);
+    if(!games.has(id))games.set(id,[]);
+    games.get(id).push(g.commence_time==null?null:t);
+    if(Number.isFinite(t))starts.add(t);
+  }
+  const counts={providerGames:games.size,matchedEvents:0,timeConflicts:0,missingEvents:0,sameStartOtherId:0};
+  for(const [id,start] of odds.values()) {
+    const listed=games.get(id);
+    if(!listed){counts.missingEvents++;if(starts.has(start))counts.sameStartOtherId++;}
+    else if(listed.some(t=>t!==null&&t!==start))counts.timeConflicts++;
+    else counts.matchedEvents++;
+  }
+  return {...base,status:games.size?"listed":"empty",...counts};
+}
+
 // One coordinated poll per selected slot. Never use the synthetic DFS price
 // as independent evidence. Store only the selections, not the book payload.
 export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,initialHeadroom=false,oddsOnly=false,width=1,useSGO=false,rosterRefresh=false}={}) {
-  const reports={},offers=[],holds={};
+  const reports={},offers=[],holds={},rosterCoverage={};
   const checkedAt=new Date(Date.now()).toISOString();
   const candidates=[],coverageChecks=[];
   let headroom=initialHeadroom,shardFailure=false;
@@ -381,8 +415,9 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     // cannot monopolize the next quarter hour when its snapshot is unchanged.
     try {last=await storage.get("coverage:last")??{};} catch {}
     const available=rotateTargets(previous,slot,9,last).targets;
-    if(await extraTarget(storage,slot,available.length).catch(()=>false)) {
-      evidencePlan=targetedEvidence(previous,available[0],slot);
+    const plan=available.length?targetedEvidence(previous,available[0],slot):null;
+    if(await extraTarget(storage,slot,available.length,{evidence:!!plan}).catch(()=>false)) {
+      evidencePlan=plan;
       if(evidencePlan==="roster")rosterSport=available[0];
       if(!evidencePlan)width=2;
       else width=1; // Never also take the second odds read.
@@ -463,6 +498,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         if(result.sgo)sgo=result.sgo;
         reports[league]=result.report;
         if(result.holds) holds[league]=result.holds;
+        if(result.rosterCoverage) rosterCoverage[league]=result.rosterCoverage;
         for(const c of result.candidates) {
           const offer=result.offers[c.index];
           if(offer) candidates.push({offer,line:c.line,sport,price:{...c.price,prices:offer.quotes??[]},availability:c.availability});
@@ -526,6 +562,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
           if(!requestRoster) roster=await env.PRIZEPICKS_BOARD.get(rosterKey,"json");
           else if(roster?.games) await env.PRIZEPICKS_BOARD.put(rosterKey,JSON.stringify(roster),{expirationTtl:3600});
         } catch { /* No confirmation without evidence. */ }
+        rosterCoverage[league]=rosterObservation(lines,roster,requestRoster,Date.now());
       }
       // Keep explicit inactive declarations separate from injury report timestamps.
       if(roster?.games) {
@@ -728,7 +765,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   }
   if(only) {
     const index=new Map(offers.map((o,i)=>[o,i]));
-    return {offers,sgo,report:reports[only]??"unavailable",holds:holds[only],headroom,evidenceRead,
+    return {offers,sgo,report:reports[only]??"unavailable",holds:holds[only],rosterCoverage:rosterCoverage[only],headroom,evidenceRead,
       resumeAt:Number(await storage.get("propLineResume")??0),
       candidates:candidates.map(({offer,line,price,availability})=>{
         const {rolling,...compactLine}=line,{prices,...compactPrice}=price;
@@ -813,6 +850,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   const historyLimit=focus?(evidencePlan==="history"&&headroom&&!shardFailure?1:0):reserved?1:3-exploration;
   const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),historyLimit);
   historyStats.exploration=exploration;
+  historyStats.rosterCoverage={...previous?.historyStats?.rosterCoverage,...rosterCoverage};
   if(evidencePlan)Object.assign(historyStats,{evidenceRefresh:evidencePlan,evidenceAttempted:evidenceRead});
 
   candidates.length=0;

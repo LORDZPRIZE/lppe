@@ -314,3 +314,97 @@ test("an explicit ambiguous-player response cools down the exact athlete for 30 
   assert.equal(resumed.calls,1);assert.equal(expired.offer.history.games,20);
   assert.equal(expired.offer.score,undefined);
 });
+
+test("the existing optional evidence reservation is usable with a single eligible sport, never without quota headroom",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  for(const [reserved,headroom] of [[true,true],[true,false],[false,true]]){
+    const prior={...quote,history:{games:20},rosterIssue:"game_not_listed",blockers:["availability_unverified"]};
+    const f=fixture({prior,records:[]});
+    if(reserved)f.storage.set("coverageReads",{day:"2026-12-22",slot,count:1});
+    const headers=headroom?{"X-Daily-Limit":"1000","X-Daily-Remaining":"100"}:{};
+    const lineup={games:[{event_id:event,commence_time:start,teams:[{team_abbr:"BOS",updated_at:iso(-1000),
+      status:"confirmed",players:[{player_id:id,player_name:player,status:"confirmed",role:"active"}]}]}]};
+    t.mock.method(globalThis,"fetch",async url=>{
+      const path=new URL(url).pathname;f.calls.push(path);
+      if(path.endsWith("/odds"))return Response.json(odds,{headers});
+      if(path.endsWith("/lineups"))return Response.json(lineup,{headers});
+      assert.fail("unexpected provider request "+path);
+    });
+    await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,"coverage");
+    const expected=reserved&&headroom;
+    assert.deepEqual(f.calls,[`/v1/sports/${sport}/odds`,...(expected?[`/v1/sports/${sport}/lineups`]:[])]);
+    const rows=f.kv.get("free-board/v1").offers;
+    assert.equal(rows.length,2);
+    for(const row of rows)assert.equal(row.confirmedUntil>now,expected);
+    assert.equal(f.kv.get("free-board/v1").historyStats.evidenceAttempted??false,expected);
+  }
+});
+
+test("rolling history rejects a known missing played game inside overlapping log date ranges",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const key=JSON.stringify([sport,event,id,"fixtureplayer"]);
+  const mem=new Map(),store={get:async k=>mem.get(k),put:async(k,v)=>mem.set(k,JSON.parse(v))};
+  const candidate=()=>({offer:{books:2,blockers:[]},sport,
+    line:{league:"NHL",player,playerId:id,eventId:event,eventStart:start,market:quote.market,period:"Full game",
+      id:"projection",line:2.5,sides:[{side:"more",tier:"standard"}]},
+    price:{score:.64,spread:.02,until:now+60000,prices:[{more:.64},{more:.64}]},
+    availability:{club:"BOS",until:now+60000}});
+  const games=Array.from({length:24},(_,i)=>({...log.games[0],event_id:"known"+i,commence_time:iso(-(i+1)*86400000),
+    stats:{shots_on_goal:i%3?4:1}}));
+  const prior={...log,games:games.slice(4)};
+  mem.set("free-history/v1",[[key,{time:now-60000,log:prior}]]);
+  await enrich([candidate()],store,()=>assert.fail("unexpected provider lookup"),now,0);
+  const rolling=mem.get("free-history/v1").find(([id])=>id==="rolling");
+  for(const [sample,extend] of [[games.slice(0,10),true],[games.slice(0,10).filter((g,i)=>i!==6),false],
+    // Reverse: current has a game absent in the old overlapping segment.
+    [games.slice(0,10).map((g,i)=>i===6?{...g,event_id:"different-event"}:g),false]]){
+    const current={...log,games:sample};
+    mem.set("free-history/v1",[[key,{time:now-25000,log:current}],rolling]);
+    const c=candidate();const result=await enrich([c],store,()=>assert.fail("unexpected provider lookup"),now,0);
+    assert.equal(result.calls,0);
+    assert.equal(c.offer.history.games,sample.length);
+    assert.equal(c.offer.history.rates.some(w=>w.n===20),extend);
+  }
+});
+
+test("lineup diagnostics distinguish missing events, mismatched same-start IDs, time conflicts and empty payloads without exposing identities",async()=>{
+  const {rosterObservation}=await import("./free-board.js");
+  const row=(eid,time=start)=>({eventId:eid,eventStart:time,sides:[{tier:"standard"}]});
+  const lines=[row("exact"),row("exact"),row("time-conflict"),row("missing"),row("later",iso(86400000))];
+  const games=[{event_id:"exact",commence_time:start},{event_id:"time-conflict",commence_time:iso(7200000)},
+    {event_id:"other-provider-id",commence_time:start}];
+  const result=rosterObservation(lines,{games},false,now);
+  assert.deepEqual(result,{source:"cache",status:"listed",evaluatedAt:new Date(now).toISOString(),
+    oddsGames:3,providerGames:3,matchedEvents:1,timeConflicts:1,missingEvents:1,sameStartOtherId:1});
+  assert.doesNotMatch(JSON.stringify(result),/other-provider-id|time-conflict|exact"/);
+  assert.equal(rosterObservation(lines,{games:[]},true,now).status,"empty");
+  assert.equal(rosterObservation(lines,{failure:"provider_http_503"},true,now).status,"failed");
+  assert.equal(rosterObservation(lines,{games:"bad"},false,now).status,"malformed");
+  assert.equal(rosterObservation(lines,null,false,now).status,"unavailable");
+});
+
+test("research-only history slots favor the exact athlete covering more distinct Standard sides, without displacing verification-ready players",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const c=(pid,label,score,point=2.5,side="more",active=false)=>({
+    offer:{books:2,blockers:[]},sport,line:{league:"NHL",player:label,playerId:pid,eventId:event,eventStart:start,
+      market:quote.market,period:"Full game",id:"projection",line:point,sides:[{side,tier:"standard"}]},
+    price:{score,spread:.02,until:now+60000,prices:[{more:score},{more:score}]},
+    availability:active?{until:now+60000,club:"BOS"}:{reason:"availability_unverified"}
+  });
+  for(const hasReady of [false,true]){
+    const narrow=c("one","Single Side",.58);
+    const more=c("wide","Wide Player",.55),less=c("wide","Wide Player",.45,2.5,"less"),
+      another=c("wide","Wide Player",.54,3.5);
+    const ready=c("ready","Ready Player",.61,2.5,"more",true);
+    const rows=[narrow,{...narrow,offer:{...narrow.offer}},more,less,another,...(hasReady?[ready]:[])];
+    const expected=hasReady?ready:more,calls=[];
+    const result=await enrich(rows,{get:async()=>[],put:async()=>{}},async path=>{
+      calls.push(path);return {...log,player_id:expected.line.playerId,player_name:expected.line.player};
+    },now,1);
+    assert.equal(result.calls,1);assert.deepEqual(calls,[sport+"/players/"+encodeURIComponent(expected.line.player)+"/games?limit=30"]);
+    if(!hasReady)for(const row of [more,less,another]){
+      assert.equal(row.offer.history.games,20);
+      assert.equal(row.offer.score,undefined);
+    }
+  }
+});
