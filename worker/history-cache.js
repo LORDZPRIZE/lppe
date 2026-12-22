@@ -93,10 +93,11 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   const comparable=c=>c.offer.books>=2 && !c.line.expanded && c.line.id &&
     !c.offer.blockers?.includes("books_disagree");
   const eligible=pool.sort((a,b)=>Number(!!comparable(b))-Number(!!comparable(a))||priority(b)-priority(a));
-  // The unfavored direction can use the same exact player game log for
-  // research, but must never compete for an existing provider lookup.
-  const lookupEligible=eligible.filter(c=>c.price.score>.5);
-  const cacheOnly=eligible.filter(c=>!(c.price.score>.5));
+  // Unfavored and push-possible sides can use exact cached player logs
+  // for research but never compete for an existing provider lookup.
+  const canLookup=c=>c.price.score>.5 && c.line.line%1===.5;
+  const lookupEligible=eligible.filter(canLookup);
+  const cacheOnly=eligible.filter(c=>!canLookup(c));
   // Give each sport one turn before a second player in any sport.
   const sports=[...new Set(lookupEligible.map(c=>c.sport))];
   const offset=Math.floor(now/1800000)%Math.max(1,sports.length);
@@ -127,7 +128,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
       delete offer.score;delete offer.expiresAt;
     };
     if(rejected.has(shared??id)) {block(rejected.get(shared??id));continue;}
-    if(!item && price.score>.5 && !seen.has(requestKey) && calls<limit) {
+    if(!item && canLookup(c) && !seen.has(requestKey) && calls<limit) {
       // Game logs use the displayed name. Cross-check any returned ID rather
       // than assuming an odds-feed ID is a valid player path.
       const player=String(line.player).trim();
@@ -157,7 +158,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     if(!item) continue;
     // Cache-only research must use the exact provider athlete identity.
     // A name-only cached log is insufficient for adding an unfavored side.
-    if(!(price.score>.5) && (!shared || shared!==verifiedKey(item.log) || offer.books<2))continue;
+    if(!canLookup(c) && (!shared || shared!==verifiedKey(item.log) || offer.books<2))continue;
     if(!seen.has(requestKey)) reused++;
     const history=historyCheck(line,item.log,sport,now,availability.club);
     if(history.rates && history.games===20) {
