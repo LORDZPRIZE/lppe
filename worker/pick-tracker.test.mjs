@@ -323,3 +323,53 @@ test("retained scheduled offer accepts fresh exact game availability evidence bu
  await recheckRetainedAvailability({PRIZEPICKS_BOARD:store},wrong,now,new Set(wrong));
  assert.equal(wrong[0].confirmedUntil,undefined);
 });
+
+
+test("scheduled retained availability accepts fresh exact positive report without cached lineup, never absent or expired evidence",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider access"));
+ const {recheckRetainedAvailability}=await import("./free-board.js");
+ const o={...offer,sport:"basketball_nba",league:"NBA",market:"Points",player:"Example Player",
+   availabilityContext:{homeName:"Boston Celtics",awayName:"New York Knicks"},blockers:["availability_unverified","history_unverified"]};
+ const positive={athlete:o.player,athleteId:o.playerId,eventId:o.eventId,team:"BOS",statusCategory:"available",status:"Available",sourceUpdatedAt:iso(-1000)};
+ const key="availability/live/v1/"+Math.floor(now/900000);
+ const run=async(records,roster,readOnly=false)=>{
+   const report={status:"ok",records},store=new Map([[key,{observedAt:iso(0),reports:{nba:report}}]]);
+   if(roster!==undefined)store.set("free-roster/v1/"+o.sport,roster);
+   const rows=[o];
+   await recheckRetainedAvailability({PRIZEPICKS_BOARD:store},rows,now,readOnly?null:new Set(rows));
+   return rows[0];
+ };
+ const cleared=await run([positive]);
+ assert.equal(cleared.clearance,"Game report available");
+ assert.ok(cleared.confirmedUntil>now);
+ assert.ok(cleared.blockers.includes("full_reassessment_required"));
+ assert.ok(cleared.blockers.includes("history_unverified"));
+ assert.equal(cleared.score,undefined);
+ for(const records of [[],[{...positive,eventId:"other"}],[{...positive,team:"LAL"}],[{...positive,sourceUpdatedAt:iso(-1800000)}]])
+   assert.equal((await run(records)).confirmedUntil,undefined);
+ assert.equal((await run([positive],undefined,true)).confirmedUntil,undefined);
+ assert.equal((await run([positive],{games:"malformed"})).confirmedUntil,undefined);
+ assert.equal((await run([positive,{...positive,status:"Out",statusCategory:"out"}])).confirmedUntil,undefined);
+});
+
+test("an empty newer exact log cannot hide a still-fresh nonempty exact history from another event",async t=>{
+ t.mock.method(Date,"now",()=>now);
+ const store=kv(),{normal}=await import("./sport-checks.js");
+ const key=event=>JSON.stringify([offer.sport,event,offer.playerId,normal(offer.player)]);
+ const log={sport_key:offer.sport,player_id:offer.playerId,player_name:offer.player,
+   games:Array.from({length:10},(_,i)=>({event_id:"past"+i,status:"final",season_type:"regular",
+     team_abbr:"ABC",commence_time:iso(-86400000*(i+1)),stats:{shots_on_goal:3}}))};
+ const original={time:now-3600000,log},empty={time:now-1000,log:{...log,games:[]}};
+ await store.put("free-history/v1",JSON.stringify([[key("old"),original],[key(offer.eventId),empty]]));
+ const make=eventId=>({line:{...offer,eventId,id:"x",sides:[{tier:"standard",side:"more"}]},sport:offer.sport,
+   offer:{...offer},price:{score:.63,prices:[{},{}],spread:0,until:now+10000},availability:{club:"ABC",until:now+20000}});
+ const same=make(offer.eventId),other=make("third");
+ assert.deepEqual(await enrich([same,other],store,()=>assert.fail("extra read"),now,0),{calls:0,reused:2,assessed:2});
+ assert.equal(same.offer.history.games,10);
+ assert.equal(other.offer.history.games,10);
+ assert.equal((await store.get("free-history/v1")).find(([k])=>k===key("old"))[1].time,original.time);
+ const expired=make(offer.eventId);
+ await store.put("free-history/v1",JSON.stringify([[key("old"),{...original,time:now-6*3600000}],[key(offer.eventId),empty]]));
+ await enrich([expired],store,()=>assert.fail("extra read"),now,0);
+ assert.equal(expired.offer.history.games,0);
+});
