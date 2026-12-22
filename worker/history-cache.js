@@ -93,17 +93,21 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   const comparable=c=>c.offer.books>=2 && !c.line.expanded && c.line.id &&
     !c.offer.blockers?.includes("books_disagree");
   const eligible=pool.sort((a,b)=>Number(!!comparable(b))-Number(!!comparable(a))||priority(b)-priority(a));
+  // The unfavored direction can use the same exact player game log for
+  // research, but must never compete for an existing provider lookup.
+  const lookupEligible=eligible.filter(c=>c.price.score>.5);
+  const cacheOnly=eligible.filter(c=>!(c.price.score>.5));
   // Give each sport one turn before a second player in any sport.
-  const sports=[...new Set(eligible.map(c=>c.sport))];
+  const sports=[...new Set(lookupEligible.map(c=>c.sport))];
   const offset=Math.floor(now/1800000)%Math.max(1,sports.length);
   // Finish evidence for every verification-ready player first, not just
   // the first one. Remaining slots rotate sports as before. Cache hits
   // consume no slots, and the caller's original limit is unchanged.
-  const ready=eligible.filter(c=>comparable(c) && c.availability.until>now && c.price.score>=.60 &&
+  const ready=lookupEligible.filter(c=>comparable(c) && c.availability.until>now && c.price.score>=.60 &&
     !cached(c));
   const readyPlayers=new Set(ready.map(c=>lookupKey(c)??identity(c)));
   const leading=[...sports.slice(offset),...sports.slice(0,offset)].map(s=>
-    eligible.find(c=>c.sport===s&&!cached(c)&&!readyPlayers.has(lookupKey(c)??identity(c)))).filter(Boolean);
+    lookupEligible.find(c=>c.sport===s&&!cached(c)&&!readyPlayers.has(lookupKey(c)??identity(c)))).filter(Boolean);
   leading.sort((a,b)=>Number(!!comparable(b))-Number(!!comparable(a)));
   leading.unshift(...ready);
   const front=new Set(leading);
@@ -111,7 +115,9 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   const rejected=new Map();
   const misses=new Map();
   let calls=0,reused=0,assessed=0;
-  for(const c of [...leading,...eligible.filter(c=>!front.has(c))]) {
+  // Run cache-only sides last so they can reuse logs fetched by the same
+  // scheduled scan, including logs for another market on the same player.
+  for(const c of [...leading,...lookupEligible.filter(c=>!front.has(c)),...cacheOnly]) {
     const {offer,line,sport,price,availability}=c;
     const id=identity(c);
     let item=cached(c);
@@ -121,7 +127,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
       delete offer.score;delete offer.expiresAt;
     };
     if(rejected.has(shared??id)) {block(rejected.get(shared??id));continue;}
-    if(!item && !seen.has(requestKey) && calls<limit) {
+    if(!item && price.score>.5 && !seen.has(requestKey) && calls<limit) {
       // Game logs use the displayed name. Cross-check any returned ID rather
       // than assuming an odds-feed ID is a valid player path.
       const player=String(line.player).trim();
@@ -149,6 +155,9 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
       if(shared&&shared===verifiedKey(log)&&preferred(item,players.get(shared)))players.set(shared,item);
     }
     if(!item) continue;
+    // Cache-only research must use the exact provider athlete identity.
+    // A name-only cached log is insufficient for adding an unfavored side.
+    if(!(price.score>.5) && (!shared || shared!==verifiedKey(item.log) || offer.books<2))continue;
     if(!seen.has(requestKey)) reused++;
     const history=historyCheck(line,item.log,sport,now,availability.club);
     if(history.rates && history.games===20) {
