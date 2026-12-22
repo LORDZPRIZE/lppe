@@ -97,6 +97,13 @@ export function leaders(ranked,candidates,now) {
 // The existing snapshot holds the IDs; only aggregate transitions are public.
 import {retainedPairs} from "./sport-views.js";
 const pacificDay=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
+const historyWindows=[5,10,15,20];
+const measuredWindow=(o,n)=>{
+  const rates=Array.isArray(o.history?.rates)?o.history.rates.filter(r=>r?.n===n):[];
+  if(rates.length!==1)return false;
+  const {hits,pushes}=rates[0];
+  return Number.isInteger(hits)&&Number.isInteger(pushes)&&hits>=0&&pushes>=0&&hits+pushes<=n;
+};
 export function exactEvidenceCohort(offers,at){
   const rows=new Map(),conflicts=new Set();
   if(!Number.isSafeInteger(at)||!Array.isArray(offers))return {at,rows};
@@ -109,11 +116,12 @@ export function exactEvidenceCohort(offers,at){
     if(!name)continue;
     const key=JSON.stringify([o.sport,String(o.eventId),event,String(o.playerId),name,o.market,o.period,o.side,o.line]);
     const facts={history:Number.isInteger(o.history?.games)&&o.history.games>=4,
+      ...Object.fromEntries(historyWindows.map(n=>["history"+n,measuredWindow(o,n)])),
       confirmed:Number.isFinite(o.confirmedUntil)&&o.confirmedUntil>at&&typeof o.clearance==="string"&&o.clearance.length>0&&
         !o.blockers?.some(b=>["availability_hold","availability_unverified","player_id_conflict","ambiguous_player","injury_report_unavailable","refresh_failed"].includes(b))};
     if(conflicts.has(key))continue;
     const prior=rows.get(key);
-    if(prior&&(prior.history!==facts.history||prior.confirmed!==facts.confirmed)){
+    if(prior&&Object.keys(facts).some(k=>prior[k]!==facts[k])){
       rows.delete(key);conflicts.add(key);continue;
     }
     rows.set(key,facts);
@@ -122,7 +130,9 @@ export function exactEvidenceCohort(offers,at){
 }
 export function compareExactEvidence(before,after){
   const scope="scheduled_supplemental_exact_two_book_standard_sides";
-  if(!before||!(before.at<after.at))return {scope,status:"baseline_only",afterAt:after.at,current:after.rows.size};
+  const totals=cohort=>Object.fromEntries(historyWindows.map(n=>[n,[...cohort.rows.values()].filter(r=>r["history"+n]).length]));
+  const currentHistoryWindows=totals(after);
+  if(!before||!(before.at<after.at))return {scope,status:"baseline_only",afterAt:after.at,current:after.rows.size,currentHistoryWindows};
   const overlap=[...before.rows.keys()].filter(k=>after.rows.has(k));
   const transitions=field=>{
     const beforeCount=overlap.filter(k=>before.rows.get(k)[field]).length;
@@ -133,5 +143,7 @@ export function compareExactEvidence(before,after){
   };
   return {scope,status:"compared",beforeAt:before.at,afterAt:after.at,baseline:before.rows.size,current:after.rows.size,
     same:overlap.length,departed:before.rows.size-overlap.length,entered:after.rows.size-overlap.length,
-    history4Plus:transitions("history"),confirmed:transitions("confirmed")};
+    history4Plus:transitions("history"),confirmed:transitions("confirmed"),
+    baselineHistoryWindows:totals(before),currentHistoryWindows,
+    historyWindows:Object.fromEntries(historyWindows.map(n=>[n,transitions("history"+n)]))};
 }

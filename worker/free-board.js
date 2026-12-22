@@ -330,6 +330,13 @@ export function targetedEvidence(previous,sport,slot) {
   if(league!=="nba"&&league!=="esports"&&candidates.some(o=>!(o.history?.games>=8) &&
     (o.confirmedUntil>slot || (o.consensus?.probability??o.reference)>=.55)))
     return "history";
+  // NBA history arrives from the existing cached-box-score context, not
+  // the optional history path. A strong near-start side should not lose
+  // its already-reserved roster opportunity just because that cache is
+  // currently short. It still must independently pass both gates.
+  if(league==="nba"&&candidates.some(o=>!(o.confirmedUntil>slot)&&
+    (o.consensus?.probability??o.reference)>=.55&&
+    ["lineup_expected","lineup_timestamp_stale","lineup_request_failed","no_lineup_feed","game_not_listed","player_not_listed"].includes(o.rosterIssue)))return "roster";
   return null;
 }
 
