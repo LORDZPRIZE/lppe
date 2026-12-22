@@ -133,7 +133,19 @@ export function confirmed(line,roster,injuries,now) {
     /^(?:inactive|scratch(?:ed)?|out|injured|suspended|doubtful|questionable|gtd|day.to.day|game.time.decision)$/i.test(s))))
     return {reason:"availability_hold",detail:"roster_hold"};
   const exact=entries.filter(({player})=>line.playerId && String(line.playerId)===String(player.player_id));
-  if(exact.length===1) entries.splice(0,entries.length,exact[0]);
+  // Providers can repeat the same confirmed lineup row in a payload.
+  // Collapse only identical, exact-ID positive declarations; disagreeing
+  // clubs, roles, statuses, timestamps or other same-name IDs stay ambiguous.
+  // The adverse, event-time and identity checks above still run on every row.
+  if(exact.length>1 && exact.length===entries.length) {
+    const first=exact[0], at=when(first.team.updated_at);
+    if(first.team.status==="confirmed" && first.player.status==="confirmed" &&
+       Number.isFinite(at) && exact.every(({team,player})=>
+         sameClub(line.league,team.team_abbr,first.team.team_abbr) &&
+         team.status===first.team.status && player.status===first.player.status &&
+         player.role===first.player.role && when(team.updated_at)===at))
+      entries.splice(0,entries.length,first);
+  } else if(exact.length===1) entries.splice(0,entries.length,exact[0]);
   // A general injury-list entry, return date or projected starter cannot
   // confirm participation. Accept explicit current game-specific clearance.
   const entry=entries.length===1 ? entries[0] : null;
