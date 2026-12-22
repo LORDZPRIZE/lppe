@@ -373,3 +373,23 @@ test("an empty newer exact log cannot hide a still-fresh nonempty exact history 
  await enrich([expired],store,()=>assert.fail("extra read"),now,0);
  assert.equal(expired.offer.history.games,0);
 });
+
+test("scheduled exact two-book Standard comparison counts only common sides, separates entrants and losses, and publishes no IDs",async()=>{
+ const {exactEvidenceCohort,compareExactEvidence}=await import("./prop-audit.js");
+ const later=now+60000;
+ const quotes=["fanduel","draftkings"].map(book=>({book,over:-140,under:120,more:.56,at:iso(-1000)}));
+ const row=(playerId,fields={})=>({...offer,playerId,books:2,quotes,consensus:{n:2,probability:.56},...fields});
+ const gained=row("gain"),lost=row("lose",{confirmedUntil:later+1000,clearance:"Game report available",history:{games:8}});
+ const prior=[gained,lost,row("gone"),row("change-line")];
+ const next=[{...gained,history:{games:8},confirmedUntil:later+1000,clearance:"Game report available"},
+   {...lost,history:{games:1},blockers:["availability_hold"]},row("new"),row("change-line",{line:3.5}),
+   row("one-book",{quotes:quotes.slice(0,1)}),row("no-evidence",{observedAt:iso(-1800000)})];
+ const comparison=compareExactEvidence(exactEvidenceCohort(prior,now),exactEvidenceCohort(next,later));
+ assert.equal(comparison.baseline,4);assert.equal(comparison.current,4);assert.equal(comparison.same,2);
+ assert.equal(comparison.departed,2);assert.equal(comparison.entered,2);
+ assert.deepEqual(comparison.history4Plus,{before:1,after:1,gained:1,lost:1});
+ assert.deepEqual(comparison.confirmed,{before:1,after:1,gained:1,lost:1});
+ assert.equal(compareExactEvidence(null,exactEvidenceCohort(next,later)).status,"baseline_only");
+ assert.deepEqual(publishPicks({status:"current",offers:[],evidenceComparison:comparison},later).evidenceComparison,comparison);
+ assert.doesNotMatch(JSON.stringify(comparison),/playerId|Fixture Player|change-line/);
+});
