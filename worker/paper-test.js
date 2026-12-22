@@ -252,6 +252,10 @@ export async function paperReport(db,now=Date.now(),kv=null){
  const value=report(results,now);
  if(kv)try{
    const state=await kv.get("prop-tracker/v1","json");
+   if(Array.isArray(state?.settledHistory)){
+     try{value.grading.cachedFinals=recoveryEvidence(results,state.settledHistory,now,now,null,5*3600000);}
+     catch{console.log("All-sport cache audit unavailable");}
+   }
    if(value.grading.recovery&&Array.isArray(state?.settledHistory)){
      try{value.grading.recovery.evidence=recoveryEvidence(results,state.settledHistory,now,recoveryCutoff);}
      catch{console.log("NHL cache audit unavailable");}

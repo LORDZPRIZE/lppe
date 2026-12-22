@@ -315,3 +315,34 @@ test("unrelated old pending rows cannot starve a cache-recoverable exact player 
  assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_settlements").get().n,1);
  d.sqlite.close();
 });
+
+test("nightly cached replay covers NBA, NFL, CFB and NHL while preserving wrong-time and missing-player grades",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider access"));
+ const {retainFinal}=await import("./settled-history.js");
+ const {replayCachedFinals}=await import("./nhl-recovery.js");
+ const {paperReport}=await import("./paper-test.js");
+ const d=db(),at=now+6*86400000,state={rows:[]};
+ const nba={...offer,sport:"basketball_nba",league:"NBA",market:"Points",line:19.5,eventId:"same"};
+ const nfl={...offer,sport:"football_nfl",league:"NFL",market:"Passing yards",line:230.5,eventId:"same"};
+ const nhl={...offer,eventId:"same"};
+ const cfb={...nfl,sport:"football_ncaaf",league:"CFB"};
+ const wrongTime={...nba,eventStart:iso(7200000)};
+ const missing={...nfl,playerId:"missing"};
+ await archivePaperForecasts(d,{topTen:[nba,nfl,nhl,cfb,wrongTime,missing]},now);
+ for(const [r,type,value] of [[nba,"points",21],[nfl,"passing_yards",225],[nhl,"shots_on_goal",3],[cfb,"passing_yards",250]]){
+   assert(retainFinal(state,{sport_key:r.sport,id:r.eventId,commence_time:r.eventStart,status:"final",
+     stats:[{player_id:r.playerId,player_name:r.player,stat_type:type,stat_value:value}]},
+     {...r,capturedAt:now},at-1));
+ }
+ const kv=new Map([["prop-tracker/v1",state]]);
+ const before=await paperReport(d,at,kv);
+ assert.deepEqual(before.grading.cachedFinals,{noFinal:1,noPlayer:1,nameConflict:0,missingStat:0,otherConflict:0,ready:4});
+ assert.equal(await replayCachedFinals(d,kv,at),4);
+ assert.equal(await replayCachedFinals(d,kv,at+1),0);
+ const after=await paperReport(d,at+61000,kv);
+ assert.equal(after.grading.cachedFinals.ready,0);
+ assert.equal(after.grading.cachedFinals.noFinal,1);
+ assert.equal(after.grading.cachedFinals.noPlayer,1);
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_settlements").get().n,4);
+ d.sqlite.close();
+});

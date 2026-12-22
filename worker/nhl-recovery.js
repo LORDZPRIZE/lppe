@@ -2,13 +2,13 @@
 // A retained partial final cannot establish a zero, DNP or absence.
 import {cachedFinal,eventKey} from "./settled-history.js";
 import {hockeyIdentity} from "./nhl-identity.js";
-import {statFor} from "./sport-checks.js";
+import {normal,statFor} from "./sport-checks.js";
 import {settle} from "./pick-tracker.js";
 
-export function recoveryEvidence(rows,history,now,cutoff){
+export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minAge=72*3600000){
   const boxes=new Map(),pending=new Map();
   for(const g of history??[]){
-    if(g?.sport!=="hockey_nhl")continue;
+    if(sport&&g?.sport!==sport)continue;
     const box=cachedFinal(g,now);
     if(!box)continue;
     const players=new Map();
@@ -20,8 +20,8 @@ export function recoveryEvidence(rows,history,now,cutoff){
     boxes.set(g.key,{box,players});
   }
   for(const r of rows){
-    if(r.sport!=="hockey_nhl"||r.result!=null||!(r.captured_at<Date.parse(r.event_start)&&
-       Date.parse(r.event_start)<cutoff-72*3600000))continue;
+    if((sport&&r.sport!==sport)||r.result!=null||!(r.captured_at<Date.parse(r.event_start)&&
+       Date.parse(r.event_start)<cutoff-minAge))continue;
     const row={sport:r.sport,league:r.league,eventId:r.event_id,eventStart:r.event_start,
       playerId:r.player_id,player:r.player,market:r.market,period:"Full game",line:r.line,side:r.side,
       capturedAt:r.captured_at,result:"pending"};
@@ -36,7 +36,7 @@ export function recoveryEvidence(rows,history,now,cutoff){
     for(const row of group){
       const stats=cached.players.get(String(row.playerId));
       if(!stats?.length){summary.noPlayer++;continue;}
-      if(!hockeyIdentity(row,cached.box.stats)){
+      if(row.sport==="hockey_nhl"?!hockeyIdentity(row,cached.box.stats):!stats.every(s=>normal(s.player_name)===normal(row.player))){
         summary.nameConflict++;continue;
       }
       settle(row,cached.box,now);
@@ -51,22 +51,26 @@ export function recoveryEvidence(rows,history,now,cutoff){
 // Nightly pass over already retained finals only. No network, no new KV write,
 // no corrections and no inference from missing records. Bound D1 work per run.
 import {archivePaperSettlements} from "./paper-history-d1.js";
-export async function replayHockey(db,kv,now){
+export const replayHockey=(db,kv,now)=>replayCachedFinals(db,kv,now,"hockey_nhl");
+export async function replayCachedFinals(db,kv,now,sport=null){
   if(!db||!kv)return 0;
   const history=(await kv.get("prop-tracker/v1","json"))?.settledHistory??[];
   if(!history.length)return 0;
   // Restrict the queue to retained games and inspect the exact pending lines.
   // An incomplete old box must not permanently starve another ready game.
-  const games=new Map(history.filter(g=>g?.sport==="hockey_nhl"&&g.start<now-5*3600000&&
+  const games=new Map(history.filter(g=>g&&Number.isSafeInteger(g.start)&&(!sport||g.sport===sport)&&g.start<now-5*3600000&&
     g.start>=now-90*86400000).slice(0,45).map(g=>[g.key,g]));
   if(!games.size)return 0;
-  const ids=[...new Set([...games.values()].map(g=>String(g.eventId)))];
-  const {results=[]}=await db.prepare(`SELECT sport,league,event_id,event_start,player_id,player,
-    market,side,line,captured_at FROM pp_paper_forecasts f
-    WHERE sport='hockey_nhl' AND event_id IN (${ids.map(()=>"?").join(",")})
-    AND period='Full game' AND NOT EXISTS(
+  // Bind only exact retained event tuples against the existing D1 index;
+  // reused event IDs across dates or sports cannot consume the queue limit.
+  const candidates=[...games.values()].map(g=>[g.sport,String(g.eventId),new Date(g.start).toISOString()]);
+  const {results=[]}=await db.prepare(`SELECT f.sport,f.league,f.event_id,f.event_start,f.player_id,f.player,
+    f.market,f.side,f.line,f.captured_at FROM json_each(?) AS c
+    CROSS JOIN pp_paper_forecasts f ON f.sport=json_extract(c.value,'$[0]')
+      AND f.event_id=json_extract(c.value,'$[1]') AND f.event_start=json_extract(c.value,'$[2]')
+    WHERE f.period='Full game' AND NOT EXISTS(
       SELECT 1 FROM pp_paper_settlements s WHERE s.prediction_key=f.prediction_key)
-    ORDER BY event_start,event_id,captured_at,prediction_key LIMIT 5000`).bind(...ids).all();
+    ORDER BY f.event_start,f.event_id,f.captured_at,f.prediction_key LIMIT 5000`).bind(JSON.stringify(candidates)).all();
   const groups=new Map();
   for(const r of results){
     const key=JSON.stringify([r.sport,String(r.event_id),Date.parse(r.event_start)]);
@@ -81,11 +85,16 @@ export async function replayHockey(db,kv,now){
     // Use the same settlement rules as the read-only diagnostic. The SQL
     // query already enforces the minimum age via the selected game keys.
     try{
-      if(!recoveryEvidence(rows,[g],now,Infinity).ready)continue;
+      if(!recoveryEvidence(rows,[g],now,now,null,5*3600000).ready)continue;
       attempted++;
       const box=cachedFinal(g,now);
-      if(box)saved+=await archivePaperSettlements(db,box,now,settle,true);
-    }catch{console.log("NHL cached final replay unavailable");}
+      if(box)saved+=await archivePaperSettlements(db,box,now,(row,final,at)=>{
+        if(!row.playerId)return;
+        const stats=final.stats.filter(s=>String(s.player_id)===String(row.playerId));
+        if(row.sport!=="hockey_nhl"&&(!stats.length||!stats.every(s=>normal(s.player_name)===normal(row.player))))return;
+        settle(row,final,at);
+      },true);
+    }catch{console.log("Cached final replay unavailable");}
   }
   return saved;
 }

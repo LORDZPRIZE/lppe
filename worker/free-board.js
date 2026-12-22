@@ -87,7 +87,7 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
         const roster=rosters.get(o.sport);
         if(Array.isArray(roster?.games)){
           const result=confirmed({...o,...match},roster,{...index.report,observedAt:snapshot.observedAt},now);
-          if(result.until>now && result.source.startsWith("Confirmed ")){
+          if(result.until>now && (result.source.startsWith("Confirmed ")||["Game report available","NBA official available"].includes(result.source))){
             const refreshed={...o,confirmedUntil:result.until,clearance:result.source,
               blockers:[...new Set([...(o.blockers??[]).filter(b=>!["availability_unverified","injury_report_unavailable"].includes(b)),
                 "full_reassessment_required"])]};
