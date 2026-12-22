@@ -197,3 +197,91 @@ test("integer lines cannot reserve optional evidence or spend a history lookup, 
  assert.equal(targetedEvidence({offers:[{...quote,line:3,blockers:["push_possible","history_unverified"]}]},sport,now),null);
  assert.equal(targetedEvidence({offers:[{...quote,line:3,history:{games:20},rosterIssue:"game_not_listed",blockers:["push_possible"]}]},sport,now),null);
 });
+
+test("the reserved near-start NHL evidence opportunity prioritizes a multi-athlete roster gap, without starving history after an attempt",async()=>{
+ const {targetedEvidence}=await import("./free-board.js");
+ const strong={...quote,rosterIssue:"game_not_listed",blockers:["availability_unverified","history_unverified"]};
+ const skater={...strong,player:"Other Skater",playerId:"p2"};
+ const prior={offers:[strong,skater]};
+ assert.equal(targetedEvidence(prior,sport,now),"roster");
+ assert.equal(targetedEvidence({offers:[strong,{...strong,market:"Goals"}]},sport,now),"history");
+ assert.equal(targetedEvidence({offers:[strong,{...skater,blockers:["availability_hold"]}]},sport,now),"history");
+ assert.equal(targetedEvidence({offers:[strong,{...skater,eventId:"different"}]},sport,now),"history");
+ assert.equal(targetedEvidence({...prior,focus:sport,historyStats:{evidenceRefresh:"roster",evidenceAttempted:true}},sport,now),"history");
+ assert.equal(targetedEvidence({...prior,focus:"football_nfl",historyStats:{evidenceRefresh:"roster",evidenceAttempted:true}},sport,now),"roster");
+ assert.equal(targetedEvidence({offers:prior.offers.map(q=>({...q,eventStart:iso(3*3600000)}))},sport,now),null);
+});
+
+test("short overlapping exact-club cached logs extend research windows without extending model history or lookup budget",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const {historyCheck,normal}=await import("./sport-checks.js");
+ const key=JSON.stringify([sport,event,id,normal(player)]);
+ const mem=new Map(),store={get:async k=>mem.get(k),put:async(k,v)=>mem.set(k,JSON.parse(v))};
+ const candidate=(side="more",club="BOS")=>({offer:{books:2,blockers:[]},sport,
+   line:{league:"NHL",player,playerId:id,eventId:event,eventStart:start,market:quote.market,period:"Full game",
+     id:"projection",line:2.5,sides:[{side,tier:"standard"}]},
+   price:{score:side==="more"?.64:.36,spread:.02,until:now+60000,prices:[{more:.64},{more:.64}]},
+   availability:{club,until:now+60000}});
+ const games=Array.from({length:24},(_,i)=>({...log.games[0],event_id:"window"+i,commence_time:iso(-(i+1)*86400000),stats:{shots_on_goal:i%3?4:1}}));
+ const older={...log,games:games.slice(4)},current={...log,games:games.slice(0,10)};
+ mem.set("free-history/v1",[[key,{time:now-60000,log:older}]]);
+ await enrich([candidate()],store,()=>assert.fail("unexpected provider lookup"),now,0);
+ const rolling=mem.get("free-history/v1").find(([id])=>id==="rolling");
+ const currentItem={time:now-25000,log:current};
+ mem.set("free-history/v1",[[key,currentItem],rolling]);
+ const [more,less]=[candidate(),candidate("less")];
+ const ordinary=historyCheck(more.line,current,sport,now,"BOS");
+ const result=await enrich([more,less],store,()=>assert.fail("unexpected provider lookup"),now,0);
+ assert.equal(result.calls,0);
+ assert.equal(more.offer.history.games,10);
+ assert.equal(more.offer.history.forecast,ordinary.forecast);
+ assert.equal(more.offer.history.support,ordinary.support);
+ for(const row of [more,less])assert.deepEqual(row.offer.history.rates.map(r=>r.n),[5,10,15,20]);
+ for(const r of more.offer.history.rates)assert.equal(r.hits+less.offer.history.rates.find(x=>x.n===r.n).hits+r.pushes,r.n);
+ assert.equal(mem.get("free-history/v1")[0][1].time,currentItem.time);
+ const reject=async (fresh,club="BOS")=>{
+   mem.set("free-history/v1",[[key,{...currentItem,log:fresh}],rolling]);
+   const c=candidate("more",club);
+   await enrich([c],store,()=>assert.fail("unexpected provider lookup"),now,0);
+   assert.ok(!c.offer.history?.rates?.some(r=>r.n===15||r.n===20));
+ };
+ await reject({...current,games:current.games.map((g,i)=>i===5?{...g,stats:{shots_on_goal:99}}:g)});
+ await reject({...current,games:current.games.map((g,i)=>i===5?{...g,stats:{}}:g)});
+ await reject({...current,games:current.games.map(g=>({...g,event_id:"disjoint"+g.event_id}))});
+ await reject(current,"NYR");
+});
+
+test("a shared NHL missing-game roster request stays inside the existing reservation and requires actual positive evidence",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const other={...quote,player:"Other Skater",playerId:"p2"},strong={...quote,rosterIssue:"game_not_listed",blockers:["availability_unverified","history_unverified"]};
+ const marketOdds=odds.map(g=>({...g,bookmakers:g.bookmakers.map(b=>({...b,markets:b.markets.map(m=>({...m,
+   outcomes:m.outcomes.flatMap(o=>[o,{...o,description:other.player,player_id:other.playerId,book_outcome_id:o.book_outcome_id+"-other"}])}))}))}));
+ for(const headroom of [true,false]){
+   const f=fixture({prior:strong,records:[],history:false});
+   const prior=f.kv.get("free-board/v1");
+   prior.offers.push({...other,rosterIssue:strong.rosterIssue,blockers:strong.blockers},
+     {...strong,sport:"football_nfl",league:"NFL",eventId:"future",eventStart:iso(3*3600000)});
+   prior.rotation.push("football_nfl");
+   f.storage.set("coverageReads",{day:"2026-12-22",slot,count:1});
+   const headers=headroom?{"X-Daily-Limit":"1000","X-Daily-Remaining":"100"}:{};
+   const lineups={games:[{event_id:event,commence_time:start,teams:[{team_abbr:"BOS",updated_at:iso(-1000),
+     status:"confirmed",players:[{player_id:id,player_name:player,status:"confirmed",role:"active"},
+       {player_id:other.playerId,player_name:other.player,status:"expected",role:"active"}]}]}]};
+   t.mock.method(globalThis,"fetch",async url=>{
+     const path=new URL(url).pathname;f.calls.push(path);
+     if(path.endsWith("/odds"))return Response.json(marketOdds,{headers});
+     if(path.endsWith("/lineups"))return Response.json(lineups,{headers});
+     assert.fail("unreserved provider request "+path);
+   });
+   await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,"coverage");
+   const board=f.kv.get("free-board/v1");
+   assert.equal(board.historyStats.evidenceRefresh,"roster");
+   assert.equal(board.historyStats.evidenceAttempted,headroom);
+   assert.deepEqual(f.calls,[`/v1/sports/${sport}/odds`,...(headroom?[`/v1/sports/${sport}/lineups`]:[])]);
+   const known=board.offers.filter(o=>o.sport===sport&&o.playerId===id);
+   assert.equal(known.length,2);
+   for(const row of known)assert.equal(row.confirmedUntil>now,headroom);
+   assert.ok(board.offers.filter(o=>o.sport===sport&&o.playerId===other.playerId).every(o=>!o.confirmedUntil));
+   assert.ok(board.offers.filter(o=>o.sport===sport).every(o=>o.score===undefined));
+ }
+});
