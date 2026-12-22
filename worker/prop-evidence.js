@@ -16,10 +16,34 @@ const aliases = {"3-pointers made":"three-pointers","3-pt made":"three-pointers"
   "pts+rebs+asts":"points + rebounds + assists","pts+rebs":"points + rebounds",
   "pts+asts":"points + assists","rebs+asts":"rebounds + assists"};
 export const team = value => teamCode(String(value ?? "").trim().replace(/^(?:@|vs\.?)[ ]*/i,""),"NBA");
-const name = value => String(value ?? "").normalize("NFD").replace(/\p{Mark}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+export const name = value => String(value ?? "").normalize("NFD").replace(/\p{Mark}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 export function market(value) {
   const key=String(value ?? "").trim().toLowerCase();
   return Object.hasOwn(aliases,key) ? aliases[key] : key;
+}
+// Each source segment is a proven consecutive run of observed club games.
+// Prefer the newest run, and on the same anchor the longest agreeing run.
+// Do not union disjoint shards or ignore conflicting overlapping boxes.
+function mergeResearch(a,b) {
+  if(!Array.isArray(a))return b;
+  if(!Array.isArray(b))return a;
+  const ordered=rows=>[...rows].filter(g=>Number.isFinite(Date.parse(g?.date))).sort((x,y)=>Date.parse(y.date)-Date.parse(x.date));
+  a=ordered(a);b=ordered(b);
+  if(!a.length)return b;
+  if(!b.length)return a;
+  const first=Date.parse(a[0].date)-Date.parse(b[0].date);
+  const [current,other]=first>0||first===0&&a.length>=b.length?[a,b]:[b,a];
+  const index=new Map(other.map(g=>[Date.parse(g.date),g]));
+  const currentIndex=new Map(current.map(g=>[Date.parse(g.date),g]));
+  const recentOther=Date.parse(other[0].date),oldOther=Date.parse(other.at(-1).date),
+    recentCurrent=Date.parse(current[0].date),oldCurrent=Date.parse(current.at(-1).date);
+  const conflicts=[];
+  for(const [at,g] of currentIndex)if(at<=recentOther&&at>=oldOther){
+    const same=index.get(at);
+    if(!same||g.minutes!==same.minutes||JSON.stringify(g.values)!==JSON.stringify(same.values))conflicts.push(at);
+  }
+  for(const at of index.keys())if(at<=recentCurrent&&at>=oldCurrent&&!currentIndex.has(at))conflicts.push(at);
+  return conflicts.length?current.filter(g=>Date.parse(g.date)>Math.max(...conflicts)):current;
 }
 // A player can appear in both schedule shards. Keep both sets of games so
 // pregameObservations can deduplicate matches and drop disagreeing box scores.
@@ -36,7 +60,11 @@ export function mergePropHistory(parts) {
       continue;
     }
     const games = Array.isArray(row.games) ? row.games : [];
-    if (prior) prior.games.push(...games);
+    if (prior) {
+      prior.games.push(...games);
+      const research=mergeResearch(prior.researchGames,row.researchGames);
+      if(Array.isArray(research))prior.researchGames=research;
+    }
     else players.set(key,{...row,games:[...games]});
   }
   return [...players.values()].filter(Boolean);

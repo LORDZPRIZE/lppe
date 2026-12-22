@@ -129,7 +129,10 @@ export function assists(points,goals) {
 export async function rollingNBA(players,kv,now,code) {
   // v1 could union disjoint windows. Retain it for rollback/audit, but do
   // not assert that its accumulated sample represents consecutive games.
-  const key="nba/rolling-splits/v2";
+  // The new Pages schema proves the short source segment against the club
+  // schedule. Keep it separate from older sampled boxes during rollout.
+  const proven=players.some(p=>Array.isArray(p.researchGames));
+  const key=proven?"nba/rolling-splits/v3":"nba/rolling-splits/v2";
   const saved=await kv.get(key,"json")??[];
   const recent=t=>t<now&&now-t<90*86400000;
   const index=new Map(saved.map(([id,rows])=>[id,new Map(rows.filter(([t])=>recent(t)))]).filter(([,m])=>m.size));
@@ -137,7 +140,7 @@ export async function rollingNBA(players,kv,now,code) {
     p.rolling30=[];p.rolling=[];
     if(!p.id||!p.team) continue;
     const id=JSON.stringify([String(p.id),code(p.team)]),prior=index.get(id)??new Map(),rows=new Map();
-    for(const g of p.games??[]) {
+    for(const g of (proven?p.researchGames:p.games)??[]) {
       const t=Date.parse(g.date);
       if(!recent(t)||!Number.isFinite(g.minutes)||!(g.minutes>0&&g.minutes<=68)||g.values?.length!==4||!g.values.every(Number.isFinite)) continue;
       if(rows.has(t)&&JSON.stringify(rows.get(t))!==JSON.stringify(g.values)) rows.set(t,null);

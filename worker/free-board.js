@@ -546,6 +546,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
             else {
               if(team(matches[0].team)===row.opponent) [row.team,row.opponent]=[row.opponent,row.team];
               row.rolling=matches[0].rolling30??matches[0].rolling;
+              row.researchWindowKnown=Array.isArray(matches[0].researchGames);
             }
           }
           for(const p of context.players??[]) for(const g of p.games??[]) {
@@ -647,7 +648,11 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
               offer.splits=roleSplits(sample,values,offer);
               offer.context=contextEstimate(sample,values,h.start,line.homeClub===line.team,[...absent]);
               if(offer.tier==="standard" && price.score>.5) offer.simulation=roleScenarios(h.history,indices,offer);
-              offer.history={stats:distribution(line.rolling?.length>=values.length?line.rolling.map(v=>indices.reduce((sum,j)=>sum+v[j],0)):values.slice().reverse(),line.line,offer.side),rates:splits(line.rolling?.length>=values.length?line.rolling.map(v=>indices.reduce((sum,j)=>sum+v[j],0)):values.slice().reverse(),offer.side,line.line),games:values.length,hits:values.filter(x=>offer.side==="MORE"?x>line.line:x<line.line).length};
+              const researchValues=(line.rolling??[]).map(v=>indices.reduce((sum,j)=>sum+v[j],0));
+              const sampleValues=researchValues.length>=values.length?researchValues:values.slice().reverse();
+              offer.history={stats:distribution(sampleValues,line.line,offer.side),
+                rates:splits(line.researchWindowKnown?researchValues:sampleValues,offer.side,line.line),
+                games:values.length,hits:values.filter(x=>offer.side==="MORE"?x>line.line:x<line.line).length};
             }
           }
           if(availability.reason==="availability_hold"||availability.reason==="player_id_conflict") extraHolds.push(availability.reason);

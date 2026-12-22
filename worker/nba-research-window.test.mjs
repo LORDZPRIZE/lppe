@@ -1,0 +1,102 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {onRequestGet} from "../functions/api/nba/model.js";
+import {mergePropHistory} from "./prop-evidence.js";
+import {rollingNBA} from "./prop-insights.js";
+import {planRotations,reconcileRotations} from "./rotation-history.js";
+
+const now=Date.parse("2026-12-22T17:00:00Z"),iso=t=>new Date(t).toISOString();
+const day=86400000, teams=["BOS","NYK"];
+const game=(i)=>({date:iso(now+3600000-i*day),id:String(100+i),season:{type:2},
+ status:{type:{state:i?"post":"pre",completed:!!i}},competitions:[{competitors:teams.map(abbreviation=>({team:{abbreviation}}))}]});
+const games=Array.from({length:13},(_,i)=>game(i));
+const player={id:"p",player:"Fixture Player",team:"BOS"};
+const source=async(t,{gap=0,unknown=0,dnp=0,missingDay=0}={})=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const old=globalThis.caches;globalThis.caches={default:{match:async()=>null,put:async()=>{}}};t.after(()=>{globalThis.caches=old});
+ let calls=0;
+ t.mock.method(globalThis,"fetch",async raw=>{
+   calls++;
+   const u=new URL(raw),date=u.searchParams.get("dates");
+   if(date){
+     const rows=games.filter(g=>g.date.slice(0,10).replaceAll("-","")===date);
+     if(missingDay&&rows.some(g=>g.id===String(100+missingDay)))return new Response("",{status:502});
+     return Response.json({events:rows});
+   }
+   const id=u.searchParams.get("event"),i=Number(id)-100;
+   if(i===gap)return new Response("",{status:502});
+   const athlete={athlete:{id:"p",displayName:player.player},starter:true,stats:["30",String(i),"3","2","1-3"]};
+   if(i===dnp)athlete.didNotPlay=true;
+   const other={athlete:{id:"other",displayName:"Other Player"},starter:true,stats:["30","10","3","2","1-3"]};
+   return Response.json({header:{id,competitions:[{status:{type:{completed:true}}}]},
+     boxscore:{players:[{team:{abbreviation:"BOS"},statistics:[{keys:["minutes","points","rebounds","assists","threePointFieldGoalsMade-threePointFieldGoalsAttempted"],
+       athletes:i===unknown?[other]:[athlete,other]}]}]}});
+ });
+ const response=await onRequestGet({request:new Request("https://lppe.pages.dev/api/nba/model?matchup=BOS-NYK")});
+ assert.equal(response.status,200);
+ const result=(await response.json()).players.find(p=>p.id==="p");assert.ok(result);
+ assert.ok(calls<=40);
+ return result;
+};
+
+test("an existing targeted NBA request exposes all validated completed observations up to 30 without widening the six-game model",async t=>{
+ const p=await source(t);
+ assert.equal(p.games.length,6);
+ assert.equal(p.researchGames.length,12);
+ assert.deepEqual(p.researchGames.map(g=>g.values[0]),Array.from({length:12},(_,i)=>i+1));
+});
+test("research stops before an unknown, missing final or scoreboard gap; an explicit DNP is excluded without bridging unknowns",async t=>{
+ for(const [options,expected] of [[{gap:7},6],[{unknown:7},6],[{missingDay:7},6],[{dnp:4},11]]){
+   await t.test(JSON.stringify(options),async child=>{
+     const p=await source(child,options);
+     assert.equal(p.researchGames.length,expected);
+     if(options.dnp)assert.ok(!p.researchGames.some(g=>g.values[0]===4));
+   });
+ }
+});
+test("validated long samples survive source merge and rotation cache without replacing model history",async()=>{
+ const researchGames=games.slice(1).map((g,i)=>({date:g.date,minutes:30,values:[i+1,3,2,1]}));
+ const model=researchGames.slice(0,6),short={...player,games:model,researchGames:researchGames.slice(0,5)};
+ const long={...player,games:model,researchGames};
+ const [merged]=mergePropHistory([{players:[short]},{players:[long]}]);
+ assert.equal(merged.researchGames.length,12);
+ const conflict={...long,researchGames:researchGames.filter((_,i)=>i!==4)};
+ const [guarded]=mergePropHistory([{players:[long]},{players:[conflict]}]);
+ assert.equal(guarded.researchGames.length,4);
+ let saved;const kv={get:async()=>saved,put:async(k,v)=>{saved=JSON.parse(v)}};
+ await rollingNBA([merged],kv,now,String);
+ assert.equal(merged.rolling30.length,12);
+ const matchup=new Map([["BOS-NYK",Date.parse(games[0].date)]]),schedule=[{id:"g",start:games[0].date}];
+ saved=null;
+ const plan=await planRotations(kv,matchup,now);
+ await reconcileRotations(kv,plan,[{players:[long],schedule}],schedule,now);
+ assert.equal(saved["BOS-NYK"].players[0].games.length,6);
+ assert.equal(saved["BOS-NYK"].players[0].researchGames.length,12);
+});
+
+test("NBA publication uses verified long rates for both exact directions without changing the short sample or granting confirmation",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const {collectFreeBoard}=await import("./free-board.js");
+ const data=new Map(),storage=new Map();storage.put=storage.set;
+ const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>data.get(k),put:async(k,v)=>data.set(k,JSON.parse(v))}};
+ const start=games[0].date,observed=iso(now-1000);
+ const rows=[{id:"venue",sport_key:"basketball_nba",commence_time:start,home_team:"BOS",away_team:"NYK",
+  bookmakers:["prizepicks","fanduel","draftkings"].map(key=>({key,title:key,markets:[{key:"player_points",last_update:observed,
+    outcomes:["Over","Under"].map(name=>({description:player.player,player_id:player.id,point:6.5,
+      price:name==="Over"?-180:155,book_outcome_id:name,dfs_odds_type:"standard",name}))}]}))}];
+ let calls=0;
+ t.mock.method(globalThis,"fetch",async url=>{calls++;assert.match(new URL(url).pathname,/\/odds$/);return Response.json(rows)});
+ const history=games.slice(1).map((g,i)=>({date:g.date,minutes:30,starter:true,values:[i+1,3,2,1],opponent:"NYK"}));
+ const context=(researchGames)=>async()=>({players:[{...player,games:history.slice(0,6),researchGames}],
+   schedule:[{id:"actual",start,teams}],quotes:[],availability:{checkedAt:observed,reports:[]}});
+ const shard=await collectFreeBoard(env,now,context(history),storage,null,{only:"nba",oddsOnly:true});
+ assert.equal(calls,1);
+ const more=shard.offers.find(o=>o.side==="MORE"),less=shard.offers.find(o=>o.side==="LESS");
+ assert.ok(more&&less);assert.equal(more.history.games,6);
+ assert.deepEqual(more.history.rates.map(r=>r.n),[5,10]);
+ for(const rate of more.history.rates)assert.equal(rate.hits+less.history.rates.find(r=>r.n===rate.n).hits+rate.pushes,rate.n);
+ assert.equal(shard.offers.filter(o=>o.confirmedUntil>now).length,0);
+ const missing=await collectFreeBoard(env,now,context([]),storage,null,{only:"nba",oddsOnly:true});
+ assert.equal(calls,2);
+ assert.ok(missing.offers.every(o=>o.history?.rates?.length===0&&o.history.games===6));
+});
