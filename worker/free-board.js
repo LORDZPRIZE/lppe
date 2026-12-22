@@ -323,13 +323,32 @@ export function targetedEvidence(previous,sport,slot) {
     !o.marketResearch && o.line%1===.5 && o.playerId && o.eventId && (o.consensus?.n??o.books)>=2 &&
     Date.parse(o.eventStart)>slot && Date.parse(o.eventStart)<=slot+2*3600000 &&
     !o.blockers?.some(b=>["availability_hold","player_id_conflict","ambiguous_player"].includes(b)));
-  if(["nba","nhl","nfl"].includes(league)&&candidates.some(o=>
+  const rosterReady=["nba","nhl","nfl"].includes(league)&&candidates.some(o=>
     o.history?.games>=(league==="nba"?4:8) && !(o.confirmedUntil>slot) &&
     ["lineup_expected","lineup_timestamp_stale","lineup_request_failed","no_lineup_feed","game_not_listed",
-      "player_not_listed","starting_goalie_unconfirmed"].includes(o.rosterIssue)))return "roster";
-  if(league!=="nba"&&league!=="esports"&&candidates.some(o=>!(o.history?.games>=8) &&
-    (o.confirmedUntil>slot || (o.consensus?.probability??o.reference)>=.55)))
-    return "history";
+      "player_not_listed","starting_goalie_unconfirmed"].includes(o.rosterIssue));
+  const historyReady=league!=="nba"&&league!=="esports"&&candidates.some(o=>!(o.history?.games>=8) &&
+    (o.confirmedUntil>slot || (o.consensus?.probability??o.reference)>=.55));
+  // A single NHL roster request can address multiple exact athletes in a
+  // missing game; looking up one player's history cannot resolve that shared
+  // gap. Same-player sides/markets do not count twice. These are only
+  // near-start scheduling hints; no status is changed without actual proof.
+  const missingGames=new Map();
+  if(league==="nhl")for(const o of candidates){
+    if(o.confirmedUntil>slot || !((o.consensus?.probability??o.reference)>=.55) ||
+       !["game_not_listed","no_lineup_feed","lineup_request_failed"].includes(o.rosterIssue))continue;
+    const game=JSON.stringify([String(o.eventId),Date.parse(o.eventStart)]);
+    if(!missingGames.has(game))missingGames.set(game,new Set());
+    missingGames.get(game).add(String(o.playerId));
+  }
+  const sharedRoster=[...missingGames.values()].some(players=>players.size>=2);
+  // If a same-sport targeted roster read just ran and another history
+  // candidate is ready, give that already-reserved slot a history turn.
+  // Never add a request or infer participation from an attempted fetch.
+  const justTriedRoster=league==="nhl"&&previous?.focus===sport &&
+    previous.historyStats?.evidenceRefresh==="roster"&&previous.historyStats?.evidenceAttempted===true;
+  if((rosterReady||sharedRoster)&&!(justTriedRoster&&historyReady))return "roster";
+  if(historyReady)return "history";
   // NBA history arrives from the existing cached-box-score context, not
   // the optional history path. A strong near-start side should not lose
   // its already-reserved roster opportunity just because that cache is

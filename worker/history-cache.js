@@ -11,20 +11,25 @@ const validLog=(log,c)=>Array.isArray(log?.games)&&log.sport_key===c.sport&&
   normal(log.player_name)===normal(c.line.player)&&(!log.player_id||!c.line.playerId||String(log.player_id)===String(c.line.playerId));
 // Keep a bounded rolling research sample in the existing cache write.
 // Never extend the six-hour eligibility of a log or use old games to qualify.
-export function rollingRates(samples,line,sport,log,club,now) {
+function rollingResearchWindows(samples,line,sport,log,club,now) {
   if(!line.playerId || String(line.playerId)!==String(log.player_id) || !club ||
      log.sport_key!==sport || normal(log.player_name)!==normal(line.player)) return;
   const stat=statFor({...line,sport});
   const k=JSON.stringify([sport,String(line.playerId),normal(line.player),clubKey(line.league,club),line.period,stat]);
-  const fresh=new Map();
+  const fresh=new Map(),dnp=new Set();
   for(const g of log.games) {
     if(!g||typeof g!=="object")continue;
-    const t=Date.parse(g.commence_time),v=historyValue(g,line,sport);
-    if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||g.did_not_play===true||g.played===false||
-       !["regular","postseason","play_in"].includes(g.season_type)||clubKey(line.league,g.team_abbr)!==clubKey(line.league,club)||
-       !Number.isFinite(v)||!(t<now && t<Date.parse(line.eventStart))||now-t>180*86400000) continue;
+    if(String(g.event_id)===String(line.eventId)||g.status!=="final"||
+       !["regular","postseason","play_in"].includes(g.season_type)||clubKey(line.league,g.team_abbr)!==clubKey(line.league,club))continue;
+    const t=typeof g.commence_time==="string" && /(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time)?Date.parse(g.commence_time):NaN;
+    // An explicitly incomplete current final cannot be bridged with older
+    // cached statistics. Explicit DNP is not a played game.
+    if(!g.event_id||!Number.isFinite(t))return;
+    if(!(t<now && t<Date.parse(line.eventStart))||now-t>180*86400000)continue;
     const id=String(g.event_id);
-    if(fresh.has(id)&&(fresh.get(id)[0]!==t||fresh.get(id)[1]!==v)) return;
+    if(g.did_not_play===true||g.played===false){if(fresh.has(id))return;dnp.add(id);continue;}
+    const v=historyValue(g,line,sport);
+    if(!Number.isFinite(v)||dnp.has(id)||fresh.has(id)&&(fresh.get(id)[0]!==t||fresh.get(id)[1]!==v))return;
     fresh.set(id,[t,v]);
   }
   if(!fresh.size) return;
@@ -32,13 +37,18 @@ export function rollingRates(samples,line,sport,log,club,now) {
   const oldest=Math.min(...[...fresh.values()].map(([t])=>t));
   // Only chain overlapping logs. Do not bridge unobserved schedule gaps.
   if(prior.some(([id,[t,v]])=>fresh.get(id)?.[0]===t && fresh.get(id)[1]===v) &&
-     prior.every(([id,[t,v]])=>!fresh.has(id)||(fresh.get(id)[0]===t&&fresh.get(id)[1]===v)))
+     prior.every(([id,[t,v]])=>!dnp.has(id)&&(!fresh.has(id)||(fresh.get(id)[0]===t&&fresh.get(id)[1]===v))))
     for(const [id,[t,v]] of prior) if(t<oldest && now-t<=180*86400000 && !fresh.has(id) &&
       id!==String(line.eventId)) fresh.set(id,[t,v]);
   const rows=[...fresh].sort((a,b)=>b[1][0]-a[1][0]).slice(0,30);
   samples.delete(k);
   samples.set(k,rows);
-  if(rows.length===30) return splits(rows.map(([,pair])=>pair[1]).reverse(),line.sides[0].side.toUpperCase(),line.line).at(-1);
+  return splits(rows.map(([,pair])=>pair[1]).reverse(),line.sides[0].side.toUpperCase(),line.line);
+}
+// Keep the existing thirty-game helper contract; shorter research windows
+// are exposed only by enrichment, never by the approval model.
+export function rollingRates(samples,line,sport,log,club,now) {
+  return rollingResearchWindows(samples,line,sport,log,club,now)?.find(w=>w.n===30);
 }
 function priority(c) {
   const best=c.price.score>=.60&&c.offer.books>=2;
@@ -161,9 +171,11 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     if(!canLookup(c) && (!shared || shared!==verifiedKey(item.log) || offer.books<2))continue;
     if(!seen.has(requestKey)) reused++;
     const history=historyCheck(line,item.log,sport,now,availability.club);
-    if(history.rates && history.games===20) {
-      const extended=rollingRates(samples,line,sport,item.log,availability.club,now);
-      if(extended&&!history.rates.some(w=>w.n===30)) history.rates.push(extended);
+    if(history.rates && history.games>=5) {
+      const extensions=rollingResearchWindows(samples,line,sport,item.log,availability.club,now)??[];
+      // Preserve the exact current-log rates and model sample. Only fill
+      // additional research windows proven by overlapping same-club finals.
+      for(const window of extensions)if(!history.rates.some(w=>w.n===window.n))history.rates.push(window);
     }
     if(history.research) {
       Object.assign(offer,history.research);
