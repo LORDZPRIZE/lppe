@@ -583,6 +583,11 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         if(availability.until && availability.until<=Date.now()) availability.reason="availability_unverified";
         Object.assign(offer,{eventId:line.eventId,playerId:line.playerId,sport,rosterIssue:availability.detail??availability.reason,confirmedUntil:availability.until,
           clearance:availability.source,team:league==="nba"?line.team:availability.club});
+        // Only direct, exact-athlete positive evidence has a trustworthy
+        // source clock for overturning a previously observed hold.
+        if(line.playerId!=null && String(availability.playerId)===String(line.playerId) &&
+          !availability.reason && availability.source && availability.until>Date.now())
+          offer.clearanceEvidenceAt=availability.until-1800000;
         if(offer.tier==="standard") {
           offer.lineComparison=compare(offer);
           if(line.homeName&&line.awayName)offer.availabilityContext={homeName:line.homeName,awayName:line.awayName};
@@ -661,7 +666,10 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         } else {
           Object.assign(offer,evaluate(line,price,availability,null,Date.now()));
           if(league==="nba"&&contextHold(line,gameHolds)) {availability.reason="availability_hold";offer.blockers=[...new Set([...offer.blockers,"availability_hold"])];}
-          if(price.score>.5 && offer.tier==="standard" && line.line%1===.5)
+          // Keep both directions for exact two-book research. History-cache
+          // grants provider lookup slots only to the original favored pool.
+          if((price.score>.5 || (price.prices.length>=2 && Number.isFinite(price.score) && line.playerId && line.id)) &&
+            offer.tier==="standard" && line.line%1===.5)
             candidates.push({offer,line,sport,price,availability});
         }
         if(line.expanded)offer.marketResearch=true;
@@ -781,11 +789,31 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     if(!rotation)rotation=previous.rotation;
     if(targets) focus=[...updated].join(",");
     if(oddsOnly) {
-      const held=new Set(previous.offers.filter(o=>updated.has(o.sport)&&
-        o.blockers?.includes("availability_hold")).map(o=>JSON.stringify([o.eventId,normal(o.player)])));
-      for(const o of offers) if(held.has(JSON.stringify([o.eventId,normal(o.player)]))) {
+      const holdsByGame=new Map();
+      for(const old of previous.offers)if(updated.has(old.sport) && old.blockers?.includes("availability_hold")){
+        const key=JSON.stringify([old.sport,String(old.eventId)]);
+        if(!holdsByGame.has(key))holdsByGame.set(key,[]);
+        holdsByGame.get(key).push(old);
+      }
+      const at=Date.now(),measured=previous.evidenceMeasuredAt;
+      for(const o of offers){
+        const start=Date.parse(o.eventStart);
+        const priorHolds=(holdsByGame.get(JSON.stringify([o.sport,String(o.eventId)]))??[]).filter(old=>
+          (!Number.isFinite(Date.parse(old.eventStart)) || Date.parse(old.eventStart)===start) &&
+          (normal(old.player)===normal(o.player) || (o.playerId!=null && String(old.playerId)===String(o.playerId))));
+        if(!priorHolds.length)continue;
+        // Missing injury rows cannot remove an earlier hold. A targeted
+        // full reassessment can remove it only with an exact, explicit
+        // positive declaration newer than the prior board measurement.
+        const newerPositive=Number.isSafeInteger(measured) && measured<at &&
+          Number.isFinite(o.clearanceEvidenceAt) && o.clearanceEvidenceAt>measured && o.clearanceEvidenceAt<=at &&
+          o.confirmedUntil>at && o.playerId!=null && o.eventId!=null && start>at &&
+          !o.blockers?.some(b=>["availability_hold","player_id_conflict","ambiguous_player","injury_report_unavailable","availability_unverified"].includes(b)) &&
+          priorHolds.every(old=>old.playerId!=null && String(old.playerId)===String(o.playerId) &&
+            normal(old.player)===normal(o.player) && Date.parse(old.eventStart)===start);
+        if(newerPositive)continue;
         o.blockers=[...new Set([...(o.blockers??[]),"availability_hold"])];
-        delete o.score;delete o.confirmedUntil;
+        delete o.score;delete o.expiresAt;delete o.confirmedUntil;delete o.clearance;delete o.clearanceEvidenceAt;
       }
       const priorSports=new Set(previous.offers.filter(o=>fresh(o.observedAt,Date.now())).map(o=>o.sport));
       // A successful refresh is authoritative even when prices or rows disappear.
