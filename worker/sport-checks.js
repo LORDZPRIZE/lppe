@@ -103,9 +103,14 @@ export function confirmed(line,roster,injuries,now) {
   const risk=official.find(r=>!/^available$/i.test(r.official.status));
   if(risk) return {reason:"availability_hold",detail:"nba_official_"+String(risk.official.status).toLowerCase()};
   const entries=[];
+  const badRoster={reason:"availability_unverified",detail:"lineup_malformed"};
+  if(roster?.games!=null&&!Array.isArray(roster.games))return badRoster;
   for(const game of roster?.games??[]) {
+    if(!game||typeof game!=="object")return badRoster;
     if(!line.eventId||String(game.event_id)!==String(line.eventId)) continue;
-    for(const team of game.teams??[]) for(const player of team.players??[]) {
+    if(!Array.isArray(game.teams)||game.teams.some(t=>!t||!Array.isArray(t.players)||
+      t.players.some(p=>!p||typeof p!=="object")))return badRoster;
+    for(const team of game.teams) for(const player of team.players) {
       if(!normal(line.player)) continue;
       const sameId=line.playerId && String(player.player_id)===String(line.playerId);
       if(!sameId && normal(player.player_name)!==normal(line.player)) continue;

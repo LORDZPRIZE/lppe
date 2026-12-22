@@ -1,4 +1,5 @@
 // Fixed paired protocol. Never feed results back into the selector.
+import {wilsonInterval} from "../fanduel-contest-metrics.js";
 import {standardEntries} from "../verified-picks.js";
 import {propModelVersion} from "./prop-validation.js";
 const date=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
@@ -65,7 +66,8 @@ export function summary(pairs,results={}){
       books+=+b;probability+=+h;both+=+(b&&h);
       if(p.books.every(r=>p.probability.some(x=>identity(x)===identity(r))))identical++;
     }
-    return {size,pairs:rows.length,n,books,probability,both,identical,pending:rows.length-n-excluded,excluded};
+    return {size,pairs:rows.length,n,books,probability,both,identical,pending:rows.length-n-excluded,excluded,
+      coverage:rows.length?n/rows.length:null,booksInterval:wilsonInterval(books,n),probabilityInterval:wilsonInterval(probability,n)};
   });
 }
 // Only compare first observations archived in the SAME scan. No rolling
@@ -158,10 +160,11 @@ export function contrasts(pairs,results){
 }
 export function page(r){
   const rate=(w,n)=>n?w+"/"+n+" ("+(100*w/n).toFixed(1)+"%)":"—";
-  const table=rows=>`<div style="overflow:auto"><table style="min-width:620px;width:100%;text-align:center"><tr><th>Picks</th><th>Coverage wins</th><th>Percentage wins</th><th>Pending pairs</th><th>Excluded</th><th>Same entry graded</th></tr>
-    ${rows.map(x=>`<tr><td>${x.size}</td><td>${rate(x.books,x.n)}</td><td>${rate(x.probability,x.n)}</td><td>${x.pending}</td><td>${x.excluded}</td><td>${x.identical}</td></tr>`).join("")}</table></div>`;
+  const interval=x=>x?x.map(v=>(100*v).toFixed(1)+"%").join("–"):"—";
+  const table=rows=>`<div style="overflow:auto"><table style="min-width:620px;width:100%;text-align:center"><tr><th>Picks</th><th>Coverage wins</th><th>Percentage wins</th><th>Comparable pairs</th><th>Pending pairs</th><th>Excluded</th><th>Same entry graded</th></tr>
+    ${rows.map(x=>`<tr><td>${x.size}</td><td>${rate(x.books,x.n)}<br><small>${interval(x.booksInterval)}</small></td><td>${rate(x.probability,x.n)}<br><small>${interval(x.probabilityInterval)}</small></td><td>${x.n}/${x.pairs}</td><td>${x.pending}</td><td>${x.excluded}</td><td>${x.identical}</td></tr>`).join("")}</table></div>`;
   return `<section id="entry-study" style="overflow:auto"><h2>Daily paper entries · Coverage vs. percentage</h2><p>First eligible board per size from 9 am Pacific onward. Both rankings use the same standard props across sports, including unverified picks. Latest capture ${r.lastCapture?new Date(r.lastCapture).toLocaleString("en-US",{timeZone:"America/Los_Angeles"})+" PT":"pending"}.</p>
-  ${table(r.daily)}<p>Every leg must hit. A day counts only when both entries have complete results. Pushes and voids exclude the pair. Missing finals stay pending. A dash means no graded pairs. Repeated players across dates can make results dependent. These are observed win rates, not profit or proof of an edge.</p>
+  ${table(r.daily)}<p>Every leg must hit. A day counts only when both entries have complete results. Pushes and voids exclude the pair. Missing finals stay pending. A dash means no graded pairs. Approximate 95% Wilson intervals accompany each rate; repeated players across dates and shared legs across sizes mean these intervals are descriptive, not independent tests. These are observed win rates, not profit or proof of an edge.</p>
   ${r.trial?`<h2>Three-way trial · shared boards</h2><p>Only days with all three entries on the same scan. Every leg must settle. Prior two-way records stay separate.</p><div style="overflow:auto"><table><tr><th>Picks</th><th>Coverage</th><th>Percentage</th><th>Balanced</th><th>Pending</th><th>Excluded</th></tr>
   ${r.trial.map(x=>`<tr><td>${x.size}</td><td>${rate(x.books,x.n)}</td><td>${rate(x.probability,x.n)}</td><td>${rate(x.balanced,x.n)}</td><td>${x.eligible-x.n-x.excluded}</td><td>${x.excluded}</td></tr>`).join("")}</table></div>`:""}
   ${r.contrasts?`<details><summary>Head-to-head results on the same board</summary><p>Only fully graded three-way days count. Ties include both entries missing.</p>

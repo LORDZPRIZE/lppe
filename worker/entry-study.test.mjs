@@ -78,3 +78,17 @@ test("balanced trial requires corroborated prices and leaves the paired history 
  results[identity(p.probability[0])]="void";
  assert.equal(threeWay(pairs,results)[0].excluded,1);
 });
+test("entry comparison reports uncertainty and complete-pair coverage without declaring a winning size",()=>{
+ const pairs=freeze([],board(now),now);
+ const results=Object.fromEntries(legs(pairs).map(r=>[identity(r),"win"]));
+ const complete=summary(pairs,results)[0];
+ assert.equal(complete.coverage,1);
+ assert.equal(complete.booksInterval[1],1);
+ assert(complete.booksInterval[0]<.5);
+ assert.deepEqual(complete.probabilityInterval,complete.booksInterval);
+ delete results[identity(pairs[0].books[0])];
+ const pending=summary(pairs,results)[0];
+ assert.equal(pending.coverage,0);
+ assert.equal(pending.booksInterval,null);
+ assert.match(page({daily:summary(pairs,results)}),/95% Wilson/);
+});

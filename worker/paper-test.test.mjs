@@ -148,3 +148,15 @@ test("grading reports coverage and overdue gaps separately per sport",()=>{
  assert.deepEqual(g.bySport,[{sport:"football_nfl",due:1,settled:0,pending:1,overdue:1},
   {sport:"hockey_nhl",due:1,settled:1,pending:0,overdue:0}]);
 });
+test("calibration distinguishes valid pushes, voids, and missing or inconsistent outcomes",()=>{
+ const records=[...warm,sampleGame(0),{...sampleGame(1),result:"push",actual:2.5},
+   {...sampleGame(2),result:"void",actual:null},{...sampleGame(3),result:null,actual:null},
+   {...sampleGame(4),result:"void",actual:3}];
+ const result=calibrationStudy(records,future).forward;
+ assert.equal(result.n,1);
+ assert.equal(result.pushes,1);
+ assert.equal(result.voids,1);
+ assert.equal(result.pending,2);
+ assert.equal(result.coverage,.25); // pushes cannot establish a binary calibration sample
+ assert.equal(result.status,"collecting");
+});

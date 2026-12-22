@@ -50,6 +50,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   const rolling=entries.find(([id])=>id==="rolling")?.[1]?.samples;
   const samples=new Map(Array.isArray(rolling)?rolling.filter(e=>Array.isArray(e)&&typeof e[0]==="string"&&Array.isArray(e[1])&&
     e[1].every(r=>Array.isArray(r)&&typeof r[0]==="string"&&Array.isArray(r[1])&&r[1].length===2&&r[1].every(Number.isFinite))):[]);
+  const initialSamples=new Map(samples);
   // A valid but empty response is not six hours of player evidence. Retry
   // only in an already-budgeted slot after 30 minutes; nonempty logs retain
   // their original six-hour TTL and never acquire a renewed timestamp.
@@ -158,7 +159,11 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     if(evaluation.blockers.length){delete offer.score;delete offer.expiresAt;}
     Object.assign(offer,evaluation);
   }
-  if(calls) {
+  // Cache-only reassessment can supply a rolling segment for a new market.
+  // Persist it only if values changed, without renewing any log timestamp.
+  const rollingChanged=samples.size!==initialSamples.size||[...samples].some(([k,v])=>
+    JSON.stringify(v)!==JSON.stringify(initialSamples.get(k)));
+  if(calls||rollingChanged) {
     const payload=[...saved].slice(-72);
     if(samples.size) payload.push(["rolling",{samples:[...samples].slice(-256)}]);
     try {await kv.put(key,JSON.stringify(payload),{expirationTtl:samples.size?90*86400:21600});}

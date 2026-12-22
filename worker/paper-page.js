@@ -9,7 +9,7 @@ function table(title,rows){
 function comparison(name,s) {
  const metric=n=>n==null?"—":n.toFixed(4);
  const line=(label,x)=>`<tr><td>${label}</td><td>${pct(x.expected)}</td><td>${metric(x.brier)}</td><td>${metric(x.logLoss)}</td></tr>`;
- return `<h3>${name}</h3><p>${s.n} paired games across ${s.days} capture days · ${s.pending} awaiting results · ${s.warmup} before training was ready</p>
+ return `<h3>${name}</h3><p>${s.n} paired games across ${s.days} capture days · ${s.pending} awaiting results · ${s.pushes??0} pushes · ${s.voids??0} voids · ${s.warmup} before training was ready</p>
  ${s.n?`<p>Observed hit rate ${pct(s.observed)}</p><div class="scroll"><table><thead><tr><th>Forecast</th><th>Mean</th><th>Brier</th><th>Log loss</th></tr></thead>
  <tbody>${line("Market",s.market)}${line("Calibration trial",s.trial)}${line("Fixed 50%",s.chance)}</tbody></table></div>
  ${s.uncertainty?.market?.brier?.lower!=null?'<p>Paired market Brier improvement: '+metric(s.uncertainty.market.brier.mean)+' (conservative day-clustered range '+metric(s.uncertainty.market.brier.lower)+' to '+metric(s.uncertainty.market.brier.upper)+'). Positive is better.</p>':""}`:"<p>No paired scores yet.</p>"}`;
@@ -22,7 +22,7 @@ function studyCard(data){
  return `<article id="calibration"><b>Standard probability calibration · Paper only</b>
  <h2>${status[study.forward.status]}</h2>
  <p>Live picks still use market estimates. The trial reduces confidence toward 50% when past results support it. Lower Brier and log loss scores are better.</p>
- ${study.forward.readiness?'<p>Review progress: '+study.forward.readiness.pairs+'/'+study.forward.readiness.pairsRequired+' paired games · '+study.forward.readiness.days+'/'+study.forward.readiness.daysRequired+' days · '+pct(study.forward.coverage)+' settled (90% required).</p>':""}
+ ${study.forward.readiness?'<p>Review progress: '+study.forward.readiness.pairs+'/'+study.forward.readiness.pairsRequired+' paired games · '+study.forward.readiness.days+'/'+study.forward.readiness.daysRequired+' days · '+pct(study.forward.coverage)+' binary-grade coverage (90% required).</p>':""}
  ${comparison("New games from "+date(study.start),study.forward)}
  ${study.marketTrial?comparison("Sport, market and direction trial · Dec 21 onward · 20 earlier grades required",study.marketTrial):""}
  ${bySport?`<details><summary>New games by sport</summary>${bySport}</details>`:""}
@@ -30,7 +30,7 @@ function studyCard(data){
  ${comparison("Earlier archived games",study.replay)}
  ${data.rollingCalibration?comparison("Separate 30-day tracker before cutoff",data.rollingCalibration.replay):""}
  <p>The two histories may overlap. We never combine their counts. Archive training uses each settlement revision known before the capture; evaluation uses the latest grade. The rolling tracker does not have the same full revision ledger.</p>
- <p>Only the first qualifying standard half-point pick per game with at least two books counts. Each forecast needs ${study.minTraining} earlier grades before its capture time. Pending picks keep their place. Voids do not score.</p>
+ <p>Only the first qualifying standard half-point pick per game with at least two books counts. Each forecast needs ${study.minTraining} earlier grades before its capture time. Pending picks keep their place. Pushes and voids do not score; pushes do not count toward binary sample readiness.</p>
  <p>Review requires 100 paired games over at least 20 Pacific capture days, 90% settlement excluding voids, and positive paired improvement over the market and 50% baselines on both scores, including a conservative uncertainty bound clustered by Pacific capture day. This screen cannot promote a model or establish profit.</p></details></article>`;
 }
 
@@ -49,7 +49,7 @@ ${recovery.lastRecovered?`<p>Latest recovery · ${date(recovery.lastRecovered)} 
 <p>Overdue at ${date(recovery.asOf)} · ${recovery.pendingGames===1?"1 game still needs results":recovery.pendingGames+" games still need results"}. Later additions and corrections to previously graded picks are excluded.</p>
 <p>${data.grading.recovery.markets.map(r=>esc(r.market)+" "+r.settled+"/"+r.total).join(" · ")}</p>
 ${cache?`<p>Saved final evidence for remaining picks · ${cache.noFinal} without a retained game · ${cache.noPlayer} without a retained player · ${cache.nameConflict} name conflicts · ${cache.missingStat} missing statistics · ${cache.otherConflict} other conflicts · ${cache.ready} ready for replay. Missing values stay pending.</p>`:""}</details>`:""}
-${data.lastGradeRun?`<p>Last full board scan with grading · ${date(data.lastGradeRun.at)} · ${esc(data.lastGradeRun.status)} · ${Number(data.lastGradeRun.recovered)} recovered from cache (${Number(data.lastGradeRun.logRecovered??0)} from exact player game logs) · ${Number(data.lastGradeRun.saved)} final updates across all sports</p>`:""}
+${data.lastGradeRun?`<p>Last full board scan with grading · ${date(data.lastGradeRun.at)} · ${esc(data.lastGradeRun.status)} · ${Number(data.lastGradeRun.recovered)} recovered from cache (${Number(data.lastGradeRun.logRecovered??0)} from exact player game logs) · ${Number(data.lastGradeRun.cachedTrackerRecovered??0)} rolling or confidence grades recovered · ${Number(data.lastGradeRun.saved)} final updates across all sports</p>`:""}
 ${data.lastBackfill?`<p>Last single-game provider retry · ${date(data.lastBackfill.at)} · ${esc(data.lastBackfill.sport)} · ${esc(data.lastBackfill.status)} · ${Number(data.lastBackfill.settled)} grades saved</p>`:""}
 ${data.lastBackfill?.diagnostic?.pending?`<p>${Number(data.lastBackfill.diagnostic.pending)} pending selections at that earlier lookup · ${Number(data.lastBackfill.diagnostic.missingPlayer)} missing player IDs in the final · ${Number(data.lastBackfill.diagnostic.incomplete)} with matching IDs but insufficient or conflicting evidence</p>`:""}
 ${data.grading?`<p>Archive grading · ${data.grading.graded}/${data.grading.due} settled including pushes and voids (${pct(data.grading.coverage)}) among valid forecasts more than five hours past start. ${data.grading.overdue} still pending after 72 hours. Disputed results count as pending.</p>

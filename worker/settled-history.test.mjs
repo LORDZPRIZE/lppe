@@ -87,3 +87,22 @@ test("malformed paths, future and aged Top 10 records cannot create speculative 
  assert.equal(calls,0);
  assert.equal(kv.get("prop-tracker/v1").topTenRows[2].result,"unresolved");
 });
+test("retained exact boxes repair pending rolling and confidence grades, never rewrite settled outcomes",async()=>{
+ const r=row("g",{eventStart:iso(now-80*hour),capturedAt:now-81*hour,observedAt:iso(now-81*hour),result:"unresolved"});
+ const known={...r,result:"loss",actual:8,gradedAt:now-70*hour};
+ const state={rows:[{...r,kind:"lean"}, {...known,kind:"verified"}],topTenRows:[r,{...r,market:"Rebounds"}],
+   confidenceStudy:{version:"confidence-ranking-v1",events:[{sport:r.sport,eventId:r.eventId,eventStart:r.eventStart,capturedAt:r.capturedAt,
+     baseline:{...r},challenger:{...known}}]}};
+ assert(retainFinal(state,box(r),r,now-1000));
+ const kv=kvFor(state),d={prepare:()=>({bind:()=>({all:async()=>({results:[]}),run:async()=>({})})}),batch:async()=>[]};
+ const snapshot=blank();
+ await track(kv,snapshot,()=>assert.fail("extra lookup"),now,true,d,false);
+ const s=kv.get("prop-tracker/v1");
+ assert.equal(s.rows[0].result,"win");
+ assert.equal(s.rows[1].result,"loss");
+ assert.equal(s.topTenRows[0].result,"win");
+ assert.equal(s.topTenRows[1].result,"unresolved");
+ assert.equal(s.confidenceStudy.events[0].baseline.result,"win");
+ assert.equal(s.confidenceStudy.events[0].challenger.result,"loss");
+ assert.equal(snapshot.models.gradingQueue.cachedTrackerRecovered,3);
+});
