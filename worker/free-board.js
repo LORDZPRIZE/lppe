@@ -81,11 +81,15 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
           ["availability_hold","player_id_conflict","ambiguous_player","refresh_failed"].includes(b))) {
         if(!rosters.has(o.sport)){
           let roster=null;
-          try{roster=await env.PRIZEPICKS_BOARD.get("free-roster/v1/"+o.sport,"json");}catch{}
+          try{roster=await env.PRIZEPICKS_BOARD.get("free-roster/v1/"+o.sport,"json");}
+          catch{roster={failure:"cache unavailable"};}
           rosters.set(o.sport,roster);
         }
         const roster=rosters.get(o.sport);
-        if(Array.isArray(roster?.games)){
+        // An explicit fresh game report is sufficient under the existing gate
+        // even if no lineup was cached. A failed read or malformed lineup
+        // stays blocked; an empty injury report cannot grant clearance.
+        if(roster==null||Array.isArray(roster.games)){
           const result=confirmed({...o,...match},roster,{...index.report,observedAt:snapshot.observedAt},now);
           if(result.until>now && (result.source.startsWith("Confirmed ")||["Game report available","NBA official available"].includes(result.source))){
             const refreshed={...o,confirmedUntil:result.until,clearance:result.source,
@@ -907,6 +911,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
     checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?snapshot.historyStats:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
+
 
 
 
