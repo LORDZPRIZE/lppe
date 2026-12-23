@@ -112,7 +112,19 @@ function compare(rows) {
   const trained=rows.filter(r=>Number.isFinite(r.q));
   const pairs=trained.filter(r=>r.y!=null);
   const n=pairs.length,mean=f=>n?pairs.reduce((s,r)=>s+f(r),0)/n:null;
-  const scores=f=>({expected:mean(f),brier:mean(r=>score(f(r),r.y).brier),
+  // Expected calibration error on identical settled pairs. Accumulate
+  // signed residuals within each 5 percentage point bin before taking
+  // absolute values so opposite biases in separate bins cannot cancel.
+  const calibrationError=f=>{
+    if(!n)return null;
+    const residuals=Array(20).fill(0);
+    for(const r of pairs){
+      const p=f(r);
+      residuals[Math.min(19,Math.floor(p*20))]+=p-r.y;
+    }
+    return residuals.reduce((sum,x)=>sum+Math.abs(x),0)/n;
+  };
+  const scores=f=>({expected:mean(f),calibrationError:calibrationError(f),brier:mean(r=>score(f(r),r.y).brier),
     logLoss:mean(r=>score(f(r),r.y).logLoss)});
   const market=scores(r=>r.p),trial=scores(r=>r.q),chance=scores(()=>.5);
   const days=new Set(pairs.map(r=>pacificDay.format(r.captured_at))).size;

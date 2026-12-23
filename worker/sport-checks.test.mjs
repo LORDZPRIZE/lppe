@@ -149,3 +149,30 @@ test("canonical league club aliases expand history and do not clear a wrong NFL 
    players:[{...roster.games[0].teams[0].players[0],player_id:"p1"}]}]}]};
  assert.ok(confirmed(nba,nbaRoster,injuries,now).until>now);
 });
+
+test("same-event conflicting athlete IDs veto both game reports and confirmed lineups",()=>{
+  const offer={...line,playerId:"p1"};
+  const active={eventId:"game",athlete:line.player,athleteId:"p1",team:"ABC",
+    status:"Active",statusCategory:"active",sourceUpdatedAt:iso(-5000)};
+  const conflict={...active,athleteId:"p2"};
+  const team=roster.games[0].teams[0];
+  const lineup={games:[{event_id:"game",teams:[{...team,players:[{...team.players[0],player_id:"p1"}]}]}]};
+  for(const feed of [null,lineup]){
+    const check=records=>confirmed(offer,feed,{...injuries,records},now);
+    assert.equal(check([active,conflict]).reason,"player_id_conflict");
+    assert.equal(check([conflict,active]).reason,"player_id_conflict");
+    assert.ok(check([active,{...conflict,eventId:"elsewhere"}]).until>now);
+    assert.equal(check([active,{...conflict,status:"Out",statusCategory:"out"}]).reason,"availability_hold");
+  }
+});
+
+test("exact NBA offensive and defensive splits supply historical rebound windows",()=>{
+  const sport="basketball_nba",offer={...line,league:"NBA",sport,playerId:"42",market:"Rebounds"};
+  const games=Array.from({length:20},(_,i)=>({...log.games[0],commence_time:iso(-(i+1)*86400000),
+    event_id:String(i),stats:{offensive_rebounds:0,defensive_rebounds:4}}));
+  const count=rows=>historyCheck(offer,{player_id:42,player_name:line.player,sport_key:sport,games:rows},sport,now).games;
+  assert.equal(historyCheck(offer,{player_name:line.player,sport_key:sport,games},sport,now).games,0);
+  for(const n of [5,10,15,20])assert.equal(count(games.slice(0,n)),n);
+  for(const patch of [{rebounds:3},{offensive_rebounds:null},{defensive_rebounds:-1},{defensive_rebounds:1.5}])
+    assert.equal(count([{...games[0],stats:{...games[0].stats,...patch}},...games.slice(1)]),19);
+});

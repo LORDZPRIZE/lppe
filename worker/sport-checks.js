@@ -120,6 +120,11 @@ export function confirmed(line,roster,injuries,now) {
     when(r.official.game)===when(line.eventStart));
   const risk=official.find(r=>!/^available$/i.test(r.official.status));
   if(risk) return {reason:"availability_hold",detail:"nba_official_"+String(risk.official.status).toLowerCase()};
+  // Scope positive identity conflicts to this event. General injury lists
+  // may use different ID namespaces. Adverse reports still take priority.
+  if(line.playerId && line.eventId && reports.some(r=>r.eventId!=null &&
+    String(r.eventId)===String(line.eventId) && reportAthleteIds(r,line.league).length && !reportIdMatches(r,line)))
+    return {reason:"player_id_conflict",detail:"report_id_conflict"};
   const entries=[];
   const badRoster={reason:"availability_unverified",detail:"lineup_malformed"};
   if(rosterPayloadIssue(roster))return badRoster;
@@ -255,7 +260,11 @@ export function historyValue(g,line,sport) {
   };
   let derived;
   if(line.period==="Full game") {
-    if(sport==="hockey_nhl"&&stat==="assists")derived=assists(stats.points_nhl,stats.goals);
+    if(sport==="basketball_nba"&&line.league==="NBA"&&stat==="rebounds"&&line.playerId) {
+      derived=sum(["offensive_rebounds","defensive_rebounds"]);
+      if(!Number.isSafeInteger(derived))derived=undefined;
+    }
+    else if(sport==="hockey_nhl"&&stat==="assists")derived=assists(stats.points_nhl,stats.goals);
     else if(sport==="hockey_nhl"&&stat==="points_nhl")derived=sum(["goals","assists"]);
     else if(sport.startsWith("basketball")&&stat==="points_rebounds_assists")derived=sum(["points","rebounds","assists"]);
     else if(sport.startsWith("basketball")&&stat==="blocks_steals")derived=sum(["blocks","steals"]);
@@ -271,10 +280,13 @@ export function historyCheck(line,log,sport,now,club) {
   if(log?.player_id && line.playerId && String(log.player_id)!==String(line.playerId)) return {reason:"player_id_conflict"};
   if(log?.sport_key!==sport||normal(log?.player_name)!==normal(line.player)||!Array.isArray(log.games))
     return {reason:"history_unavailable"};
+  // Do not extend name-only research with component-derived rebounds.
+  const historyLine=sport==="basketball_nba"&&line.market==="Rebounds"&&
+    String(log.player_id)!==String(line.playerId)?{...line,playerId:null}:line;
   const games=new Map();
   for(const g of log.games) {
     if(!g||typeof g!=="object")continue;
-    const at=when(g.commence_time),value=historyValue(g,line,sport);
+    const at=when(g.commence_time),value=historyValue(g,historyLine,sport);
     if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||g.did_not_play===true||g.played===false||!Number.isFinite(value)||
       !["regular","postseason","play_in"].includes(g.season_type) || !(at<Math.min(now,when(line.eventStart))) ||
       (club && !sameClub(line.league,g.team_abbr,club))) continue;

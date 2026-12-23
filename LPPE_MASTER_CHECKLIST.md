@@ -241,3 +241,11 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 - [PR #340](https://github.com/LORDZPRIZE/lppe/pull/340) deployed at `e0c066529244d59695b7a590e3aed89358989f5c`, 584/584 release tests passed. The 18:00 PT pre-release snapshot had 98 matched supplemental sides, 52 with five-game windows, six with 10/15/20 and zero confirmed. No post-release gain inferred.
 - Reproduced two independent failures on that base. A temporary optional retry failure hid valid five-game research on both sides. A repaired 20-game record was evicted on the next insertion at the 72-record limit. Keep unexpired exact research at its original age and evict by fetch time. Ambiguity, identity conflicts and definitive errors remain blocked.
 - Targeted tests passed 35/35 with no live provider requests. No quota, scoring, eligibility, cooldown or TTL changes. CI and live outcome checks pending. #7 and #25 remain partial, 6/94 certified.
+
+## Dec 22 – Event identity, rebound coverage and paired calibration
+
+- Base [#341](https://github.com/LORDZPRIZE/lppe/pull/341) confirmed live at `c133cb4c1f9fbd4d023379c46e85b87bba2fb7ab`, Worker revision `46bb9202-523c-4ba4-a00f-c9b3de40f2d0`. At 18:28:40 PT, cache-only /api/data-health reported board 18:15:17, successful PropLine check 18:15:40 and 60 NBA SportsGameOdds pairs at 18:15:42. The targeted check was older (17:30:18).
+- #7 • worker/sport-checks.js blocks conflicting IDs on the same named athlete and event before either clearance path. Adverse reports retain priority.
+- #25, #42–43 • worker/sport-checks.js and worker/pick-tracker.js share the NBA full-game rebound calculation for exact athletes. Complete offensive and defensive components support historical windows, cached recovery and automatic final grading. Inconsistent totals remain unresolved.
+- #39, #68–69 • worker/paper-test.js adds weighted absolute calibration error in five percentage point bins for identical settled pairs. No change to live scores, promotion gates, storage schema or request budgets.
+- All four new tests failed on base. Node 24 passed 60/60 across availability-history-recovery, sport-checks, pick-tracker and paper-test suites after the changes. Release checks and post-release evidence pending. No increase in coverage or accuracy claimed. Certified count remains 6/94.

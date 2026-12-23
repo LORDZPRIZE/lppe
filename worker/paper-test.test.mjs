@@ -160,3 +160,12 @@ test("calibration distinguishes valid pushes, voids, and missing or inconsistent
  assert.equal(result.coverage,.25); // pushes cannot establish a binary calibration sample
  assert.equal(result.status,"collecting");
 });
+
+test("paired calibration error separates opposite biases and excludes pending outcomes",()=>{
+ const games=[...warm,sampleGame(0,true),{...sampleGame(1),p:.3},{...sampleGame(2),result:null}];
+ const {market,trial,n}=calibrationStudy(games,future).forward;
+ assert.equal(n,2);
+ assert.ok(Math.abs(market.calibrationError-.3)<1e-10);
+ assert.equal(trial.calibrationError,0);
+ assert.equal(calibrationStudy(warm,future).forward.market.calibrationError,null);
+});
