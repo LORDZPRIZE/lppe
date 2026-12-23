@@ -791,7 +791,12 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
           if(contextHold(line,gameHolds)) extraHolds.push("availability_hold");
           const model=assessment?.forecasts?.stats?.[line.sides[0].side];
           if(Number.isFinite(model)&&Number.isFinite(price.score)) offer.modelGap=Math.abs(model-price.score);
-          if(assessment?.availableUntil>Date.now()) {
+          // An independent starter feed can supplement an expected roster,
+          // but cannot resolve contradictory game times or malformed evidence.
+          const rosterVeto=["event_time_conflict","lineup_malformed"].includes(availability.detail) ||
+            availability.reason==="injury_report_unavailable";
+          if(rosterVeto)extraHolds.push(availability.reason);
+          if(!rosterVeto && assessment?.availableUntil>Date.now()) {
             offer.confirmedUntil=assessment.availableUntil;
             offer.clearance??=assessment.starter?"Confirmed starter":"Game report available";
             delete offer.rosterIssue;
@@ -844,8 +849,12 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
             if(!(offer.confirmedUntil>Date.now())) extraHolds.push("availability_unverified");
             else {offer.expiresAt=Math.min(offer.expiresAt,offer.confirmedUntil,price.until);offer.score=price.score;}
           }
-          if(extraHolds.some(x=>["availability_hold","player_id_conflict","ambiguous_player"].includes(x)) ||
-             offer.blockers?.includes("availability_hold")) delete offer.confirmedUntil;
+          if(rosterVeto || extraHolds.some(x=>["availability_hold","player_id_conflict","ambiguous_player"].includes(x)) ||
+             offer.blockers?.includes("availability_hold")) {
+            delete offer.confirmedUntil;delete offer.clearance;delete offer.clearanceEvidenceAt;
+            delete offer.expiresAt;delete offer.score;
+            offer.rosterIssue=availability.detail??availability.reason??"availability_hold";
+          }
           if(extraHolds.length) {
             delete offer.score;
             offer.blockers=[...new Set([...(offer.blockers??[]),...extraHolds])];
