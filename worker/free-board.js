@@ -522,8 +522,11 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       try {await storage.put("coverage:last",last);} catch {}
     }
     if(collectSport) {
+      const offerStart=offers.length,candidateStart=candidates.length;
+      let stage="readCooldown";
       try {
         const resumeAt=Number(await storage.get("propLineResume")??0);
+        stage=chosen===league?"local":"remote";
         let result;
         if(chosen===league) {
           const local=new Map([["propLineResume",resumeAt]]);local.put=local.set;
@@ -537,20 +540,36 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
               try {await storage.put("sgo:pause",Math.max(Date.now()+3600000,result.sgo.resumeAt??0));} catch {}
           }
         } else result=await collectSport({league,slot,resumeAt,headroom,oddsOnly,rosterRefresh:rosterSport===sport});
+        stage="writeCooldown";
         if(result.resumeAt>resumeAt) await storage.put("propLineResume",result.resumeAt);
+        stage="merge";
+        if(!Array.isArray(result.offers)||!Array.isArray(result.candidates))
+          throw new TypeError("Invalid collector lists");
+        // Validate before publishing any metadata or sharing candidates with history.
+        for(const offer of result.offers) {
+          if(!offer||typeof offer!=="object"||Array.isArray(offer)||offer.sport!==sport)
+            throw new TypeError("Invalid sport offer");
+          offers.push(offer);
+        }
+        for(const c of result.candidates) {
+          if(!Number.isInteger(c?.index)||!result.offers[c.index]||!c.line||!c.price||!c.availability)
+            throw new TypeError("Invalid collector candidate");
+          const offer=result.offers[c.index];
+          candidates.push({offer,line:c.line,sport,price:{...c.price,prices:offer.quotes??[]},availability:c.availability});
+        }
         headroom=result.headroom;
         if(result.evidenceRead)evidenceRead=true;
         if(result.sgo)sgo=result.sgo;
         reports[league]=result.report;
         if(result.holds) holds[league]=result.holds;
         if(result.rosterCoverage) rosterCoverage[league]=result.rosterCoverage;
-        for(const c of result.candidates) {
-          const offer=result.offers[c.index];
-          if(offer) candidates.push({offer,line:c.line,sport,price:{...c.price,prices:offer.quotes??[]},availability:c.availability});
-        }
-        // Avoid spread argument limits on large slates.
-        for(const offer of result.offers) offers.push(offer);
-      } catch {
+      } catch(error) {
+        offers.length=offerStart;
+        candidates.length=candidateStart;
+        // Never log exception text, provider payloads, URLs or arbitrary error names.
+        const kind=error instanceof TypeError?"type":error instanceof RangeError?"range":
+          error instanceof SyntaxError?"syntax":error instanceof DOMException&&error.name==="TimeoutError"?"timeout":"other";
+        console.log("Free board collector failure",JSON.stringify({league,slot,stage,kind}));
         reports[league]="collector failed";
         // Unknown headroom after a crashed shard: suppress speculative exploration.
         headroom=false;shardFailure=true;
@@ -1086,9 +1105,3 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
     checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?snapshot.historyStats:null,evidenceComparison:live?snapshot.evidenceComparison:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
-
-
-
-
-
-
