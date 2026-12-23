@@ -378,3 +378,21 @@ test("timestamped checkpoint uses exact immutable forecast keys and the revision
  assert.doesNotMatch(JSON.stringify(expected),/prediction_key|Fixture Player|newly-due/);
  d.sqlite.close();
 });
+
+test("cached replay reaches a usable final beyond 120 older incomplete forecasts",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider access"));
+ const {retainFinal}=await import("./settled-history.js");
+ const {replayCachedFinals}=await import("./nhl-recovery.js");
+ const d=db(),at=now+7*3600000,state={rows:[]};
+ for(let i=0;i<120;i++){
+   await archivePaperForecasts(d,{topTen:[{...offer,market:"Points",line:i+.5}]},now+i);
+ }
+ await archivePaperForecasts(d,{topTen:[offer]},now+120);
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_forecasts").get().n,121);
+ assert(retainFinal(state,final,{...offer,capturedAt:now},at-1));
+ const kv=new Map([["prop-tracker/v1",state]]);
+ assert.equal(await replayCachedFinals(d,kv,at),1);
+ assert.equal(await replayCachedFinals(d,kv,at+1),0);
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_settlements").get().n,1);
+ d.sqlite.close();
+});
