@@ -39,6 +39,13 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
     const byKind=latest.get(sport)??{};
     byKind[kind]={sport,kind,checkedAt,lastSuccessfulAt,providerResult:success.has(row.status)?row.status:"failed",
       status:success.has(row.status)?"checked":"failed",freshness:freshness(lastSuccessfulAt,now)};
+    // Only expose fixed categories from the latest failed odds attempt.
+    // Never forward cached exception text or arbitrary object fields.
+    const failure=row.collectorFailure;
+    if(kind==="odds" && row.status==="collector failed" &&
+       ["readCooldown","local","remote","writeCooldown","merge"].includes(failure?.stage) &&
+       ["type","range","syntax","timeout","other"].includes(failure?.kind))
+      byKind[kind].collectorFailure={stage:failure.stage,kind:failure.kind};
     latest.set(sport,byKind);
   }
   const sports=[...new Set([...expectedSports.filter(safeKey),...latest.keys()])].sort().map(sport=>{

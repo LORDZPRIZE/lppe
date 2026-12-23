@@ -445,7 +445,7 @@ export function rosterObservation(lines,roster,scheduled,now) {
 export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,initialHeadroom=false,oddsOnly=false,width=1,useSGO=false,rosterRefresh=false}={}) {
   const reports={},offers=[],holds={},rosterCoverage={};
   const checkedAt=new Date(Date.now()).toISOString();
-  const candidates=[],coverageChecks=[];
+  const candidates=[],coverageChecks=[],collectorFailures=new Map();
   let headroom=initialHeadroom,shardFailure=false;
   let targets,rotation,sgo,attempted=[],last={};
   let evidenceAttempts={};
@@ -579,6 +579,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         const kind=error instanceof TypeError?"type":error instanceof RangeError?"range":
           error instanceof SyntaxError?"syntax":error instanceof DOMException&&error.name==="TimeoutError"?"timeout":"other";
         console.log("Free board collector failure",JSON.stringify({league,slot,stage,kind}));
+        collectorFailures.set(sport,{stage,kind});
         reports[league]="collector failed";
         // Unknown headroom after a crashed shard: suppress speculative exploration.
         headroom=false;shardFailure=true;
@@ -852,8 +853,11 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         return {index:index.get(offer),line:compactLine,price:compactPrice,availability};
       })};
   }
-  for(const [league,sport] of Object.entries(feeds))if(reports[league])
-    coverageChecks.push(oddsObservation(sport,offers,reports[league],Date.now()));
+  for(const [league,sport] of Object.entries(feeds))if(reports[league]){
+    const observation=oddsObservation(sport,offers,reports[league],Date.now());
+    if(collectorFailures.has(sport))observation.collectorFailure=collectorFailures.get(sport);
+    coverageChecks.push(observation);
+  }
   const reserved=focus?null:target(offers.filter(o=>!o.marketResearch),slot);
   if(reserved) await storage.put("closeReview",{slot:slot+900000,sport:reserved});
   // One exploratory sport replaces one history lookup, never a core poll.

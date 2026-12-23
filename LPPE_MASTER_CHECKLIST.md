@@ -305,3 +305,9 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 - #7 retained offers now lose clearance on an exact-event, same-name athlete ID conflict. #25 joins overlapping NBA research segments only when the overlap agrees, and stops cached extensions at known gaps. The fixture reaches 20 games without changing the approval sample.
 - #42–43 live final reads scan up to 1,024 rows without quote payloads and keep the 120-write cap. A later grade and correction both succeeded behind 120 incomplete markets. A 125-row fixture saved 120, then five, then zero on retry.
 - 125/125 focused local tests passed. No additional provider calls. New behavior awaits live examples. 6/94 certified.
+
+## Dec 23 – Collector diagnostics for #7, #25 and #42–43
+
+- [PR #350](https://github.com/LORDZPRIZE/lppe/pull/350) passed [604 offline tests](https://github.com/LORDZPRIZE/lppe/actions/runs/51390593295). [Worker deployment](https://github.com/LORDZPRIZE/lppe/actions/runs/51390870018) matched live tag edbd63008ae265f91632a71cffc3f165c13fc0b5.
+- Before that release, the 08:45 PT board read around 09:10 showed 822 sides reaching participation checks. 642 had expected lineups, 122 lacked a listed player and 58 had adverse designations. Six sport collectors failed, including NHL. This prevents archive-only grading reads whenever complete collection and free quota are unconfirmed.
+- The existing odds coverage ledger now retains the failed collector stage and error category. The cache-only health reader permits only enumerated categories on the latest failed check. Earlier cached failures cannot supply these details. No network or quota changes. 136 focused tests passed including two new diagnostics tests. Root cause and post-release gains remain open. 6/94 certified.
