@@ -95,3 +95,37 @@ test("inventory does not hide a failed odds check or make it fresh; retain older
  assert.equal(row.inventory.freshness,"recent");
  assert.equal(data.providers.propLine.lastSuccessfulOddsCheckAt,old.checkedAt);
 });
+
+test("failed sport collectors expose bounded stages without leaking messages or triggering retries",async t=>{
+ const {collectFreeBoard}=await import("./free-board.js");
+ t.mock.method(Date,"now",()=>now);
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider fetch"));
+ const kv=new Map(),storage=new Map(),attempts=[];
+ kv.put=(k,s)=>kv.set(k,JSON.parse(s));storage.put=storage.set;
+ const env={PRIZEPICKS_BOARD:kv};
+ await collectFreeBoard(env,now,async()=>({}),storage,null,{collectSport:async({league})=>{
+   attempts.push(league);
+   if(league==="nhl")throw new TypeError("secret-url");
+   if(league==="nba")return {offers:[{sport:"wrong"}],candidates:[]};
+   return {offers:[],candidates:[],report:"no events",headroom:true};
+ }});
+ assert.equal(attempts.length,9);
+ const read=async()=> (await dataHealth(env,[],now)).sports;
+ const rows=await read();
+ assert.deepEqual(rows.find(r=>r.sport==="hockey_nhl").odds.collectorFailure,{stage:"remote",kind:"type"});
+ assert.deepEqual(rows.find(r=>r.sport==="basketball_nba").odds.collectorFailure,{stage:"merge",kind:"type"});
+ assert.equal(rows.find(r=>r.sport==="football_nfl").odds.collectorFailure,undefined);
+ assert.doesNotMatch(JSON.stringify([...kv]),/secret-url/);
+});
+test("health rejects untrusted collector details and clears failures on a later success",async()=>{
+ const row={sport:"hockey_nhl",kind:"odds",checkedAt:iso(-1000),status:"collector failed",
+   collectorFailure:{stage:"remote",kind:"other",payload:"secret-url"}};
+ const board={coverageChecks:[row]};
+ const read=async()=> (await dataHealth({PRIZEPICKS_BOARD:new Map([["free-board/v1",board]])},[],now)).sports[0].odds;
+ assert.deepEqual((await read()).collectorFailure,{stage:"remote",kind:"other"});
+ row.collectorFailure.stage="secret-url";
+ assert.equal((await read()).collectorFailure,undefined);
+ row.collectorFailure.stage="remote";
+ board.coverageChecks.push({...row,checkedAt:iso(0),status:"current"});
+ assert.equal((await read()).collectorFailure,undefined);
+});
