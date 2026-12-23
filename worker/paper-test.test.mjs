@@ -169,3 +169,26 @@ test("paired calibration error separates opposite biases and excludes pending ou
  assert.equal(trial.calibrationError,0);
  assert.equal(calibrationStudy(warm,future).forward.market.calibrationError,null);
 });
+
+import {recoverFromGameLogs} from "./paper-history-d1.js";
+import {settle} from "./pick-tracker.js";
+test("all 72 athlete logs survive three cache metadata rows during automatic recovery",async t=>{
+ const sqlite=new DatabaseSync(":memory:");
+ t.after(()=>sqlite.close());
+ sqlite.exec(readFileSync(new URL("../research-history/0001-paper-archive.sql",import.meta.url),"utf8"));
+ const db={prepare:sql=>({bind:(...p)=>({all:()=>({results:sqlite.prepare(sql).all(...p)}),run:()=>({meta:sqlite.prepare(sql).run(...p)})})}),batch:xs=>xs.map(x=>x.run())};
+ const sport="basketball_nba",time=start+7*3600000;
+ const offers=[0,1,71].map(i=>({...row,sport,league:"NBA",market:"Rebounds",player:"Player "+i,playerId:"p"+i,
+   eventId:"e1",eventStart:row.event_start,observedAt:row.observed_at,quoteExpiry:start+2000,
+   period:"Full game",consensus:{n:2,probability:.65}}));
+ await archivePaperForecasts(db,{topTen:offers},start);
+ const cache=Array.from({length:72},(_,i)=>[JSON.stringify([sport,"next","p"+i,"player"+i]),
+   {time:time-1000+i,log:{sport_key:sport,player_id:"p"+i,player_name:"Player "+i,games:[
+     {event_id:"e1",commence_time:row.event_start,status:"final",season_type:"regular",
+      stats:{offensive_rebounds:1,defensive_rebounds:2}}]}}]);
+ cache.push(["rolling",{samples:[]}],["lookup-failures",{items:[]}],["short-retries",{items:[]}]);
+ const run=()=>recoverFromGameLogs(db,new Map([["free-history/v1",cache]]),[],time,settle);
+ assert.equal((await run()).saved,3);
+ assert.equal((await run()).saved,0);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM pp_paper_latest_results WHERE result='win' AND actual=3").get().n,3);
+});
