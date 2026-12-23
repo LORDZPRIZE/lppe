@@ -306,7 +306,7 @@ export function historyCheck(line,log,sport,now,club) {
   // Do not extend name-only research with component-derived rebounds.
   const historyLine=sport==="basketball_nba"&&
     String(log.player_id)!==String(line.playerId)?{...line,playerId:null}:line;
-  const games=new Map(),excluded=new Set(),teams=new Map();
+  const games=new Map(),excluded=new Set(),teams=new Map(),missing=new Map();
   for(const g of log.games) {
     if(!g||typeof g!=="object")continue;
     const at=when(g.commence_time);
@@ -324,7 +324,10 @@ export function historyCheck(line,log,sport,now,club) {
     }
     if(club && !team)continue;
     const value=historyValue(g,historyLine,sport);
-    if(!Number.isFinite(value))continue;
+    if(!Number.isFinite(value)){
+      missing.set(id,Math.max(missing.get(id)??-Infinity,at));
+      continue;
+    }
     if(excluded.has(id)||(team&&teams.has(id)&&teams.get(id)!==team))return {reason:"conflicting_history"};
     if(team)teams.set(id,team);
     if(games.has(id)&&(games.get(id).value!==value||games.get(id).at!==at)) return {reason:"conflicting_history"};
@@ -333,7 +336,12 @@ export function historyCheck(line,log,sport,now,club) {
   const rows=[...games.values()].sort((a,b)=>a.at-b.at).slice(-30);
   const all=rows.map(g=>g.value);
   const values=all.slice(-20);
-  const rates=splits(all,line.sides[0].side.toUpperCase(),line.line);
+  // A valid-observation count is not a consecutive last-N window. Only
+  // the same final at the same time can fill an observed gap.
+  let gap=-Infinity;
+  for(const [id,at] of missing)if(games.get(id)?.at!==at)gap=Math.max(gap,at);
+  const consecutive=rows.filter(g=>g.at>gap).map(g=>g.value);
+  const rates=splits(consecutive,line.sides[0].side.toUpperCase(),line.line);
   if(values.length<8) return {reason:"insufficient_games",games:values.length,rates};
   // Rolling-origin forecast error in stat units. Today's line is never used
   // as a historical sportsbook line. Compare a 5-game mean to expanding mean.

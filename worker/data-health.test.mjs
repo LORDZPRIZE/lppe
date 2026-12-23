@@ -184,3 +184,44 @@ test("an interleaved pause reaches the next shard even if its durable write is p
  }});
  assert.deepEqual(calls,[0,...Array(8).fill(now+60000)]);
 });
+
+test("a fresh board does not re-date a previous tracker capture or last full grade",async()=>{
+ const board={checkedAt:iso(-30000),slot:now-60000,version:4};
+ const archive={gradingSummary:{archive:{at:now-1800000}},lastGradeRun:{at:now-3600000,lookup:"private-detail"}};
+ const read=async()=> (await dataHealth({PRIZEPICKS_BOARD:{get:k=>k==="free-board/v1"?board:k==="prop-tracker/v1"?archive:null}},[],now)).tracking;
+ assert.deepEqual(await read(),{boardKind:"full",trackerAt:iso(-1800000),gradeAt:iso(-3600000),trackerForBoard:false,gradeForBoard:false,lookup:null});
+ archive.gradingSummary.archive.at=now-10000;
+ archive.lastGradeRun={at:now-10000,lookup:"final"};
+ assert.equal((await read()).gradeForBoard,null);
+ archive.lastGradeRun.boardCheckedAt=archive.gradingSummary.boardCheckedAt=board.checkedAt;
+ assert.deepEqual(await read(),{boardKind:"full",trackerAt:iso(-10000),gradeAt:iso(-10000),trackerForBoard:true,gradeForBoard:true,lookup:"final"});
+ board.focus="hockey_nhl";
+ assert.equal((await read()).gradeForBoard,null);
+ archive.lastGradeRun.at=now+5000;
+ archive.gradingSummary.archive.at=now+5000;
+ const x=await read();
+ assert.equal(x.gradeAt,null);
+ assert.equal(x.lookup,null);
+ assert.equal(x.trackerForBoard,null);
+});
+
+test("tracking links full and targeted publications separately without reassigning grades",async()=>{
+ const {track}=await import("./pick-tracker.js");
+ const kv=new Map();
+ kv.put=(k,s)=>kv.set(k,JSON.parse(s));
+ const run=async (offset,focus)=>{
+   const snapshot={checkedAt:iso(offset-500),offers:[],version:4,focus};
+   kv.set("free-board/v1",snapshot);
+   await track(kv,snapshot,()=>assert.fail("no provider access"),now+offset,!focus);
+   return (await dataHealth({PRIZEPICKS_BOARD:kv},[],now)).tracking;
+ };
+ const initial=await run(-5000,null);
+ assert.equal(initial.gradeForBoard,true);
+ assert.equal(initial.trackerForBoard,true);
+ assert.equal(initial.lookup,"idle");
+ const targeted=await run(-1000,"basketball_nba");
+ assert.equal(targeted.gradeAt,initial.gradeAt);
+ assert.equal(targeted.trackerForBoard,true);
+ assert.equal(targeted.gradeForBoard,null);
+ assert.equal(targeted.boardKind,"targeted");
+});
