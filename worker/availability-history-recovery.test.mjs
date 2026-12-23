@@ -87,3 +87,73 @@ test("name-only cache rows cannot shadow exact player research across events or 
     }
   }
 });
+
+test("a targeted reserved history slot can repair an old short exact sample without expanding the request limit",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const games=Array.from({length:20},(_,i)=>({event_id:"past"+i,commence_time:iso(-(i+1)*86400000),
+    team_abbr:"BOS",status:"final",season_type:"regular",stats:{points:4}}));
+  const log={sport_key:line.sport,player_name:line.player,player_id:"42",games};
+  const id=JSON.stringify([line.sport,line.eventId,line.playerId,"testplayer"]);
+  const short={time:now-1800001,log:{...log,games:games.slice(0,5)}};
+  const candidate=(l=line,score=.63)=>({line:l,sport:l.sport,offer:{books:2,blockers:["history_unverified"]},
+    price:{score,spread:.01,until:now+600000,prices:[{more:.63},{more:.63}]},
+    availability:{reason:"availability_unverified",club:"BOS"}});
+  let rows=[[id,short]],actual=0;
+  const kv={get:async()=>rows,put:async(k,value)=>{assert.equal(k,"free-history/v1");rows=JSON.parse(value);}};
+  const fetch=async()=>{actual++;return log;};
+  for(const [limit,options] of [[0,{retryShort:true}],[1,{}]]){
+    const c=candidate();
+    const result=await enrich([c],kv,fetch,now,limit,options);
+    assert.equal(result.calls,0);assert.equal(c.offer.history.games,5);
+  }
+  const first=candidate(),second=candidate({...line,id:"other-market",line:3.5});
+  const result=await enrich([first,second],kv,fetch,now,1,{retryShort:true});
+  assert.equal(result.calls,1);assert.equal(actual,1);
+  assert.deepEqual(first.offer.history.rates.map(w=>w.n),[5,10,15,20]);
+  assert.equal(second.offer.history.games,20);
+  assert.equal(first.offer.score,undefined);
+  assert.equal(rows.find(([key])=>key===id)[1].time,now);
+});
+
+test("short exact retries retain the old sample and time on non-improvement and cool down the athlete across events",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const log={sport_key:line.sport,player_name:line.player,player_id:"42",games:Array.from({length:5},(_,i)=>({
+    event_id:"prior"+i,commence_time:iso(-(i+1)*86400000),team_abbr:"BOS",status:"final",season_type:"regular",stats:{points:4}}))};
+  const id=JSON.stringify([line.sport,line.eventId,line.playerId,"testplayer"]);
+  const before={time:now-1800001,log};
+  const make=l=>({line:l,sport:l.sport,offer:{books:2,blockers:["history_unverified"]},
+    price:{score:.63,spread:.01,until:now+600000,prices:[{more:.63},{more:.63}]},availability:{reason:"availability_unverified",club:"BOS"}});
+  for(const reply of [log,{...log,player_id:undefined},{...log,games:[]}]){
+    let rows=[[id,before]],actual=0;
+    const kv={get:async()=>rows,put:async(k,value)=>{rows=JSON.parse(value);}};
+    const c=make(line),other=make({...line,eventId:"next-game"});
+    const result=await enrich([c,other],kv,async()=>{actual++;return reply;},now,1,{retryShort:true});
+    assert.equal(result.calls,1);assert.equal(actual,1);
+    assert.equal(result.misses.history_short_retry_no_gain,1);
+    assert.deepEqual(rows.find(([key])=>key===id)[1],before);
+    assert.equal(c.offer.history.games,5);
+    const retry=await enrich([make({...line,eventId:"new-event"})],kv,()=>assert.fail("repeat lookup during cooldown"),now,1,{retryShort:true});
+    assert.equal(retry.calls,0);
+  }
+});
+
+test("only comparable favored near-start exact short records are eligible for the optional retry",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const log={sport_key:line.sport,player_name:line.player,player_id:"42",games:Array.from({length:5},(_,i)=>({
+    event_id:"prior"+i,commence_time:iso(-(i+1)*86400000),team_abbr:"BOS",status:"final",season_type:"regular",stats:{points:4}}))};
+  const id=JSON.stringify([line.sport,line.eventId,line.playerId,"testplayer"]);
+  const old={time:now-1800001,log};
+  for(const [patch,item,books,score] of [
+    [{}, {...old,time:now-10000},2,.63],
+    [{}, {...old,log:{...log,player_id:undefined}},2,.63],
+    [{line:3},old,2,.63],[{},old,1,.63],[{},old,2,.51],
+    [{sides:[{side:"more",tier:"demon"}]},old,2,.63],
+    [{eventStart:iso(9000000)},old,2,.63],
+  ]){
+    const l={...line,...patch};
+    const c={line:l,sport:l.sport,offer:{books,blockers:[]},price:{score,spread:.01,until:now+600000,prices:[{more:score},{more:score}]},
+      availability:{reason:"availability_unverified",club:"BOS"}};
+    const result=await enrich([c],{get:async()=>[[id,item]],put:async()=>{}},()=>assert.fail("ineligible retry"),now,1,{retryShort:true});
+    assert.equal(result.calls,0);
+  }
+});

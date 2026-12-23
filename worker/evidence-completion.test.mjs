@@ -375,8 +375,16 @@ test("lineup diagnostics distinguish missing events, mismatched same-start IDs, 
     {event_id:"other-provider-id",commence_time:start}];
   const result=rosterObservation(lines,{games},false,now);
   assert.deepEqual(result,{source:"cache",status:"listed",evaluatedAt:new Date(now).toISOString(),
-    oddsGames:3,providerGames:3,matchedEvents:1,timeConflicts:1,missingEvents:1,sameStartOtherId:1});
+    oddsGames:3,providerGames:3,matchedEvents:1,timeConflicts:1,missingEvents:1,sameStartOtherId:1,
+    providerTiming:{past:0,upcomingToday:3,futureOtherDay:0,unknownOrConflicting:0}});
   assert.doesNotMatch(JSON.stringify(result),/other-provider-id|time-conflict|exact"/);
+  assert.deepEqual(rosterObservation(lines,{games:[
+    {event_id:"past",commence_time:iso(-1000)},
+    {event_id:"today",commence_time:start},{event_id:"today",commence_time:start},
+    {event_id:"tomorrow",commence_time:iso(86400000)},
+    {event_id:"uncertain",commence_time:"2026-12-22T10:00:00"},
+    {event_id:"conflict",commence_time:start},{event_id:"conflict",commence_time:iso(86400000)},
+  ]},true,now).providerTiming,{past:1,upcomingToday:1,futureOtherDay:1,unknownOrConflicting:2});
   assert.equal(rosterObservation(lines,{games:[]},true,now).status,"empty");
   assert.equal(rosterObservation(lines,{failure:"provider_http_503"},true,now).status,"failed");
   assert.equal(rosterObservation(lines,{games:"bad"},false,now).status,"malformed");
@@ -466,4 +474,32 @@ test("a planned NHL history turn without confirmed free headroom does not replac
  assert.equal(f.calls.length,1);
  assert.deepEqual(f.storage.get("coverage:evidence"),ledger);
  assert.ok(board.offers.every(o=>!o.confirmedUntil&&!o.score));
+});
+
+test("an NHL targeted history reservation repairs a stale short exact log only with confirmed quota headroom",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  for(const [reserved,headroom] of [[true,true],[true,false],[false,true]]){
+    const prior={...quote,history:{games:5},rosterIssue:"game_not_listed",blockers:["availability_unverified","insufficient_games"]};
+    const f=fixture({prior,records:[],history:false});
+    const key=JSON.stringify([sport,event,id,"fixtureplayer"]);
+    f.kv.set("free-history/v1",[[key,{time:now-1800001,log:{...log,games:log.games.slice(0,5)}}]]);
+    if(reserved)f.storage.set("coverageReads",{day:"2026-12-22",slot,count:1});
+    const headers=headroom?{"X-Daily-Limit":"1000","X-Daily-Remaining":"100"}:{};
+    t.mock.method(globalThis,"fetch",async url=>{
+      const path=new URL(url).pathname;f.calls.push(path);
+      if(path.endsWith("/odds"))return Response.json(odds,{headers});
+      if(path.endsWith("/games"))return Response.json(log,{headers});
+      assert.fail("unexpected provider request "+path);
+    });
+    await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,"coverage");
+    const expected=reserved&&headroom,board=f.kv.get("free-board/v1");
+    assert.deepEqual(f.calls,[`/v1/sports/${sport}/odds`,...(expected?[`/v1/sports/${sport}/players/Fixture%20Player/games`]:[])]);
+    assert.equal(board.historyStats.evidenceAttempted??false,expected);
+    assert.equal(board.historyStats.calls,expected?1:0);
+    assert.equal(board.offers.length,2);
+    for(const row of board.offers){
+      assert.equal(row.history.games,expected?20:5);assert.equal(row.confirmedUntil,undefined);
+      assert.equal(row.score,undefined);
+    }
+  }
 });
