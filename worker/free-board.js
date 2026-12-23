@@ -893,11 +893,15 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     coverageChecks.push(observation);
   }
   const reserved=focus?null:target(offers.filter(o=>!o.marketResearch),slot);
-  if(reserved) await storage.put("closeReview",{slot:slot+900000,sport:reserved});
+  // Late review is optional. Keep its budget reserved even on ambiguous
+  // write failure, without losing this scan or scheduling replacement work.
+  let reservationFailed=false;
+  if(reserved)try {await storage.put("closeReview",{slot:slot+900000,sport:reserved});}
+  catch {reservationFailed=true;}
   // One exploratory sport replaces one history lookup, never a core poll.
   // Only use the documented free plan and observed daily quota headers.
   let exploration=0;
-  let rotationCheck=focus?"targeted":reserved?"reserved":"quota_unconfirmed";
+  let rotationCheck=focus?"targeted":reservationFailed?"reservation_failed":reserved?"reserved":"quota_unconfirmed";
   if(idle||(!focus&&!reserved)) {
 
     if(!idle)reports.soccer=reports.tennis=reports.mma=reports.pga=reports.motorsport=reports.cricket="not selected in current rotation";

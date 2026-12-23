@@ -225,3 +225,40 @@ test("tracking links full and targeted publications separately without reassigni
  assert.equal(targeted.gradeForBoard,null);
  assert.equal(targeted.boardKind,"targeted");
 });
+
+test("a failed late review reservation cannot discard a full board or its grading run",async t=>{
+ const {collectFreeBoard}=await import("./free-board.js");
+ t.mock.method(Date,"now",()=>now);
+ t.mock.method(globalThis,"fetch",()=>assert.fail("no additional provider request"));
+ const kv=new Map(),storage=new Map(),calls=[];
+ kv.put=(k,s)=>kv.set(k,JSON.parse(s));
+ storage.put=(k,v)=>{
+   if(k==="closeReview")throw Error("storage unavailable");
+   storage.set(k,v);
+ };
+ const collectSport=async({league})=>{
+   calls.push(league);
+   const offers=league==="nba"?[{sport:"basketball_nba",league:"NBA",eventStart:iso(1800000),
+     observedAt:iso(-1000),tier:"standard",books:2,reference:.56,blockers:["availability_unverified"],
+     player:"Test Athlete",eventId:"game",playerId:"test",line:2.5,side:"MORE",period:"Full game",market:"Rebounds"}]:[];
+   return {offers,candidates:[],report:offers.length?"current":"no events",headroom:true};
+ };
+ await collectFreeBoard({PRIZEPICKS_BOARD:kv},now,async()=>({}),storage,null,{collectSport,writer:{resumeAt:0}});
+ const board=kv.get("free-board/v1");
+ assert.equal(calls.length,9);
+ assert.equal(board.offers.length,1);
+ assert.equal(board.rotationCheck,"reservation_failed");
+ assert.equal(board.historyStats.exploration,0);
+ const health=await dataHealth({PRIZEPICKS_BOARD:kv},[],now);
+ assert.equal(health.rotationCheck,"reservation_failed");
+ assert.equal(health.tracking.gradeForBoard,true);
+});
+
+test("cache health and quota expire at the same 30 minute boundary as board delivery",async()=>{
+ for(const age of [1799999,1800000,2400000]){
+   const board={checkedAt:iso(-age),quota:{freeHeadroom:true}};
+   const result=await dataHealth({PRIZEPICKS_BOARD:new Map([["free-board/v1",board]])},[],now);
+   assert.equal(result.cache.freshness,age<1800000?"recent":"stale");
+   assert.equal(result.quota.freeHeadroom,age<1800000?"headroom_confirmed":"unknown");
+ }
+});

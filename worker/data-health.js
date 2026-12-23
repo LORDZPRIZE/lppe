@@ -73,9 +73,11 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
     trackerForBoard:matchesBoard(trackerAt,archive?.gradingSummary),
     gradeForBoard:boardKind==="full"?matchesBoard(gradeAt,archive?.lastGradeRun):null,
     lookup:gradeAt&&["idle","unavailable","event_mismatch","final","cancelled","not_final"].includes(lookup)?lookup:null};
+  // Provider check recency is independent of the board delivery lifetime.
+  const boardFreshness=!captured?"unknown":now-Date.parse(captured)<30*minute?"recent":"stale";
   const quota=board?.quota?.freeHeadroom;
   // Only expose categorical feedback, never account identifiers or keys.
-  const freeQuota=typeof quota==="boolean"&&freshness(captured,now)==="recent"?
+  const freeQuota=typeof quota==="boolean"&&boardFreshness==="recent"?
     (quota?"headroom_confirmed":"not_confirmed"):"unknown";
   let history=env.PRIZEPICKS_HISTORY_DB?"unavailable":"not_configured";
   if(env.PRIZEPICKS_HISTORY_DB){
@@ -85,7 +87,7 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
       if(row&&[0,1].includes(row.forecasts)&&[0,1].includes(row.settlements))history=row.settlements&&!row.forecasts?"inconsistent":row.forecasts?"populated":"empty";
     }catch{}
   }
-  const rotationCheck=[...explorationPlan,"reserved","targeted","slot_unavailable","collector_failure","cooldown","quota_unconfirmed"].includes(board?.rotationCheck)?board.rotationCheck:null;
+  const rotationCheck=[...explorationPlan,"reserved","reservation_failed","targeted","slot_unavailable","collector_failure","cooldown","quota_unconfirmed"].includes(board?.rotationCheck)?board.rotationCheck:null;
   const sgoStatuses=new Set(["matched","no_new_pairs","no_unique_event","free_quota_unconfirmed_or_low","unavailable"]);
   const lastSGO=[board?.lastSportsGameOdds,target?.lastSportsGameOdds,
     board?.historyStats?.sportsGameOdds&&{...board.historyStats.sportsGameOdds,checkedAt:captured}]
@@ -98,6 +100,6 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
   const freshestOdds=sports.map(r=>r.odds?.lastSuccessfulAt).filter(Boolean).sort((a,b)=>Date.parse(a)-Date.parse(b)).at(-1)??null;
   // "Recent check" does not imply current quotes for every sport.
   return {providers:{propLine:{configured:Boolean(env.PROPLINE_API_KEY),lastSuccessfulOddsCheckAt:freshestOdds,
-      freshness:freshness(freshestOdds,now)},sportsGameOdds:provider},source:"cache_only",targetCheckedAt:timestamp(target?.checkedAt,now),targetFeed:explorationPlan.includes(target?.rotationCheck)?target.rotationCheck:null,rotationCheck,checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:freshness(captured,now)},sports,tracking,quota:{freeHeadroom:freeQuota},history:{status:history}};
+      freshness:freshness(freshestOdds,now)},sportsGameOdds:provider},source:"cache_only",targetCheckedAt:timestamp(target?.checkedAt,now),targetFeed:explorationPlan.includes(target?.rotationCheck)?target.rotationCheck:null,rotationCheck,checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:boardFreshness},sports,tracking,quota:{freeHeadroom:freeQuota},history:{status:history}};
 }
 
