@@ -157,3 +157,34 @@ test("only comparable favored near-start exact short records are eligible for th
     assert.equal(result.calls,0);
   }
 });
+
+
+test("stat-specific sparse raw history retries only for an actual usable-game gain",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const games=Array.from({length:20},(_,i)=>({event_id:"game"+i,commence_time:iso(-(i+1)*86400000),
+    team_abbr:"BOS",status:"final",season_type:"regular",stats:{points:4,rebounds:3}}));
+  const log={sport_key:line.sport,player_name:line.player,player_id:"42",games};
+  const sparse={...log,games:games.map((g,i)=>i<5?g:{...g,stats:{rebounds:3}})};
+  const key=JSON.stringify([line.sport,line.eventId,line.playerId,"testplayer"]);
+  const make=(market="Points")=>({line:{...line,market},sport:line.sport,offer:{books:2,blockers:[]},
+    price:{score:.63,spread:.01,until:now+600000,prices:[{more:.63},{more:.63}]},availability:{reason:"availability_unverified",club:"BOS"}});
+  // A complete cached market does not consume the optional reservation,
+  // and a raw-long sparse market cannot renew its cache for no improvement.
+  const before={time:now-1800001,log:sparse};
+  let rows=[[key,before]],calls=0;
+  const kv={get:async()=>rows,put:async(k,value)=>rows=JSON.parse(value)};
+  const full=make("Rebounds"),short=make();
+  const result=await enrich([full,short],kv,async()=>{calls++;return sparse},now,1,{retryShort:true});
+  assert.equal(result.calls,1);assert.equal(calls,1);
+  assert.equal(full.offer.history.games,20);
+  assert.equal(short.offer.history.games,5);
+  assert.equal(result.misses.history_short_retry_no_gain,1);
+  assert.deepEqual(rows.find(([id])=>id===key)[1],before);
+  assert.equal((await enrich([make()],kv,()=>assert.fail("retry during cooldown"),now,1,{retryShort:true})).calls,0);
+  // Conflicting exact final values never become an actionable short sample.
+  rows=[[key,{...before,log:{...log,games:[...games,{...games[0],stats:{points:99}}]}}]];
+  const conflict=make();
+  assert.equal((await enrich([conflict],kv,()=>assert.fail("conflicting history is not a short sample"),now,1,{retryShort:true})).calls,0);
+  assert.equal(conflict.offer.history.reason,"conflicting_history");
+  assert.equal(conflict.offer.score,undefined);
+});
