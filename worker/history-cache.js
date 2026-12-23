@@ -244,7 +244,18 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     if(!seen.has(requestKey)) reused++;
     const history=historyCheck(line,item.log,sport,now,availability.club);
     if(history.rates && history.games>=5) {
-      const extensions=rollingResearchWindows(samples,line,sport,item.log,availability.club,now)??[];
+      // A player without lineup clearance can still have unambiguous
+      // historical team evidence. Require every final to agree on one
+      // matchup club. Never assign this club to availability or the model.
+      let researchClub=availability.club;
+      if(!researchClub && availability.reason==="availability_unverified" &&
+         ["NBA","NFL"].includes(line.league) && line.team && line.opponent) {
+        const clubs=new Set(item.log.games.filter(g=>g?.status==="final").map(g=>clubKey(line.league,g.team_abbr)));
+        const [only]=clubs;
+        if(only && clubs.size===1)
+          researchClub=[line.team,line.opponent].find(team=>clubKey(line.league,team)===only);
+      }
+      const extensions=rollingResearchWindows(samples,line,sport,item.log,researchClub,now)??[];
       // Preserve the exact current-log rates and model sample. Only fill
       // additional research windows proven by overlapping same-club finals.
       for(const window of extensions)if(!history.rates.some(w=>w.n===window.n))history.rates.push(window);

@@ -153,7 +153,7 @@ export function confirmed(line,roster,injuries,now) {
      normal(player.player_name)!==normal(line.player))) return {reason:"player_id_conflict"};
   // Preserve an adverse declaration even when another team entry has a better ID match.
   if(entries.some(({player})=>[player.role,player.status].some(s=>
-    /^(?:inactive|scratch(?:ed)?|out|injured|suspended|doubtful|questionable|gtd|day.to.day|game.time.decision)$/i.test(s))))
+    /^(?:inactive|scratch(?:ed)?|late_scratch|healthy_scratch|will_not_play|probable|out|injured|suspended|doubtful|questionable|gtd|day.to.day|game.time.decision)$/i.test(s))))
     return {reason:"availability_hold",detail:"roster_hold"};
   const exact=entries.filter(({player})=>line.playerId && String(line.playerId)===String(player.player_id));
   // Providers can repeat the same lineup row in a payload.
