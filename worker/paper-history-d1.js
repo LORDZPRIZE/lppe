@@ -90,8 +90,12 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle){
   const cache=await kv.get("free-history/v1","json");
   if(!Array.isArray(cache))return empty;
   const logs=new Map(),events=new Set();
-  for(const entry of cache.slice(-73)){
-    if(!Array.isArray(entry)||typeof entry[0]!=="string"||entry[0]==="rolling")continue;
+  // history-cache appends up to three metadata rows after 72 logs.
+  // Keep the read bounded but count only athlete entries against the cap.
+  const metadata=new Set(["rolling","lookup-failures","short-retries"]);
+  const entries=cache.slice(-(72+metadata.size)).filter(e=>!metadata.has(e?.[0])).slice(-72);
+  for(const entry of entries){
+    if(!Array.isArray(entry)||typeof entry[0]!=="string")continue;
     let id;
     try{id=JSON.parse(entry[0]);}catch{continue;}
     const item=entry[1],log=item?.log;
