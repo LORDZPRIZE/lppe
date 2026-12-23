@@ -235,3 +235,9 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 - The 17:30 PT follow-up on [PR #339](https://github.com/LORDZPRIZE/lppe/pull/339) still showed the 17:15 NBA failure. Its cause remains unknown. Separately, a null NBA offer in a fixture crashed full-board publication on #339.
 - Worker now discards invalid sport batches and rolls back their history candidates before publication. Collector failures log only league, slot, stage and bounded error class. No exception messages or provider bodies. No change to quotas, scoring or eligibility.
 - 33/33 targeted offline tests passed, including malformed rows, invalid candidate references, remote errors and cooldown storage failures. CI and live verification pending. Original 6/94 certified. Both items remain partial. Base `f932c90b3931662ed2ea0a2e086dfe67b956c94e`.
+
+## Dec 22 – Preserve exact game history during retry failures and cache eviction (#25)
+
+- [PR #340](https://github.com/LORDZPRIZE/lppe/pull/340) deployed at `e0c066529244d59695b7a590e3aed89358989f5c`, 584/584 release tests passed. The 18:00 PT pre-release snapshot had 98 matched supplemental sides, 52 with five-game windows, six with 10/15/20 and zero confirmed. No post-release gain inferred.
+- Reproduced two independent failures on that base. A temporary optional retry failure hid valid five-game research on both sides. A repaired 20-game record was evicted on the next insertion at the 72-record limit. Keep unexpired exact research at its original age and evict by fetch time. Ambiguity, identity conflicts and definitive errors remain blocked.
+- Targeted tests passed 35/35 with no live provider requests. No quota, scoring, eligibility, cooldown or TTL changes. CI and live outcome checks pending. #7 and #25 remain partial, 6/94 certified.
