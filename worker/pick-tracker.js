@@ -120,7 +120,8 @@ export function settle(row,box,now) {
   }
   // A direct total and independently available exact components must agree.
   // Do not overwrite an earlier settlement with a contradictory new box.
-  if(row.playerId&&row.period==="Full game"&&matches.length===1) {
+  const splitRebounds=row.sport==="basketball_nba"&&row.league==="NBA"&&row.market==="Rebounds";
+  if(row.playerId&&row.period==="Full game"&&(matches.length===1||(!matches.length&&splitRebounds))) {
     const stat=statFor(row),values=Object.create(null),duplicates=new Set();
     for(const s of playerStats) {
       if(s.stat_type===stat||!s.stat_type)continue;
@@ -129,7 +130,8 @@ export function settle(row,box,now) {
     }
     for(const type of duplicates)delete values[type];
     const derived=historyValue({stats:values},row,row.sport);
-    if(Number.isFinite(derived)&&derived!==actual)return;
+    if(!matches.length)actual=derived;
+    else if(Number.isFinite(derived)&&derived!==actual)return;
   }
   if(!Number.isFinite(actual)||actual<0&&!signedStat(row.sport,row.market)) return;
   delete row.reason;

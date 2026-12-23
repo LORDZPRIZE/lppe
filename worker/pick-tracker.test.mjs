@@ -393,3 +393,21 @@ test("scheduled exact two-book Standard comparison counts only common sides, sep
  assert.deepEqual(publishPicks({status:"current",offers:[],evidenceComparison:comparison},later).evidenceComparison,comparison);
  assert.doesNotMatch(JSON.stringify(comparison),/playerId|Fixture Player|change-line/);
 });
+
+test("NBA rebound grading requires unique exact full-game components and rejects disagreement",()=>{
+ const at=Date.parse("2026-12-22T15:00Z"),start=new Date(at).toISOString();
+ const grade=(stats,patch={})=>{
+   const row={sport:"basketball_nba",league:"NBA",market:"Rebounds",period:"Full game",playerId:"42",
+     player:"Test Player",eventId:"123",eventStart:start,capturedAt:at-1,result:"pending",side:"MORE",line:4.5,...patch};
+   settle(row,{sport_key:row.sport,id:123,commence_time:start,status:"final",stats},at+10000);
+   return row.result;
+ };
+ const stat=(stat_type,stat_value)=>({player_id:42,player_name:"Test Player",stat_type,stat_value});
+ const a=stat("offensive_rebounds",0),b=stat("defensive_rebounds",5);
+ assert.equal(grade([a,b]),"win");
+ assert.equal(grade([a,b],{side:"LESS"}),"loss");
+ assert.equal(grade([a,b],{line:5}),"push");
+ for(const stats of [[a],[a,a,b],[a,{...b,player_id:43}],[a,b,stat("rebounds",6)],[a,{...b,stat_value:-1}]])
+   assert.equal(grade(stats),"pending");
+ for(const patch of [{period:"First half"},{playerId:null}])assert.equal(grade([a,b],patch),"pending");
+});
