@@ -654,6 +654,7 @@ async function runPrizePicksRefresh(env,scheduledTime,{
 export class PrizePicksRefresh {
   constructor(ctx,env) {
     this.storage = ctx.storage;
+    this.boardCooldown = {resumeAt:0};
     this.env = env;
     this.pending = null;
     this.lastRecoverySlot = null;
@@ -722,7 +723,7 @@ export class PrizePicksRefresh {
       if(!res.ok) throw Error("Sport collector "+res.status);
       return res.json();
     }:null;
-    try {return await collectFreeBoard(env,slot,context,storage,focus,{collectSport});}
+    try {return await collectFreeBoard(env,slot,context,storage,focus,{collectSport,writer:this.boardCooldown});}
     finally {await this.invalidatePublication();}
   }
 

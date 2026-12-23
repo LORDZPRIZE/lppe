@@ -442,7 +442,7 @@ export function rosterObservation(lines,roster,scheduled,now) {
 
 // One coordinated poll per selected slot. Never use the synthetic DFS price
 // as independent evidence. Store only the selections, not the book payload.
-export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,initialHeadroom=false,oddsOnly=false,width=1,useSGO=false,rosterRefresh=false}={}) {
+export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,writer=null,initialHeadroom=false,oddsOnly=false,width=1,useSGO=false,rosterRefresh=false}={}) {
   const reports={},offers=[],holds={},rosterCoverage={};
   const checkedAt=new Date(Date.now()).toISOString();
   const candidates=[],coverageChecks=[],collectorFailures=new Map();
@@ -489,9 +489,28 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     oddsOnly=true;
   }
   if(focus && !only && !oddsOnly && (!previous||previous.slot!==slot-900000||!Object.values(feeds).includes(focus))) return;
+  // The coordinating Durable Object is the sole writer. Read durable
+  // state once per scan, never across scans. Interleaved polls share
+  // only a monotonic lower bound, including while a write is pending.
+  // Standalone collectors and isolated shards keep their own storage.
+  let verified=false;
+  async function cooldown() {
+    if(writer&&verified)return writer.resumeAt;
+    const at=Number(await storage.get("propLineResume")??0);
+    if(!Number.isSafeInteger(at)||at<0)throw new TypeError("Invalid cooldown");
+    if(!writer)return at;
+    writer.resumeAt=Math.max(writer.resumeAt,at);
+    verified=true;
+    return writer.resumeAt;
+  }
+  async function pauseUntil(at) {
+    if(!Number.isSafeInteger(at)||at<0)throw new TypeError("Invalid cooldown");
+    if(writer)at=writer.resumeAt=Math.max(writer.resumeAt,at);
+    await storage.put("propLineResume",at);
+  }
   let idleRead=false;
   async function extra(path,root=false) {
-    if(idleRead||Date.now()<Number(await storage.get("propLineResume")??0)) return null;
+    if(idleRead||Date.now()<await cooldown()) return null;
     if(oddsOnly&&!idle) {
       const reservedPath=!root && (rosterSport && path===rosterSport+"/lineups" ||
         evidencePlan==="history" && path.startsWith(targets[0]+"/players/"));
@@ -504,7 +523,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       headroom=freeHeadroom(r.headers);
       if([429,503].includes(r.status)) {
         const wait=r.headers.get("Retry-After");
-        await storage.put("propLineResume",Math.max(Date.now()+3600000,(/^\d+$/.test(wait)?Date.now()+Number(wait)*1000:Date.parse(wait))||0));
+        await pauseUntil(Math.max(Date.now()+3600000,(/^\d+$/.test(wait)?Date.now()+Number(wait)*1000:Date.parse(wait))||0));
       }
       if(!r.ok) return {failure:r.status===409?"ambiguous_player":"provider_http_"+r.status};
       const payload=await r.json();
@@ -525,7 +544,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     if(targets) {
       // Optional second read requires a fresh confirmation from the first
       // response; reserve capacity without assuming remaining entitlement.
-      if(attempted.length&&(!headroom||shardFailure||Date.now()<Number(await storage.get("propLineResume")??0)))break;
+      if(attempted.length&&(!headroom||shardFailure||Date.now()<await cooldown()))break;
       attempted.push(sport);
       last[sport]=slot;
       try {await storage.put("coverage:last",last);} catch {}
@@ -534,7 +553,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       const offerStart=offers.length,candidateStart=candidates.length;
       let stage="readCooldown";
       try {
-        const resumeAt=Number(await storage.get("propLineResume")??0);
+        const resumeAt=await cooldown();
         stage=chosen===league?"local":"remote";
         let result;
         if(chosen===league) {
@@ -550,7 +569,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
           }
         } else result=await collectSport({league,slot,resumeAt,headroom,oddsOnly,rosterRefresh:rosterSport===sport});
         stage="writeCooldown";
-        if(result.resumeAt>resumeAt) await storage.put("propLineResume",result.resumeAt);
+        if(result.resumeAt>resumeAt) await pauseUntil(result.resumeAt);
         stage="merge";
         if(!Array.isArray(result.offers)||!Array.isArray(result.candidates))
           throw new TypeError("Invalid collector lists");
@@ -598,7 +617,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       continue;
     }
     const map=markets[sport.split("_")[0]];
-    if(Date.now()<Number(await storage.get("propLineResume")??0)) {reports[league]="cooldown";continue;}
+    if(Date.now()<await cooldown()) {reports[league]="cooldown";continue;}
     let stage="request";
     try {
       const url=new URL("https://api.prop-line.com/v1/sports/"+sport+"/odds");
@@ -608,7 +627,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       headroom=freeHeadroom(response.headers);
       if(response.status===429 || response.status===503) {
         const retry=response.headers.get("Retry-After");
-        await storage.put("propLineResume",Math.max(Date.now()+3600000,
+        await pauseUntil(Math.max(Date.now()+3600000,
           (/^\d+$/.test(retry)?Date.now()+Number(retry)*1000:Date.parse(retry))||Date.now()+3600000));
       }
       if(!response.ok) {reports[league]="HTTP "+response.status;continue;}
@@ -847,7 +866,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   if(only) {
     const index=new Map(offers.map((o,i)=>[o,i]));
     return {offers,sgo,report:reports[only]??"unavailable",holds:holds[only],rosterCoverage:rosterCoverage[only],headroom,evidenceRead,
-      resumeAt:Number(await storage.get("propLineResume")??0),
+      resumeAt:await cooldown(),
       candidates:candidates.map(({offer,line,price,availability})=>{
         const {rolling,...compactLine}=line,{prices,...compactPrice}=price;
         return {index:index.get(offer),line:compactLine,price:compactPrice,availability};
@@ -867,7 +886,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   if(idle||(!focus&&!reserved)) {
 
     if(!idle)reports.soccer=reports.tennis=reports.mma=reports.pga=reports.motorsport=reports.cricket="not selected in current rotation";
-    if(!shardFailure&&headroom&&Date.now()>=Number(await storage.get("propLineResume")??0)) {
+    if(!shardFailure&&headroom&&Date.now()>=await cooldown()) {
       let seed;
       try {
         if(!await storage.get("exploration:attempts:v1"))
