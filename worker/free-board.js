@@ -321,7 +321,7 @@ export function rotateTargets(previous,slot,width,last={}) {
 // A targeted refresh may exchange its already-reserved optional second
 // odds read for evidence on the SAME sport. Prior rows are scheduling hints
 // only: confirmation and history are rebuilt from current exact evidence.
-export function targetedEvidence(previous,sport,slot) {
+export function targetedEvidence(previous,sport,slot,attempts={}) {
   const league=Object.keys(feeds).find(k=>feeds[k]===sport);
   const candidates=(previous?.offers??[]).filter(o=>o.sport===sport && o.tier==="standard" &&
     !o.marketResearch && o.line%1===.5 && o.playerId && o.eventId && (o.consensus?.n??o.books)>=2 &&
@@ -346,11 +346,16 @@ export function targetedEvidence(previous,sport,slot) {
     missingGames.get(game).add(String(o.playerId));
   }
   const sharedRoster=[...missingGames.values()].some(players=>players.size>=2);
-  // If a same-sport targeted roster read just ran and another history
-  // candidate is ready, give that already-reserved slot a history turn.
-  // Never add a request or infer participation from an attempted fetch.
-  const justTriedRoster=league==="nhl"&&previous?.focus===sport &&
-    previous.historyStats?.evidenceRefresh==="roster"&&previous.historyStats?.evidenceAttempted===true;
+  // A different sport's intervening publication must not erase the last
+  // actual optional NHL evidence attempt. Use the bounded per-sport
+  // scheduler record; the immediately previous board is a legacy fallback.
+  // A planned but unspent slot is not an attempt and confers no evidence.
+  const attempt=attempts?.[sport];
+  const recent=Number.isSafeInteger(attempt?.slot)&&attempt.slot<=slot&&
+    slot-attempt.slot<=7200000&&["roster","history"].includes(attempt.kind);
+  const justTriedRoster=league==="nhl"&&(recent?attempt.kind==="roster":
+    previous?.focus===sport&&previous.historyStats?.evidenceRefresh==="roster"&&
+    previous.historyStats?.evidenceAttempted===true);
   if((rosterReady||sharedRoster)&&!(justTriedRoster&&historyReady))return "roster";
   if(historyReady)return "history";
   // NBA history arrives from the existing cached-box-score context, not
@@ -405,6 +410,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   const candidates=[],coverageChecks=[];
   let headroom=initialHeadroom,shardFailure=false;
   let targets,rotation,sgo,attempted=[],last={};
+  let evidenceAttempts={};
   let idle=false,evidencePlan=null,rosterSport=only&&oddsOnly&&rosterRefresh?feeds[only]:null,evidenceRead=false;
   const retained=new Set();
   let previous=focus&&!only?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
@@ -414,8 +420,18 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     // Track attempts independently of publication: an empty/failed sport
     // cannot monopolize the next quarter hour when its snapshot is unchanged.
     try {last=await storage.get("coverage:last")??{};} catch {}
+    // This scheduler metadata survives unrelated sport publications and a
+    // failed board publication. Keep only known sports with recent attempts.
+    try {
+      const stored=await storage.get("coverage:evidence");
+      evidenceAttempts=Object.fromEntries(Object.values(feeds).flatMap(s=>{
+        const a=stored?.[s];
+        return Number.isSafeInteger(a?.slot)&&a.slot<=slot&&slot-a.slot<=7200000&&
+          ["roster","history"].includes(a.kind)?[[s,a]]:[];
+      }));
+    } catch {}
     const available=rotateTargets(previous,slot,9,last).targets;
-    const plan=available.length?targetedEvidence(previous,available[0],slot):null;
+    const plan=available.length?targetedEvidence(previous,available[0],slot,evidenceAttempts):null;
     if(await extraTarget(storage,slot,available.length,{evidence:!!plan}).catch(()=>false)) {
       evidencePlan=plan;
       if(evidencePlan==="roster")rosterSport=available[0];
@@ -851,7 +867,13 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),historyLimit);
   historyStats.exploration=exploration;
   historyStats.rosterCoverage={...previous?.historyStats?.rosterCoverage,...rosterCoverage};
-  if(evidencePlan)Object.assign(historyStats,{evidenceRefresh:evidencePlan,evidenceAttempted:evidenceRead});
+  if(evidencePlan) {
+    Object.assign(historyStats,{evidenceRefresh:evidencePlan,evidenceAttempted:evidenceRead});
+    if(evidenceRead&&targets?.[0]) {
+      evidenceAttempts[targets[0]]={kind:evidencePlan,slot};
+      try {await storage.put("coverage:evidence",evidenceAttempts);} catch {}
+    }
+  }
 
   candidates.length=0;
   if(focus) {
