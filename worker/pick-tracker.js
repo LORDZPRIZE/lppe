@@ -284,7 +284,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     if(Number.isFinite(r.lastCheck)&&r.lastCheck<=now)last.set(k,Math.max(last.get(k)??0,r.lastCheck));
   }
   for(const [rows,primary] of [[fullRows,true],[topRows,false]]) for(const r of rows) {
-    const k=eventKey(r),age=now-Date.parse(r.eventStart),checked=last.get(k)??0;
+    const k=eventKey(r),age=now-Date.parse(r.eventStart),checked=Math.max(last.get(k)??0,paperChecks[k]??0);
     if(r.result!=="pending"||age<=5*hour||checked&&now-checked<6*hour||
        !primary&&(age>72*hour||!allowTopTenOnly))continue;
     if(!due.has(k))due.set(k,{row:r,checked,primary});
@@ -357,9 +357,15 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   if(grade && first) {
     grading.attempted=true;grading.topTenOnly=!queued[0].primary;
     paperChecks[eventKey(first)]=now;
-    const box=await lookup(first.sport+"/events/"+first.eventId+"/stats");
+    // A failed read must not abort cached recoveries, lose this scan's
+    // pregame records or erase the shared event cooldown.
+    let box;
+    try {box=await lookup(first.sport+"/events/"+first.eventId+"/stats");}
+    catch {box=null;}
     const exact=box?.sport_key===first.sport&&String(box.id)===String(first.eventId)&&
       Date.parse(box.commence_time)===Date.parse(first.eventStart);
+    grading.lookup=!box||box.failure?"unavailable":!exact?"event_mismatch":
+      box.status==="final"?"final":["cancelled","canceled"].includes(box.status)?"cancelled":"not_final";
     const diagnostic={};
     try {grading.settlements=exact?await archivePaperSettlements(historyDb,box,now,settle,false,diagnostic):0;}
     catch {grading.settlementError=true;console.log("Paper settlement archive unavailable; KV grading continues");}
@@ -403,7 +409,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   try {ageConfidence(state.confidenceStudy,now);state.confidenceStudySummary=confidenceSummary(state.confidenceStudy,now);}
   catch {console.log("Confidence paper summary unavailable");}
   const retained=attachSettledHistory(state,snapshot.offers,now);
-  if(grade)state.lastGradeRun={at:now,status:retryStatus,recovered,logRecovered,cachedTrackerRecovered,saved:grading.settlements??0};
+  if(grade)state.lastGradeRun={at:now,status:retryStatus,lookup:grading.lookup??"idle",cacheError,settlementError:!!grading.settlementError,recovered,logRecovered,cachedTrackerRecovered,saved:grading.settlements??0};
   state.gradingSummary=grading;
   state.settledHistorySummary=retained;
   state.summary=summarize(state.rows);

@@ -426,3 +426,33 @@ test("NBA PRA grades exact split rebounds without bypassing duplicate or contrad
   for(const extra of [[["rebounds",4]],[["points_rebounds_assists",16]],[["points_rebounds_assists",null]],[["rebounds",3],["rebounds",3]],
     [["points",10]],[["defensive_rebounds",3]]])assert.equal(grade(extra),"pending");
 });
+
+test("thrown final lookup keeps the publication, records a safe failure and honors cooldown",async()=>{
+ const store=kv(),at=now+21600000;
+ await track(store,{offers:[offer]},()=>assert.fail(),now);
+ let calls=0;
+ const next={...offer,eventId:"evt2",eventStart:iso(23000000),observedAt:iso(21599000),quoteExpiry:at+900000};
+ await track(store,{offers:[next]},async()=>{calls++;throw Error("sensitive provider detail");},at);
+ const state=await store.get("prop-tracker/v1");
+ assert.equal(state.lastGradeRun.lookup,"unavailable");
+ assert.equal(state.rows.find(r=>r.eventId==="evt1").result,"pending");
+ assert.ok(state.rows.some(r=>r.eventId==="evt2"));
+ assert.doesNotMatch(JSON.stringify(state),/sensitive provider detail/);
+ await track(store,{offers:[]},async()=>{calls++;return box;},at+1000);
+ assert.equal(calls,1);
+});
+
+test("the durable paper event cooldown also applies to a primary row without lastCheck",async()=>{
+ const store=kv(),at=now+21600000;
+ await track(store,{offers:[offer]},()=>assert.fail(),now);
+ const state=await store.get("prop-tracker/v1");
+ const {eventKey}=await import("./settled-history.js");
+ state.paperChecks={[eventKey(offer)]:at-5000};
+ await store.put("prop-tracker/v1",JSON.stringify(state));
+ let calls=0;
+ await track(store,{offers:[]},async()=>{calls++;return box;},at);
+ assert.equal(calls,0);
+ await track(store,{offers:[]},async()=>{calls++;return box;},at+21600000);
+ assert.equal(calls,1);
+ assert.equal((await store.get("prop-tracker/v1")).lastGradeRun.lookup,"final");
+});
