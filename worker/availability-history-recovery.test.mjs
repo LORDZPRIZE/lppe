@@ -188,3 +188,62 @@ test("stat-specific sparse raw history retries only for an actual usable-game ga
   assert.equal(conflict.offer.history.reason,"conflicting_history");
   assert.equal(conflict.offer.score,undefined);
 });
+
+
+test("temporary retry failures preserve exact short research on both sides without granting clearance or renewing age",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const log={sport_key:line.sport,player_name:line.player,player_id:"42",games:Array.from({length:5},(_,i)=>({
+    event_id:"prior"+i,commence_time:iso(-(i+1)*86400000),team_abbr:"BOS",status:"final",season_type:"regular",stats:{points:4}}))};
+  const id=JSON.stringify([line.sport,line.eventId,line.playerId,"testplayer"]);
+  const before={time:now-1800001,log};
+  const make=side=>({line:{...line,sides:[{side,tier:"standard"}]},sport:line.sport,offer:{books:2,blockers:[]},
+    price:{score:side==="more"?.63:.37,spread:.01,until:now+600000,prices:[{more:.63},{more:.63}]},
+    availability:{reason:"availability_unverified",club:"BOS"}});
+  for(const [reason,reply,retain] of [
+    ["history_unavailable",null,true],["provider_http_503",{failure:"provider_http_503"},true],
+    ["provider_http_429",{failure:"provider_http_429"},true],["ambiguous_player",{failure:"ambiguous_player"},false],
+    ["player_id_conflict",{...log,player_id:"99"},false],["history_identity_mismatch",{...log,player_name:"Other"},false],
+    ["provider_http_404",{failure:"provider_http_404"},false]
+  ]){
+    let rows=[[id,before]];
+    const kv={get:async()=>rows,put:async(k,v)=>rows=JSON.parse(v)};
+    const sides=[make("more"),make("less")];
+    const result=await enrich(sides,kv,async()=>reply,now,1,{retryShort:true});
+    assert.equal(result.calls,1);
+    assert.equal(result.misses[reason],1);
+    assert.deepEqual(rows.find(([k])=>k===id)[1],before);
+    for(const {offer} of sides){
+      assert.equal(offer.history?.games,retain?5:undefined,reason);
+      assert.ok(offer.blockers.includes(retain?"insufficient_games":reason));
+      assert.equal(offer.score,undefined);
+      assert.equal(offer.expiresAt,undefined);
+    }
+    if(retain){
+      const replay=make("more");
+      assert.equal((await enrich([replay],kv,()=>assert.fail(),now,1,{retryShort:true})).calls,0);
+      assert.equal(replay.offer.history.games,5);
+    }
+  }
+});
+
+test("a repaired oldest record survives cache overflow alongside a fresh second athlete",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const log={sport_key:line.sport,player_name:line.player,player_id:"42",games:Array.from({length:20},(_,i)=>({
+    event_id:"prior"+i,commence_time:iso(-(i+1)*86400000),team_abbr:"BOS",status:"final",season_type:"regular",stats:{points:4}}))};
+  const key=JSON.stringify([line.sport,line.eventId,line.playerId,"testplayer"]);
+  let rows=[[key,{time:now-1800001,log:{...log,games:log.games.slice(0,5)}}]];
+  for(let i=0;i<71;i++)rows.push([JSON.stringify([line.sport,"other"+i,"99","other"]),
+    {time:now-100000+i,log:{...log,player_name:"Other",player_id:"99"}}]);
+  const kv={get:async()=>rows,put:async(k,v)=>rows=JSON.parse(v)};
+  const make=l=>({line:l,sport:l.sport,offer:{books:2,blockers:[]},
+    price:{score:.63,spread:.01,until:now+600000,prices:[{more:.63},{more:.63}]},availability:{reason:"availability_unverified",club:"BOS"}});
+  const repair=await enrich([make(line)],kv,async()=>log,now,1,{retryShort:true});
+  assert.equal(repair.calls,1);
+  const next={...line,player:"Next Player",playerId:"80"};
+  await enrich([make(next)],kv,async()=>({...log,player_name:next.player,player_id:next.playerId}),now+1,1);
+  assert.equal(rows.filter(([,v])=>v.log).length,72);
+  const replay=make(line);
+  await enrich([replay],kv,()=>assert.fail(),now+2,0);
+  assert.equal(replay.offer.history?.games,20);
+  assert.equal(rows.find(([k])=>k===key)[1].time,now);
+});
