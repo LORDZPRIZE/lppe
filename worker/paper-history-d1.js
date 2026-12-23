@@ -45,8 +45,15 @@ export async function archivePaperSettlements(db,box,now,settle,pendingOnly=fals
   if(!db||!box||!["final","cancelled","canceled"].includes(box.status)||!box.sport_key||!box.id||
      !timestamp(box.commence_time)||!(Date.parse(box.commence_time)<now))return 0;
   // This only reuses the exact already-returned box, never calls a provider.
-  const {results=[]}=await db.prepare("SELECT * FROM pp_paper_latest_results WHERE sport=? AND event_id=? AND event_start=? ORDER BY (result IS NULL) DESC,captured_at LIMIT 120")
-    .bind(box.sport_key,String(box.id),new Date(box.commence_time).toISOString()).all();
+  const event=[box.sport_key,String(box.id),new Date(box.commence_time).toISOString()];
+  // Retained final replays can skip athletes absent from the final and scan
+  // past incomplete markets. Keep the existing bound on writes per event.
+  const playerIds=Array.isArray(box.stats)?[...new Set(box.stats.filter(s=>s?.player_id!=null).map(s=>String(s.player_id)))]:[];
+  const base="SELECT * FROM pp_paper_latest_results WHERE sport=? AND event_id=? AND event_start=?";
+  const {results=[]}=pendingOnly&&box.status==="final"
+    ?await db.prepare(base+" AND result IS NULL AND player_id IN (SELECT value FROM json_each(?)) ORDER BY captured_at,prediction_key LIMIT 5000")
+      .bind(...event,JSON.stringify(playerIds)).all()
+    :await db.prepare(base+" ORDER BY (result IS NULL) DESC,captured_at LIMIT 120").bind(...event).all();
   const writes=[];
   if(diagnostic)Object.assign(diagnostic,{pending:0,missingPlayer:0,incomplete:0});
   for(const r of results){
@@ -67,14 +74,25 @@ export async function archivePaperSettlements(db,box,now,settle,pendingOnly=fals
     if(r.result===row.result&&r.actual===actual&&r.reason===reason)continue;
     if(r.graded_at!=null&&r.graded_at>=now)continue;
     writes.push([r.prediction_key,now,actual,row.result,reason]);
+    if(writes.length>=120)break;
   }
   // Bound each batch, and avoid starving the production tracker if a game has many editions.
   if(!writes.length)return 0;
-  return writeSettlements(db,writes);
+  return writeSettlements(db,writes,pendingOnly);
 }
-async function writeSettlements(db,writes){
+async function writeSettlements(db,writes,pendingOnly=false){
   if(!writes.length)return 0;
-  const batches=chunks(writes,20).map(group=>db.prepare("INSERT INTO pp_paper_settlements(prediction_key,graded_at,actual,result,reason) VALUES "+values(group,5)+" ON CONFLICT(prediction_key,graded_at) DO NOTHING").bind(...group.flat()));
+  const columns="prediction_key,graded_at,actual,result,reason";
+  const target="INSERT INTO pp_paper_settlements("+columns+") ";
+  const conflict=" ON CONFLICT(prediction_key,graded_at) DO NOTHING";
+  const batches=chunks(writes,20).map(group=>{
+    const placeholders=values(group,5);
+    const sql=pendingOnly
+      ? "WITH incoming("+columns+") AS (VALUES "+placeholders+") "+target+
+        "SELECT "+columns+" FROM incoming WHERE NOT EXISTS (SELECT 1 FROM pp_paper_settlements s WHERE s.prediction_key=incoming.prediction_key)"+conflict
+      : target+"VALUES "+placeholders+conflict;
+    return db.prepare(sql).bind(...group.flat());
+  });
   return (await db.batch(batches)).reduce((sum,r)=>sum+(r.meta?.changes??0),0);
 }
 
