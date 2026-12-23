@@ -11,7 +11,7 @@ import {researchQuality} from "./research-quality.js";
 import {measurements,firstPublications} from "./prop-performance.js";
 import {track,replayThresholds} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
-import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,eventApplies} from "./sport-checks.js";
+import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,eventApplies,rosterPayloadIssue} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {slotHasFreeQuota,latestLiveAvailability,latestLiveAvailabilitySnapshot,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team,canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
@@ -329,7 +329,7 @@ export function targetedEvidence(previous,sport,slot,attempts={}) {
     !o.blockers?.some(b=>["availability_hold","player_id_conflict","ambiguous_player"].includes(b)));
   const rosterReady=["nba","nhl","nfl"].includes(league)&&candidates.some(o=>
     o.history?.games>=(league==="nba"?4:8) && !(o.confirmedUntil>slot) &&
-    ["lineup_expected","lineup_timestamp_stale","lineup_request_failed","no_lineup_feed","game_not_listed",
+    ["lineup_expected","lineup_timestamp_stale","lineup_request_failed","lineup_malformed","no_lineup_feed","game_not_listed",
       "player_not_listed","starting_goalie_unconfirmed"].includes(o.rosterIssue));
   const historyReady=league!=="nba"&&league!=="esports"&&candidates.some(o=>!(o.history?.games>=8) &&
     (o.confirmedUntil>slot || (o.consensus?.probability??o.reference)>=.55));
@@ -340,7 +340,7 @@ export function targetedEvidence(previous,sport,slot,attempts={}) {
   const missingGames=new Map();
   if(league==="nhl")for(const o of candidates){
     if(o.confirmedUntil>slot || !((o.consensus?.probability??o.reference)>=.55) ||
-       !["game_not_listed","no_lineup_feed","lineup_request_failed"].includes(o.rosterIssue))continue;
+       !["game_not_listed","no_lineup_feed","lineup_request_failed","lineup_malformed"].includes(o.rosterIssue))continue;
     const game=JSON.stringify([String(o.eventId),Date.parse(o.eventStart)]);
     if(!missingGames.has(game))missingGames.set(game,new Set());
     missingGames.get(game).add(String(o.playerId));
@@ -364,7 +364,7 @@ export function targetedEvidence(previous,sport,slot,attempts={}) {
   // currently short. It still must independently pass both gates.
   if(league==="nba"&&candidates.some(o=>!(o.confirmedUntil>slot)&&
     (o.consensus?.probability??o.reference)>=.55&&
-    ["lineup_expected","lineup_timestamp_stale","lineup_request_failed","no_lineup_feed","game_not_listed","player_not_listed"].includes(o.rosterIssue)))return "roster";
+    ["lineup_expected","lineup_timestamp_stale","lineup_request_failed","lineup_malformed","no_lineup_feed","game_not_listed","player_not_listed"].includes(o.rosterIssue)))return "roster";
   return null;
 }
 
@@ -381,10 +381,10 @@ export function rosterObservation(lines,roster,scheduled,now) {
     odds.set(JSON.stringify([String(l.eventId),start]),[String(l.eventId),start]);
   }
   const base={source,evaluatedAt:new Date(now).toISOString(),oddsGames:odds.size};
+  const malformedField=rosterPayloadIssue(roster);
+  if(malformedField)return {...base,status:"malformed",malformedField};
   if(roster?.failure)return {...base,status:"failed"};
   if(roster==null)return {...base,status:"unavailable"};
-  if(!Array.isArray(roster.games)||roster.games.some(g=>!g||typeof g!=="object"||
-     g.event_id==null||!String(g.event_id)))return {...base,status:"malformed"};
   const games=new Map(),starts=new Set(),dated=new Map();
   for(const g of roster.games) {
     const id=String(g.event_id),t=Date.parse(g.commence_time);
@@ -587,9 +587,16 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         if(requestRoster) roster=await extra(sport+"/lineups");
         try {
           if(!requestRoster) roster=await env.PRIZEPICKS_BOARD.get(rosterKey,"json");
-          else if(roster?.games) await env.PRIZEPICKS_BOARD.put(rosterKey,JSON.stringify(roster),{expirationTtl:3600});
         } catch { /* No confirmation without evidence. */ }
         rosterCoverage[league]=rosterObservation(lines,roster,requestRoster,Date.now());
+        const malformedField=rosterCoverage[league].malformedField;
+        if(malformedField)roster={failure:"lineup_malformed",malformedField};
+        // Replace older positive evidence after a malformed scheduled read.
+        // Do not cache the raw invalid payload or throw away valid odds.
+        if(requestRoster&&(malformedField||Array.isArray(roster?.games))) {
+          try {await env.PRIZEPICKS_BOARD.put(rosterKey,JSON.stringify(roster),{expirationTtl:3600});}
+          catch { /* Cache write failure must not discard current odds. */ }
+        }
       }
       // Keep explicit inactive declarations separate from injury report timestamps.
       if(roster?.games) {
@@ -1055,6 +1062,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
     checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?snapshot.historyStats:null,evidenceComparison:live?snapshot.evidenceComparison:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
+
 
 
 
