@@ -11,7 +11,7 @@ import {researchQuality} from "./research-quality.js";
 import {measurements,firstPublications} from "./prop-performance.js";
 import {track,replayThresholds} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
-import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,eventApplies,rosterPayloadIssue} from "./sport-checks.js";
+import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,clubKey,reportClubConflict,eventApplies,rosterPayloadIssue} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {slotHasFreeQuota,latestLiveAvailability,latestLiveAvailabilitySnapshot,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team,canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
@@ -75,7 +75,8 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
     const sameEvent=index.eventNames.get(JSON.stringify([String(o.eventId),normal(o.player)]));
     const conflict=!!(o.eventId && o.playerId && sameEvent?.some(keys=>!keys.includes(String(o.playerId)))) ||
       o.playerId!=null&&(index.allIds.get(String(o.playerId))??[]).some(r=>
-      eventApplies(r,o)&&normal(r.athlete)&&normal(r.athlete)!==normal(o.player));
+        (eventApplies(r,o)&&normal(r.athlete)&&normal(r.athlete)!==normal(o.player)) ||
+        (o.confirmedUntil>now && reportClubConflict(r,o,o.team)));
     const newerFailure=(index.report.status!=="ok" || !Array.isArray(index.report.records)||index.malformed) && Number.isFinite(o.confirmedUntil) &&
       Date.parse(snapshot.observedAt)>o.confirmedUntil-1800000;
     if(!hold && !conflict && !newerFailure){
@@ -106,7 +107,11 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
         if(roster==null||Array.isArray(roster.games)){
           const result=confirmed({...o,...match},roster,{...index.report,observedAt:snapshot.observedAt},now);
           if(result.until>now && (result.source.startsWith("Confirmed ")||["Game report available","NBA official available"].includes(result.source))){
-            const refreshed={...o,confirmedUntil:result.until,clearance:result.source,
+            if(o.team && clubKey(o.league,o.team)!==clubKey(o.league,result.club)){
+              offers[i]=revokeClearance(o,"player_id_conflict");
+              continue;
+            }
+            const refreshed={...o,team:o.team||result.club,confirmedUntil:result.until,clearance:result.source,
               blockers:[...new Set([...(o.blockers??[]).filter(b=>!["availability_unverified","injury_report_unavailable"].includes(b)),
                 "full_reassessment_required"])]};
             delete refreshed.rosterIssue;delete refreshed.score;delete refreshed.expiresAt;
@@ -117,12 +122,15 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
       continue;
     }
     const blocker=hold?"availability_hold":conflict?"player_id_conflict":"injury_report_unavailable";
-    const blocked={...o,blockers:[...new Set([...(o.blockers??[]),blocker])],
-      rosterIssue:hold?(hold.reason??"nba_official_"+String(hold.r.official.status).toLowerCase()):blocker};
-    delete blocked.score;delete blocked.expiresAt;delete blocked.confirmedUntil;delete blocked.clearance;delete blocked.clearanceEvidenceAt;
-    offers[i]=blocked;
+    offers[i]=revokeClearance(o,blocker,hold?(hold.reason??"nba_official_"+String(hold.r.official.status).toLowerCase()):blocker);
   }
   return offers;
+}
+
+function revokeClearance(o,blocker,rosterIssue=blocker) {
+  const blocked={...o,blockers:[...new Set([...(o.blockers??[]),blocker])],rosterIssue};
+  delete blocked.score;delete blocked.expiresAt;delete blocked.confirmedUntil;delete blocked.clearance;delete blocked.clearanceEvidenceAt;
+  return blocked;
 }
 
 export function parseSport(rows,leagueKey,now,relevantOnly=false) {
@@ -442,6 +450,13 @@ export function rosterObservation(lines,roster,scheduled,now) {
 
 // One coordinated poll per selected slot. Never use the synthetic DFS price
 // as independent evidence. Store only the selections, not the book payload.
+// A failed poll may preserve an unexpired research observation, never a
+// recommendation. Keep the original quote clock and all negative evidence.
+function failedObservation(o) {
+  const {score,confirmedUntil,clearance,clearanceEvidenceAt,expiresAt,...rest}=o;
+  return {...rest,blockers:[...new Set([...(o.blockers??[]),"refresh_failed"])]};
+}
+
 export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,writer=null,initialHeadroom=false,oddsOnly=false,width=1,useSGO=false,rosterRefresh=false}={}) {
   const reports={},offers=[],holds={},rosterCoverage={};
   const checkedAt=new Date(Date.now()).toISOString();
@@ -1006,7 +1021,13 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
          !offers.some(o=>o.tier==="standard" && fresh(o.observedAt,Date.now()) &&
            !priorSports.has(o.sport))) return;
     }
-    for(const o of previous.offers) if(!updated.has(o.sport) && fresh(o.observedAt,Date.now())&&Date.parse(o.eventStart)>Date.now()) {offers.push(o);retained.add(o);}
+    // Distinguish a failed second collector from an untouched sport.
+    const failed=new Set(attempted.filter(s=>!updated.has(s)));
+    for(const o of previous.offers) {
+      if(updated.has(o.sport)||!fresh(o.observedAt,Date.now())||!(Date.parse(o.eventStart)>Date.now()))continue;
+      if(failed.has(o.sport))offers.push(failedObservation(o));
+      else {offers.push(o);retained.add(o);}
+    }
     for(const [k,v] of Object.entries(previous.reports??{})) if(!Object.hasOwn(reports,k)) reports[k]=v;
     const priorHolds=await env.PRIZEPICKS_BOARD.get("roster-holds/v1","json");
     for(const [k,v] of Object.entries(priorHolds??{})) if(!holds[k]) holds[k]=v;
@@ -1030,8 +1051,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
           if(failed.has(sport))priorToday[sport]=end;
         const fetched=new Set(offers.map(o=>o.sport));
         for(const o of prior.offers)if(failed.has(o.sport)&&!fetched.has(o.sport)&&fresh(o.observedAt,Date.now())&&Date.parse(o.eventStart)>Date.now()){
-          const {score,confirmedUntil,...retained}=o;
-          offers.push({...retained,blockers:[...new Set([...(o.blockers??[]),"refresh_failed"])]});
+          offers.push(failedObservation(o));
         }
       }
       movement(offers,prior.offers);openingLines(offers,prior.offers);

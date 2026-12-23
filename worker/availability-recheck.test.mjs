@@ -93,3 +93,19 @@ test("retained positive report with a conflicting athlete label withdraws cleara
  assert.ok(o.blockers.includes("player_id_conflict"));
  assert.equal(o.score,undefined);assert.equal(o.confirmedUntil,undefined);
 });
+
+test("a conflicting exact game and athlete club revokes retained clearance without mutating the archive",async()=>{
+  const report={...status,statusCategory:"active",status:"Active",team:"NYR"};
+  const read=async r=>{
+    const {env}=setup({nhl:{status:"ok",records:[r]}});
+    return (await combinedFeed(env,()=>assert.fail(),now)).offers[0];
+  };
+  const blocked=await read(report);
+  assert.ok(blocked.blockers.includes("player_id_conflict"));
+  assert.equal(blocked.confirmedUntil,undefined);
+  assert.equal(blocked.score,undefined);
+  assert.equal(row.score,.63);
+  for(const patch of [{team:"BOS"},{eventId:"other"},{eventId:null}]){
+    assert.equal((await read({...report,...patch})).score,.63);
+  }
+});

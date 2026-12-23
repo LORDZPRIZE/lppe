@@ -66,3 +66,11 @@ test("scheduled retained college sides can reuse a current exact conference part
   const readOnly=[college];await recheckRetainedAvailability(setup([good]),readOnly,now);
   assert.equal(readOnly[0].confirmedUntil,undefined);
 });
+
+test("scheduled lineup reuse preserves the athlete club and rejects a conflicting retained team",async()=>{
+  const rows=[offer,{...offer,team:"DEN"}];
+  await recheckRetainedAvailability(setup(),rows,now,new Set(rows));
+  assert.equal(rows[0].team,"KC");
+  assert.equal(rows[1].confirmedUntil,undefined);
+  assert.ok(rows[1].blockers.includes("player_id_conflict"));
+});
