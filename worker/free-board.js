@@ -385,12 +385,23 @@ export function rosterObservation(lines,roster,scheduled,now) {
   if(roster==null)return {...base,status:"unavailable"};
   if(!Array.isArray(roster.games)||roster.games.some(g=>!g||typeof g!=="object"||
      g.event_id==null||!String(g.event_id)))return {...base,status:"malformed"};
-  const games=new Map(),starts=new Set();
+  const games=new Map(),starts=new Set(),dated=new Map();
   for(const g of roster.games) {
     const id=String(g.event_id),t=Date.parse(g.commence_time);
     if(!games.has(id))games.set(id,[]);
     games.get(id).push(g.commence_time==null?null:t);
     if(Number.isFinite(t))starts.add(t);
+    if(!dated.has(id))dated.set(id,new Set());
+    // Zone-less timestamps cannot reliably establish a Pacific slate date.
+    dated.get(id).add(typeof g.commence_time==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time)&&Number.isFinite(t)?t:null);
+  }
+  const providerTiming={past:0,upcomingToday:0,futureOtherDay:0,unknownOrConflicting:0};
+  for(const times of dated.values()){
+    const t=[...times][0];
+    if(times.size!==1||t===null)providerTiming.unknownOrConflicting++;
+    else if(t<=now)providerTiming.past++;
+    else if(rotationDay.format(t)===today)providerTiming.upcomingToday++;
+    else providerTiming.futureOtherDay++;
   }
   const counts={providerGames:games.size,matchedEvents:0,timeConflicts:0,missingEvents:0,sameStartOtherId:0};
   for(const [id,start] of odds.values()) {
@@ -399,7 +410,7 @@ export function rosterObservation(lines,roster,scheduled,now) {
     else if(listed.some(t=>t!==null&&t!==start))counts.timeConflicts++;
     else counts.matchedEvents++;
   }
-  return {...base,status:games.size?"listed":"empty",...counts};
+  return {...base,status:games.size?"listed":"empty",...counts,providerTiming};
 }
 
 // One coordinated poll per selected slot. Never use the synthetic DFS price
@@ -864,7 +875,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     targets=[rotationCheck];
   }
   const historyLimit=focus?(evidencePlan==="history"&&headroom&&!shardFailure?1:0):reserved?1:3-exploration;
-  const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),historyLimit);
+  const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),historyLimit,{retryShort:!!focus&&evidencePlan==="history"});
   historyStats.exploration=exploration;
   historyStats.rosterCoverage={...previous?.historyStats?.rosterCoverage,...rosterCoverage};
   if(evidencePlan) {

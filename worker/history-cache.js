@@ -61,7 +61,7 @@ function priority(c,now) {
   const best=c.price.score>=.60&&c.offer.books>=2,active=c.availability.until>now;
   return (best&&active?8:best?4:0)+(active?2:0)+(c.offer.books>=2?1:0)+c.price.score;
 }
-export async function enrich(candidates,kv,lookup,now,limit=3) {
+export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}={}) {
   let cache=[];
   try { cache=await kv.get(key,"json")??[]; } catch {}
   const entries=Array.isArray(cache)?cache.filter(e=>Array.isArray(e)&&typeof e[0]==="string"&&e[1]&&typeof e[1]==="object"):[];
@@ -74,6 +74,11 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   // the already-allocated lookup. Never renew the interval on a cache hit.
   const failureRows=entries.find(([id])=>id==="lookup-failures")?.[1]?.items;
   const failures=new Map((Array.isArray(failureRows)?failureRows:[]).filter(e=>
+    Array.isArray(e)&&typeof e[0]==="string"&&Number.isFinite(e[1])&&e[1]<=now&&now-e[1]<1800000));
+  // Short exact logs may use an otherwise unused targeted history slot.
+  // Remember actual retries independently of the original sample timestamp.
+  const retryRows=entries.find(([id])=>id==="short-retries")?.[1]?.items;
+  const retries=new Map((Array.isArray(retryRows)?retryRows:[]).filter(e=>
     Array.isArray(e)&&typeof e[0]==="string"&&Number.isFinite(e[1])&&e[1]<=now&&now-e[1]<1800000));
 
   // A valid but empty response is not six hours of player evidence. Retry
@@ -97,7 +102,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
   };
   const saved=new Map();
   for(const [id,v] of entries) {
-    if(id==="rolling" || id==="lookup-failures" || !Number.isFinite(v.time)||v.time>now||!Array.isArray(v.log?.games)||
+    if(id==="rolling" || id==="lookup-failures" || id==="short-retries" || !Number.isFinite(v.time)||v.time>now||!Array.isArray(v.log?.games)||
       now-v.time>=(v.log.games.length?6*3600000:1800000))continue;
     let parts;
     try{parts=JSON.parse(id);}catch{continue;}
@@ -175,19 +180,24 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     const id=identity(c);
     let item=cached(c);
     const shared=lookupKey(c),requestKey=id;
+    const retrying=!!(retryShort&&item&&shared&&shared===verifiedKey(item.log)&&
+      item.log.games.length>0&&item.log.games.length<8&&now-item.time>=1800000&&
+      comparable(c)&&line.sides[0].tier==="standard"&&Date.parse(line.eventStart)<=now+7200000&&
+      (availability.until>now||price.score>=.55)&&!failures.has(shared)&&!retries.has(shared));
     const block=reason=>{
       offer.blockers=[...new Set([...(offer.blockers??[]).filter(b=>b!=="history_unverified"),reason])];
       delete offer.score;delete offer.expiresAt;
     };
     if(rejected.has(shared??id)) {block(rejected.get(shared??id));continue;}
     if(!item&&shared&&failures.has(shared)){block("ambiguous_player");continue;}
-    if(!item && canLookup(c) && !seen.has(requestKey) && calls<limit) {
+    if((!item||retrying) && canLookup(c) && !seen.has(requestKey) && calls<limit) {
       // Game logs use the displayed name. Cross-check any returned ID rather
       // than assuming an odds-feed ID is a valid player path.
       const player=String(line.player).trim();
       if(!player || /[/\\]/.test(player)||/^\.+$/.test(player)) continue;
       seen.add(requestKey);
       calls++;
+      if(retrying){retries.delete(shared);retries.set(shared,now);}
       let log;
       try{log=await lookup(sport+"/players/"+encodeURIComponent(player)+"/games?limit=30");}catch{}
       if(line.playerId && log?.player_id && String(log.player_id)!==String(line.playerId)){
@@ -205,9 +215,17 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
         block(reason);
         continue;
       }
-      item={time:now,log};
-      saved.set(id,item);
-      if(shared&&shared===verifiedKey(log)&&preferred(item,players.get(shared)))players.set(shared,item);
+      if(!retrying || shared===verifiedKey(log)&&
+         (historyCheck(line,log,sport,now,availability.club).games??0)>
+         (historyCheck(line,item.log,sport,now,availability.club).games??0)) {
+        item={time:now,log};
+        saved.set(id,item);
+        if(shared&&shared===verifiedKey(log)&&preferred(item,players.get(shared)))players.set(shared,item);
+      } else {
+        // No material improvement: preserve the previous exact sample and
+        // its genuine source age. A short/anonymous result cannot renew it.
+        misses.set("history_short_retry_no_gain",(misses.get("history_short_retry_no_gain")??0)+1);
+      }
     }
     if(!item) continue;
     // Cache-only research must use the exact provider athlete identity.
@@ -239,6 +257,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3) {
     const payload=[...saved].slice(-72);
     if(samples.size) payload.push(["rolling",{samples:[...samples].slice(-256)}]);
     if(failures.size) payload.push(["lookup-failures",{items:[...failures].slice(-72)}]);
+    if(retries.size) payload.push(["short-retries",{items:[...retries].slice(-72)}]);
     try {await kv.put(key,JSON.stringify(payload),{expirationTtl:samples.size?90*86400:21600});}
     catch {console.log("History cache unavailable");}
   }
