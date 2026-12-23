@@ -3,7 +3,7 @@ import {entryPool} from "./sport-views.js";
 import {paperReport} from "./paper-test.js";
 import {paperPage} from "./paper-page.js";
 import {explorationPlan} from "./propline-markets.js";
-import {dataHealth} from "./data-health.js";
+import {dataHealth,fullFailureStage,fullFailureKind,classifyScanError} from "./data-health.js";
 import {historicalCoverage} from "./historical-prop-study.js";
 import {firstPublications} from "./prop-performance.js";
 import {planRotations,reconcileRotations} from "./rotation-history.js";
@@ -713,7 +713,7 @@ export class PrizePicksRefresh {
     return body;
   }
 
-  async refreshFreeBoard(env,slot,context,storage,focus=null) {
+  async refreshFreeBoard(env,slot,context,storage,focus=null,progress={}) {
     this.invalidateBoard();
     // Isolate sport-specific provider payloads and indexes from the
     // accumulated cross-sport board, retaining the central slot/quota ledger.
@@ -723,7 +723,7 @@ export class PrizePicksRefresh {
       if(!res.ok) throw Error("Sport collector "+res.status);
       return res.json();
     }:null;
-    try {return await collectFreeBoard(env,slot,context,storage,focus,{collectSport,writer:this.boardCooldown});}
+    try {return await collectFreeBoard(env,slot,context,storage,focus,{collectSport,writer:this.boardCooldown,progress});}
     finally {await this.invalidatePublication();}
   }
 
@@ -880,8 +880,12 @@ export class PrizePicksRefresh {
           }
           await this.storage.put("boardRecovery",{day,count:count+1,slot});
         }
-        if(this.env.PROPLINE_API_KEY && boardSlot(slot))
-          await this.refreshFreeBoard(this.env,slot,(board,options)=>loadPropContext(this.env,board,options),this.storage);
+        if(this.env.PROPLINE_API_KEY && boardSlot(slot)){
+          const progress={stage:"coordinator"};
+          try {await this.refreshFreeBoard(this.env,slot,(board,options)=>loadPropContext(this.env,board,options),this.storage,null,progress);}
+          catch(error) {progress.failed=true;progress.kind=classifyScanError(error);}
+          if(progress.failed)return new Response(null,{status:503,headers:{"X-LPPE-Stage":progress.stage,"X-LPPE-Kind":fullFailureKind(progress.kind)}});
+        }
         return new Response(null,{status:204});
       }
       const retryAt=await this.storage.get("researchRetryAt");
@@ -1008,8 +1012,19 @@ export default {
       }
       if (!env.PROP_RESEARCH_FEED_URL && !(env.PROPLINE_API_KEY && env.PRIZEPICKS_REFRESH && boardSlot(propSlot))) return;
       if (env.PRIZEPICKS_REFRESH) {
-        await refreshCoordinator(env).fetch("https://refresh.internal/research",{
-          method:"POST",body:String(propSlot)});
+        // Keep a failure receipt outside the writer isolate. A reset can
+        // otherwise erase every diagnostic after the partial checkpoint.
+        let stage="coordinator",kind="other";
+        try {
+          const res=await refreshCoordinator(env).fetch("https://refresh.internal/research",{
+            method:"POST",body:String(propSlot)});
+          if(res.ok)return;
+          stage=fullFailureStage(res.headers.get("X-LPPE-Stage"))??stage;
+          kind=fullFailureKind(res.headers.get("X-LPPE-Kind"));
+        } catch(error) {kind=classifyScanError(error);}
+        if(!env.PROP_RESEARCH_FEED_URL&&boardSlot(propSlot)&&env.PRIZEPICKS_BOARD)
+          await env.PRIZEPICKS_BOARD.put("free-board/last-failure-v1",JSON.stringify({slot:scheduledAt,stage,kind}),{expirationTtl:86400});
+        console.log("Prop research failure",stage);
       } else await refreshPropResearchFeed(env);
     })()
       .catch(() => console.log("Prop research snapshot could not be saved"));

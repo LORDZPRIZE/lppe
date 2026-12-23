@@ -6,13 +6,25 @@ const timestamp=(v,now)=>typeof v==="string"&&Number.isFinite(Date.parse(v))&&Da
 const safeKey=v=>typeof v==="string"&&/^[a-z0-9_]{1,80}$/i.test(v);
 const success=new Set(["current","no events","no fresh matching lines","no matching PrizePicks lines","prizepicks_markets_reported","no_prizepicks_props_reported","no_events_reported"]);
 const freshness=(at,now)=>!at?"unknown":now-Date.parse(at)<45*minute?"recent":"stale";
+export const fullFailureKind=value=>["resource_limit","storage_limit","timeout","other"].includes(value)?value:"other";
+export function classifyScanError(error){
+  const message=typeof error?.message==="string"?error.message.slice(0,256):"";
+  if(/exceeded (?:cpu|memory|resource)|too many subrequests|memory limit exceeded/i.test(message))return "resource_limit";
+  if(/KV PUT failed: (?:413|429)|value too large|storage limit exceeded/i.test(message))return "storage_limit";
+  if(error?.name==="TimeoutError")return "timeout";
+  return "other";
+}
+export const fullFailureStage=value=>["coordinator","collection","history","assembly","publish","tracking","summary"].includes(value)?value:null;
 export async function dataHealth(env,expectedSports,now=Date.now()){
-  let board=null,archive=null,target=null,cacheStatus=env.PRIZEPICKS_BOARD?"available":"not_configured";
+  let board=null,archive=null,target=null,failure=null,cacheStatus=env.PRIZEPICKS_BOARD?"available":"not_configured";
   if(env.PRIZEPICKS_BOARD){
-    const reads=await Promise.allSettled(["free-board/v1","prop-tracker/v1","target-checks/v1"].map(async key=>env.PRIZEPICKS_BOARD.get(key,"json")));
-    [board,archive,target]=reads.map(r=>r.status==="fulfilled"?r.value:null);
+    const reads=await Promise.allSettled(["free-board/v1","prop-tracker/v1","target-checks/v1","free-board/last-failure-v1"].map(async key=>env.PRIZEPICKS_BOARD.get(key,"json")));
+    [board,archive,target,failure]=reads.map(r=>r.status==="fulfilled"?r.value:null);
     if(reads.some(r=>r.status==="rejected"))cacheStatus="degraded";
   }
+  const stage=fullFailureStage(failure?.stage),slot=timestamp(failure?.slot,now);
+  const lastFullFailure=stage&&slot&&Date.parse(slot)%900000===0&&now-Date.parse(slot)<86400000?
+    {stage,slot:new Date(slot).toISOString(),kind:fullFailureKind(failure.kind)}:null;
   const ledger=new Map();
   // Merge observations by sport AND check kind. Preserve a valid earlier
   // success even when the source carrying it has an older latest attempt.
@@ -99,7 +111,7 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
     ...(Number.isSafeInteger(lastSGO?.exactPairs)&&lastSGO.exactPairs>=0?{exactPairs:lastSGO.exactPairs}:{})};
   const freshestOdds=sports.map(r=>r.odds?.lastSuccessfulAt).filter(Boolean).sort((a,b)=>Date.parse(a)-Date.parse(b)).at(-1)??null;
   // "Recent check" does not imply current quotes for every sport.
-  return {providers:{propLine:{configured:Boolean(env.PROPLINE_API_KEY),lastSuccessfulOddsCheckAt:freshestOdds,
+  return {lastFullFailure,providers:{propLine:{configured:Boolean(env.PROPLINE_API_KEY),lastSuccessfulOddsCheckAt:freshestOdds,
       freshness:freshness(freshestOdds,now)},sportsGameOdds:provider},source:"cache_only",targetCheckedAt:timestamp(target?.checkedAt,now),targetFeed:explorationPlan.includes(target?.rotationCheck)?target.rotationCheck:null,rotationCheck,checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:boardFreshness},sports,tracking,quota:{freeHeadroom:freeQuota},history:{status:history}};
 }
 
