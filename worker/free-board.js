@@ -385,13 +385,20 @@ export function rosterObservation(lines,roster,scheduled,now) {
   if(malformedField)return {...base,status:"malformed",malformedField};
   if(roster?.failure)return {...base,status:"failed"};
   if(roster==null)return {...base,status:"unavailable"};
-  const games=new Map(),starts=new Set(),dated=new Map();
+  const games=new Map(),starts=new Set(),dated=new Map(),dateLabels=new Map();
+  const hasDateLabels=roster.games.some(g=>Object.hasOwn(g,"game_date"));
+  const validDateLabel=d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&
+    Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
   for(const g of roster.games) {
     const id=String(g.event_id),t=Date.parse(g.commence_time);
     if(!games.has(id))games.set(id,[]);
     games.get(id).push(g.commence_time==null?null:t);
     if(Number.isFinite(t))starts.add(t);
     if(!dated.has(id))dated.set(id,new Set());
+    if(hasDateLabels){
+      if(!dateLabels.has(id))dateLabels.set(id,new Set());
+      dateLabels.get(id).add(validDateLabel(g.game_date)?g.game_date:null);
+    }
     // Zone-less timestamps cannot reliably establish a Pacific slate date.
     dated.get(id).add(typeof g.commence_time==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time)&&Number.isFinite(t)?t:null);
   }
@@ -410,7 +417,18 @@ export function rosterObservation(lines,roster,scheduled,now) {
     else if(listed.some(t=>t!==null&&t!==start))counts.timeConflicts++;
     else counts.matchedEvents++;
   }
-  return {...base,status:games.size?"listed":"empty",...counts,providerTiming};
+  // NHL lineup responses can give only a source calendar label (game_date),
+  // not a time or timezone. Count those labels separately; neither an
+  // equal date nor a matching team/person can establish exact-game proof.
+  const providerDateLabels={beforeToday:0,today:0,afterToday:0,unknownOrConflicting:0};
+  for(const labels of dateLabels.values()){
+    const d=[...labels][0];
+    if(labels.size!==1||d===null)providerDateLabels.unknownOrConflicting++;
+    else if(d<today)providerDateLabels.beforeToday++;
+    else if(d===today)providerDateLabels.today++;
+    else providerDateLabels.afterToday++;
+  }
+  return {...base,status:games.size?"listed":"empty",...counts,providerTiming,...(hasDateLabels?{providerDateLabels}:{})};
 }
 
 // One coordinated poll per selected slot. Never use the synthetic DFS price
@@ -953,6 +971,12 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       catch {console.log("Prior evidence comparison unavailable");}
       if(!focus){
         const failed=new Set(Object.entries(feeds).filter(([l])=> /failed|timeout|unavailable|unexpected odds format|^HTTP 5/.test(reports[l]??"") || reports[l]==="cooldown").map(([,s])=>s));
+        // A full failed shard can lose every old quote to freshness expiry.
+        // Preserve its prior same-day horizon solely to schedule recovery,
+        // just as targeted polls do. Do not carry it for authoritative
+        // successful/no-events sports, nor revive stale prices or clearance.
+        for(const [sport,end] of Object.entries(todaySportEnds(prior,slot)))
+          if(failed.has(sport))priorToday[sport]=end;
         const fetched=new Set(offers.map(o=>o.sport));
         for(const o of prior.offers)if(failed.has(o.sport)&&!fetched.has(o.sport)&&fresh(o.observedAt,Date.now())&&Date.parse(o.eventStart)>Date.now()){
           const {score,confirmedUntil,...retained}=o;
