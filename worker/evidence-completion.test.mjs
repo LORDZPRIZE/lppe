@@ -408,3 +408,62 @@ test("research-only history slots favor the exact athlete covering more distinct
     }
   }
 });
+
+test("an intervening sport refresh cannot erase an actually attempted NHL roster turn",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const strong={...quote,rosterIssue:"game_not_listed",blockers:["availability_unverified","history_unverified"]};
+ const other={...strong,player:"Other Skater",playerId:"p2"};
+ const f=fixture({prior:strong,records:[],history:false});
+ const prior=f.kv.get("free-board/v1");
+ prior.offers.push(other);
+ prior.focus="basketball_nba";
+ prior.historyStats={evidenceRefresh:"roster",evidenceAttempted:true};
+ f.storage.set("coverage:evidence",{[sport]:{kind:"roster",slot:slot-1800000}});
+ f.storage.set("coverageReads",{day:"2026-12-22",slot,count:1});
+ const headers={"X-Daily-Limit":"1000","X-Daily-Remaining":"100"};
+ t.mock.method(globalThis,"fetch",async url=>{
+   const path=new URL(url).pathname;f.calls.push(path);
+   if(path.endsWith("/odds"))return Response.json(odds,{headers});
+   if(path.includes("/players/"))return Response.json(log,{headers});
+   if(path.endsWith("/lineups"))return Response.json({games:[]},{headers});
+   assert.fail("unexpected request "+path);
+ });
+ await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,"coverage");
+ const board=f.kv.get("free-board/v1");
+ assert.equal(board.historyStats.evidenceRefresh,"history");
+ assert.equal(board.historyStats.evidenceAttempted,true);
+ assert.equal(f.calls.length,2);
+ assert.match(f.calls[1],/\/players\//);
+ assert.equal(f.storage.get("coverage:evidence")[sport].kind,"history");
+ assert.ok(board.offers.every(o=>!o.confirmedUntil&&!o.score));
+ assert.ok(board.offers.every(o=>o.history?.games===20));
+});
+
+test("only a recent actual roster attempt for the same sport changes the optional NHL turn",async()=>{
+ const {targetedEvidence}=await import("./free-board.js");
+ const strong={...quote,rosterIssue:"game_not_listed",blockers:["availability_unverified","history_unverified"]};
+ const prior={offers:[strong,{...strong,player:"Other Skater",playerId:"p2"}],focus:"basketball_nba"};
+ assert.equal(targetedEvidence(prior,sport,slot,{[sport]:{kind:"roster",slot:slot-1800000}}),"history");
+ for(const attempts of [{},{basketball_nba:{kind:"roster",slot:slot-900000}},
+   {[sport]:{kind:"roster",slot:slot-3*3600000}},{[sport]:{kind:"roster",slot:slot+900000}},
+   {[sport]:{kind:"history",slot:slot-1800000}}])
+   assert.equal(targetedEvidence(prior,sport,slot,attempts),"roster");
+});
+
+test("a planned NHL history turn without confirmed free headroom does not replace the last actual roster attempt",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const strong={...quote,rosterIssue:"game_not_listed",blockers:["availability_unverified","history_unverified"]};
+ const f=fixture({prior:strong,records:[],history:false});
+ f.kv.get("free-board/v1").offers.push({...strong,player:"Other Skater",playerId:"p2"});
+ const ledger={[sport]:{kind:"roster",slot:slot-1800000}};
+ f.storage.set("coverage:evidence",ledger);
+ f.storage.set("coverageReads",{day:"2026-12-22",slot,count:1});
+ t.mock.method(globalThis,"fetch",f.fetch);
+ await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,"coverage");
+ const board=f.kv.get("free-board/v1");
+ assert.equal(board.historyStats.evidenceRefresh,"history");
+ assert.equal(board.historyStats.evidenceAttempted,false);
+ assert.equal(f.calls.length,1);
+ assert.deepEqual(f.storage.get("coverage:evidence"),ledger);
+ assert.ok(board.offers.every(o=>!o.confirmedUntil&&!o.score));
+});
