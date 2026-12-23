@@ -215,12 +215,17 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
       if(!validLog(log,c)) {
         const reason=log?.failure??(log?"history_identity_mismatch":"history_unavailable");
         misses.set(reason,(misses.get(reason)??0)+1);
-        if(reason==="ambiguous_player"&&shared){failures.delete(shared);failures.set(shared,now);}
-        rejected.set(shared??id,reason);
-        block(reason);
-        continue;
-      }
-      if(!retrying || shared===verifiedKey(log)&&
+        // A transient optional refresh failure supplies no new evidence.
+        // Re-evaluate the unexpired exact sample at its original age. Keep
+        // identity conflicts, ambiguity and definitive errors fail-closed.
+        const transient=log==null||/^provider_http_(408|429|5[0-9]{2})$/.test(reason);
+        if(!retrying||!transient) {
+          if(reason==="ambiguous_player"&&shared){failures.delete(shared);failures.set(shared,now);}
+          rejected.set(shared??id,reason);
+          block(reason);
+          continue;
+        }
+      } else if(!retrying || shared===verifiedKey(log)&&
          (historyCheck(line,log,sport,now,availability.club).games??0)>
          priorHistory.games) {
         item={time:now,log};
@@ -259,7 +264,9 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
   const rollingChanged=samples.size!==initialSamples.size||[...samples].some(([k,v])=>
     JSON.stringify(v)!==JSON.stringify(initialSamples.get(k)));
   if(calls||rollingChanged) {
-    const payload=[...saved].slice(-72);
+    // Replacing an existing key does not move it to the end of a Map.
+    // Evict by genuine fetch time so a just-repaired log survives overflow.
+    const payload=[...saved].sort((a,b)=>a[1].time-b[1].time).slice(-72);
     if(samples.size) payload.push(["rolling",{samples:[...samples].slice(-256)}]);
     if(failures.size) payload.push(["lookup-failures",{items:[...failures].slice(-72)}]);
     if(retries.size) payload.push(["short-retries",{items:[...retries].slice(-72)}]);
@@ -268,6 +275,3 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
   }
   return {calls,reused,assessed,...(misses.size?{misses:Object.fromEntries(misses)}:{})};
 }
-
-
-
