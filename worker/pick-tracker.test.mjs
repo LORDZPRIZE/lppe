@@ -411,3 +411,18 @@ test("NBA rebound grading requires unique exact full-game components and rejects
    assert.equal(grade(stats),"pending");
  for(const patch of [{period:"First half"},{playerId:null}])assert.equal(grade([a,b],patch),"pending");
 });
+
+test("NBA PRA grades exact split rebounds without bypassing duplicate or contradictory totals",()=>{
+  const start=iso(-10000);
+  const grade=extra=>{
+    const row={sport:"basketball_nba",league:"NBA",market:"Points + Rebounds + Assists",period:"Full game",
+      playerId:"42",player:"Test Player",eventId:"123",eventStart:start,capturedAt:now-20000,result:"pending",side:"MORE",line:14.5};
+    const stats=[["points",10],["assists",2],["offensive_rebounds",0],["defensive_rebounds",3],...extra]
+      .map(([stat_type,stat_value])=>({player_id:42,player_name:row.player,stat_type,stat_value}));
+    settle(row,{sport_key:row.sport,id:123,commence_time:start,status:"final",stats},now);
+    return row.result;
+  };
+  assert.equal(grade([]),"win");
+  for(const extra of [[["rebounds",4]],[["points_rebounds_assists",16]],[["points_rebounds_assists",null]],[["rebounds",3],["rebounds",3]],
+    [["points",10]],[["defensive_rebounds",3]]])assert.equal(grade(extra),"pending");
+});
