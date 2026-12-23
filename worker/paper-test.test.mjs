@@ -192,3 +192,16 @@ test("all 72 athlete logs survive three cache metadata rows during automatic rec
  assert.equal((await run()).saved,0);
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM pp_paper_latest_results WHERE result='win' AND actual=3").get().n,3);
 });
+
+test("cached evidence reconciles with validated pending and overdue cohorts",()=>{
+ const hour=3600000,time=start+100*hour;
+ const overdue={...row,result:null};
+ const rejected={...overdue,event_id:"invalid",p:0};
+ const disputed={...row,event_id:"disputed",actual:1};
+ const recent={...overdue,event_id:"recent",event_start:iso(90*hour)};
+ const {grading}=report([overdue,rejected,disputed,recent],time,[]);
+ assert.equal(grading.pending,3);
+ assert.equal(grading.cachedFinals.noFinal,3);
+ assert.equal(grading.overdue,2);
+ assert.equal(grading.overdueCachedFinals.noFinal,2);
+});
