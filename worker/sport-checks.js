@@ -60,8 +60,12 @@ export function availabilityReportHold(row) {
   if(/\b(?:(?:minutes?|workload|snap count|pitch count) (?:limits?|restrictions?|caps?)|(?:limited|restricted) minutes|(?:limited to|capped at) \d+ (?:minutes?|snaps?|pitches))\b/i.test(details))
     return "workload_restriction";
   if(!["available","active"].includes(row.statusCategory))return row.statusCategory||"injury_conflict";
-  const raw=String(row.status??"").trim().toLowerCase().replace(/[_-]+/g," ");
-  const adverse=/^(out|inactive|suspended|scratch(?:ed)?|healthy scratch|late scratch|questionable|doubtful|probable|injured|gtd|day to day|game time decision|will not play)\b/.exec(raw);
+  return adverseDesignation(row.status);
+}
+
+function adverseDesignation(status) {
+  const raw=String(status??"").trim().toLowerCase().replace(/[_./\s-]+/g," ");
+  const adverse=/^(out|ruled out|inactive|suspended|scratch(?:ed)?|healthy scratch|late scratch|questionable|doubtful|probable|injured|gtd|day to day|game time decision|will not play)\b/.exec(raw);
   if(adverse)return adverse[1].replaceAll(" ","_");
   return null;
 }
@@ -142,7 +146,7 @@ export function confirmed(line,roster,injuries,now) {
         return {reason:"availability_unverified",detail:"event_time_conflict"};
       if(player.minutes_limit!=null && Number(player.minutes_limit)>0 ||
           player.workload_restriction===true || player.snap_count_limit>0 || player.pitch_count_limit>0 ||
-          availabilityReportHold({statusCategory:"active",details:player.details,note:player.note})==="workload_restriction")
+          availabilityReportHold({statusCategory:"active",status:player.status,details:player.details,note:player.note})==="workload_restriction")
         return {reason:"availability_hold",detail:"workload_restriction"};
       entries.push({team:{...team,status:token(team.status)},player:{...player,status:token(player.status),role:token(player.role)}});
     }
@@ -152,8 +156,8 @@ export function confirmed(line,roster,injuries,now) {
   if(line.playerId && entries.some(({player})=>String(player.player_id)===String(line.playerId) &&
      normal(player.player_name)!==normal(line.player))) return {reason:"player_id_conflict"};
   // Preserve an adverse declaration even when another team entry has a better ID match.
-  if(entries.some(({player})=>[player.role,player.status].some(s=>
-    /^(?:inactive|scratch(?:ed)?|late_scratch|healthy_scratch|will_not_play|probable|out|injured|suspended|doubtful|questionable|gtd|day.to.day|game.time.decision)$/i.test(s))))
+  // Check qualified statuses before exact-ID selection can discard an ID-less scratch.
+  if(entries.some(({player})=>[player.role,player.status].some(adverseDesignation)))
     return {reason:"availability_hold",detail:"roster_hold"};
   const exact=entries.filter(({player})=>line.playerId && String(line.playerId)===String(player.player_id));
   // Providers can repeat the same lineup row in a payload.
@@ -273,6 +277,16 @@ export function historyValue(g,line,sport) {
           ?other+rebounds:undefined;
       }
     }
+    // Only expanded, exact-athlete NBA research may infer one rebound
+    // split from the total and its complement. Zero is a valid count.
+    else if(sport==="basketball_nba"&&line.league==="NBA"&&line.playerId&&line.expanded===true&&
+      ["offensive_rebounds","defensive_rebounds"].includes(stat)) {
+      const total=stats.rebounds,other=stat==="offensive_rebounds"?stats.defensive_rebounds:stats.offensive_rebounds;
+      if(Number.isSafeInteger(total)&&Number.isSafeInteger(other)&&other>=0) {
+        if(total<other)return;
+        derived=total-other;
+      }
+    }
     else if(sport==="hockey_nhl"&&stat==="assists")derived=assists(stats.points_nhl,stats.goals);
     else if(sport==="hockey_nhl"&&stat==="points_nhl")derived=sum(["goals","assists"]);
     else if(sport.startsWith("basketball")&&stat==="points_rebounds_assists")derived=sum(["points","rebounds","assists"]);
@@ -292,14 +306,27 @@ export function historyCheck(line,log,sport,now,club) {
   // Do not extend name-only research with component-derived rebounds.
   const historyLine=sport==="basketball_nba"&&
     String(log.player_id)!==String(line.playerId)?{...line,playerId:null}:line;
-  const games=new Map();
+  const games=new Map(),excluded=new Set(),teams=new Map();
   for(const g of log.games) {
     if(!g||typeof g!=="object")continue;
-    const at=when(g.commence_time),value=historyValue(g,historyLine,sport);
-    if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||g.did_not_play===true||g.played===false||!Number.isFinite(value)||
-      !["regular","postseason","play_in"].includes(g.season_type) || !(at<Math.min(now,when(line.eventStart))) ||
-      (club && !sameClub(line.league,g.team_abbr,club))) continue;
+    const at=when(g.commence_time);
+    if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||
+      !["regular","postseason","play_in"].includes(g.season_type) || !(at<Math.min(now,when(line.eventStart))))continue;
     const id=String(g.event_id);
+    // A contradictory final must veto the matching played record in
+    // either order, even when the DNP itself contains no statistics.
+    const team=clubKey(line.league,g.team_abbr);
+    if(g.did_not_play===true||g.played===false||
+      (club && team && team!==clubKey(line.league,club))) {
+      if(games.has(id))return {reason:"conflicting_history"};
+      excluded.add(id);
+      continue;
+    }
+    if(club && !team)continue;
+    const value=historyValue(g,historyLine,sport);
+    if(!Number.isFinite(value))continue;
+    if(excluded.has(id)||(team&&teams.has(id)&&teams.get(id)!==team))return {reason:"conflicting_history"};
+    if(team)teams.set(id,team);
     if(games.has(id)&&(games.get(id).value!==value||games.get(id).at!==at)) return {reason:"conflicting_history"};
     games.set(id,{value,at,...gameFeatures(g,line)});
   }
@@ -345,6 +372,5 @@ export function evaluate(line,price,availability,history,now) {
   if(!(expiresAt>now) && !blockers.length) blockers.push("evidence_expired");
   return blockers.length?{blockers}:{blockers,score:price.score,expiresAt};
 }
-
 
 
