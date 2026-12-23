@@ -330,7 +330,12 @@ export function historyCheck(line,log,sport,now,club) {
       excluded.add(id);
       continue;
     }
-    if(club && !team)continue;
+    // Unknown club cannot prove this final belongs outside the sample.
+    // An exact dated duplicate with a known club can still fill the gap.
+    if(club && !team){
+      missing.set(id,Math.max(missing.get(id)??-Infinity,at));
+      continue;
+    }
     const value=historyValue(g,historyLine,sport);
     if(!Number.isFinite(value)){
       missing.set(id,Math.max(missing.get(id)??-Infinity,at));

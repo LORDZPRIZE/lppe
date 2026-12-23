@@ -50,3 +50,24 @@ test("last-N hit rates stop at missing played stats without shrinking the count 
  assert.deepEqual(check([{...rows[0],stats:{}},...rows.slice(1)]).rates,[]);
  assert.deepEqual(check([{...rows[0],played:false},...rows.slice(1)]).rates.map(r=>r.n),[5,10,15]);
 });
+
+import {rollingRates} from "./history-cache.js";
+
+test("same-team rates cannot skip a played final whose team is unknown",()=>{
+ const games=Array.from({length:31},(_,i)=>({...rows[0],event_id:String(i+1),
+   commence_time:new Date(now-(i+1)*86400000).toISOString()}));
+ const complete=games[7];
+ games[7]={...complete,team_abbr:null,played:true};
+ const rolling=games=>rollingRates(new Map(),line,sport,
+   {sport_key:sport,player_name:line.player,player_id:42,games},"BKN",now);
+ for(const order of [games,[...games].reverse()]){
+   const result=check(order);
+   assert.equal(result.games,20);
+   assert.deepEqual(result.rates.map(r=>r.n),[5]);
+   assert.equal(rolling(order),undefined);
+   const repaired=[...order,complete];
+   assert.deepEqual(check(repaired).rates.map(r=>r.n),[5,10,15,20,30]);
+   assert.equal(rolling(repaired).n,30);
+ }
+ assert.equal(rolling([...games.slice(0,7),{...games[7],played:false},...games.slice(8)]).n,30);
+});

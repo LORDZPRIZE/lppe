@@ -16,11 +16,13 @@ function rollingResearchWindows(samples,line,sport,log,club,now) {
      log.sport_key!==sport || normal(log.player_name)!==normal(line.player)) return;
   const stat=statFor({...line,sport});
   const k=JSON.stringify([sport,String(line.playerId),normal(line.player),clubKey(line.league,club),line.period,stat]);
-  const fresh=new Map(),dnp=new Set();
+  const fresh=new Map(),dnp=new Set(),unknownClub=[];
   for(const g of log.games) {
     if(!g||typeof g!=="object")continue;
     if(String(g.event_id)===String(line.eventId)||g.status!=="final"||
-       !["regular","postseason","play_in"].includes(g.season_type)||clubKey(line.league,g.team_abbr)!==clubKey(line.league,club))continue;
+       !["regular","postseason","play_in"].includes(g.season_type))continue;
+    const team=clubKey(line.league,g.team_abbr);
+    if(team&&team!==clubKey(line.league,club))continue;
     const t=typeof g.commence_time==="string" && /(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time)?Date.parse(g.commence_time):NaN;
     // An explicitly incomplete current final cannot be bridged with older
     // cached statistics. Explicit DNP is not a played game.
@@ -28,11 +30,13 @@ function rollingResearchWindows(samples,line,sport,log,club,now) {
     if(!(t<now && t<Date.parse(line.eventStart))||now-t>180*86400000)continue;
     const id=String(g.event_id);
     if(g.did_not_play===true||g.played===false){if(fresh.has(id))return;dnp.add(id);continue;}
+    if(!team){unknownClub.push([id,t]);continue;}
     const v=historyValue(g,line,sport);
     if(!Number.isFinite(v)||dnp.has(id)||fresh.has(id)&&(fresh.get(id)[0]!==t||fresh.get(id)[1]!==v))return;
     fresh.set(id,[t,v]);
   }
-  if(!fresh.size) return;
+  // Never let the rolling cache bridge a gap rejected by same-team rates.
+  if(!fresh.size||unknownClub.some(([id,t])=>fresh.get(id)?.[0]!==t))return;
   const prior=samples.get(k)??[];
   const times=[...fresh.values()].map(([t])=>t),oldest=Math.min(...times),newest=Math.max(...times);
   const priorTimes=prior.map(([,v])=>v[0]),priorOldest=Math.min(...priorTimes),priorNewest=Math.max(...priorTimes);
