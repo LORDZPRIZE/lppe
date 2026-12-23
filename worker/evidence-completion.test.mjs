@@ -204,6 +204,10 @@ test("the reserved near-start NHL evidence opportunity prioritizes a multi-athle
  const skater={...strong,player:"Other Skater",playerId:"p2"};
  const prior={offers:[strong,skater]};
  assert.equal(targetedEvidence(prior,sport,now),"roster");
+ const malformed={offers:prior.offers.map(o=>({...o,rosterIssue:"lineup_malformed"}))};
+ assert.equal(targetedEvidence(malformed,sport,now),"roster");
+ assert.equal(targetedEvidence({...malformed,focus:sport,historyStats:{evidenceRefresh:"roster",evidenceAttempted:true}},sport,now),"history");
+ assert.equal(targetedEvidence({offers:[{...strong,history:{games:20},rosterIssue:"lineup_malformed"}]},sport,now),"roster");
  assert.equal(targetedEvidence({offers:[strong,{...strong,market:"Goals"}]},sport,now),"history");
  assert.equal(targetedEvidence({offers:[strong,{...skater,blockers:["availability_hold"]}]},sport,now),"history");
  assert.equal(targetedEvidence({offers:[strong,{...skater,eventId:"different"}]},sport,now),"history");
@@ -502,4 +506,50 @@ test("an NHL targeted history reservation repairs a stale short exact log only w
       assert.equal(row.score,undefined);
     }
   }
+});
+
+
+test("malformed lineup payloads must preserve fresh odds, fail closed, and cannot poison the cache",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const valid={games:[{event_id:event,commence_time:start,teams:[{team_abbr:"BOS",updated_at:iso(-1000),status:"confirmed",
+   players:[{player_id:id,player_name:player,status:"confirmed",role:"starter"}]}]}]};
+ const headers={"X-Daily-Limit":"1000","X-Daily-Remaining":"100"};
+ const rosterKey="free-roster/v1/"+sport;
+ for(const [payload,field] of [
+   [{unrecognized:[]}, "games_missing"],
+   [{games:"bad"}, "games_not_array"],
+   [{games:[null]}, "event_rows_invalid"],
+   [{games:[{teams:[]}]}, "event_rows_invalid"],
+   [{games:[{event_id:event,teams:"bad"}]}, "team_rows_invalid"],
+   [{games:[{event_id:event,teams:[null]}]}, "team_rows_invalid"],
+   [{games:[{event_id:event,teams:[{team_abbr:"BOS",players:"bad"}]}]}, "player_rows_invalid"],
+   [{games:[{event_id:event,teams:[{team_abbr:"BOS",players:[null]}]}]}, "player_rows_invalid"],
+ ]) {
+   const f=fixture({records:[positive]});
+   f.kv.set(rosterKey,valid);
+   t.mock.method(globalThis,"fetch",async url=>{
+     const path=new URL(url).pathname;f.calls.push(path);
+     if(path.endsWith("/odds"))return Response.json(odds,{headers});
+     if(path.endsWith("/lineups"))return Response.json(payload,{headers});
+     assert.fail("unexpected request "+path);
+   });
+   const result=await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,null,
+     {only:"nhl",oddsOnly:true,rosterRefresh:true,initialHeadroom:true});
+   assert.equal(result.report,"current",field);
+   assert.equal(result.offers.length,2,field);
+   assert.equal(result.rosterCoverage.status,"malformed",field);
+   assert.equal(result.rosterCoverage.malformedField,field);
+   assert.deepEqual(f.calls,[`/v1/sports/${sport}/odds`,`/v1/sports/${sport}/lineups`]);
+   assert.ok(result.offers.every(o=>!o.confirmedUntil&&!o.score&&o.rosterIssue==="lineup_malformed"),field);
+   assert.deepEqual(f.kv.get(rosterKey),{failure:"lineup_malformed",malformedField:field});
+
+   f.calls.length=0;
+   const replay=await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,null,
+     {only:"nhl",oddsOnly:true,initialHeadroom:true});
+   assert.equal(replay.report,"current");
+   assert.equal(replay.offers.length,2);
+   assert.equal(replay.rosterCoverage.malformedField,field);
+   assert.ok(replay.offers.every(o=>!o.confirmedUntil&&!o.score));
+   assert.deepEqual(f.calls,[`/v1/sports/${sport}/odds`]);
+ }
 });

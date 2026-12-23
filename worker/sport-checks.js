@@ -88,6 +88,24 @@ function inMatchup(line,club) {
   const pair=line.homeName&&line.awayName?[line.homeName,line.awayName]:[line.team,line.opponent];
   return !pair.every(Boolean)||pair.some(x=>sameClub(line.league,x,club));
 }
+// Validate the envelope before a roster can supply positive participation
+// evidence or be used by a collector. Persist only a coarse diagnostic code
+// for malformed responses, not raw invalid provider data.
+const rosterIssues=new Set(["games_missing","games_not_array","event_rows_invalid","team_rows_invalid","player_rows_invalid"]);
+export function rosterPayloadIssue(roster) {
+  if(roster==null)return null;
+  if(roster?.failure==="lineup_malformed")return rosterIssues.has(roster.malformedField)?roster.malformedField:"games_missing";
+  if(roster?.failure&&!Object.hasOwn(roster,"games"))return null;
+  if(!Object.hasOwn(roster,"games"))return "games_missing";
+  if(!Array.isArray(roster.games))return "games_not_array";
+  const row=x=>x!=null&&typeof x==="object"&&!Array.isArray(x);
+  if(roster.games.some(g=>!row(g)||g.event_id==null||!String(g.event_id).trim()))return "event_rows_invalid";
+  // Event-only rows can still diagnose the provider's schedule, but
+  // confirmed() requires an actual teams array when the event matches.
+  if(roster.games.some(g=>g.teams!==undefined&&(!Array.isArray(g.teams)||g.teams.some(t=>!row(t)))))return "team_rows_invalid";
+  if(roster.games.some(g=>(g.teams??[]).some(t=>!Array.isArray(t.players)||t.players.some(p=>!row(p)))))return "player_rows_invalid";
+  return null;
+}
 export function confirmed(line,roster,injuries,now) {
   const malformed=Array.isArray(injuries?.records)&&injuries.records.some(r=>!r||typeof r!=="object");
   const reports=injuries?.status==="ok" && Array.isArray(injuries.records)?
@@ -104,7 +122,7 @@ export function confirmed(line,roster,injuries,now) {
   if(risk) return {reason:"availability_hold",detail:"nba_official_"+String(risk.official.status).toLowerCase()};
   const entries=[];
   const badRoster={reason:"availability_unverified",detail:"lineup_malformed"};
-  if(roster?.games!=null&&!Array.isArray(roster.games))return badRoster;
+  if(rosterPayloadIssue(roster))return badRoster;
   for(const game of roster?.games??[]) {
     if(!game||typeof game!=="object")return badRoster;
     if(!line.eventId||String(game.event_id)!==String(line.eventId)) continue;
@@ -306,4 +324,5 @@ export function evaluate(line,price,availability,history,now) {
   if(!(expiresAt>now) && !blockers.length) blockers.push("evidence_expired");
   return blockers.length?{blockers}:{blockers,score:price.score,expiresAt};
 }
+
 
