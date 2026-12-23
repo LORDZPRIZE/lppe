@@ -34,4 +34,34 @@ class ArchiveAuditTest(unittest.TestCase):
             self.assertEqual(r["contests"][0]["top_1_percent"],1)
             self.assertEqual(r["contests"][0]["duplicate_player_sets"],1)
 
+    def test_reconciled_archive_keeps_sports_separate_and_deduplicates_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"research.sqlite"
+            with sqlite3.connect(path) as db:
+                db.executescript("""
+                CREATE TABLE contests(id TEXT PRIMARY KEY,sport,start_time,fee_cents,entries);
+                CREATE TABLE sources(contest_id,source,sha256);
+                CREATE TABLE lineups(contest_id,entry_id,rank,username,points,won_cents,roster_key,PRIMARY KEY(contest_id,entry_id));
+                INSERT INTO contests VALUES('a','NBA','day',25,10),('b','NFL','day',0,1),('c','NBA','day',25,2);
+                INSERT INTO sources VALUES('a','original','hash'),('a','copy','hash');
+                INSERT INTO lineups VALUES('b',1,1,'Demo',18,0,'line'),('c',1,1,'Demo',5,500,'line');
+                """)
+                db.executemany("INSERT INTO lineups VALUES ('a',?,?,?,?,?,?)",[
+                    (n,n,"demo" if n<=2 else "other",100-n if n<10 else None,100 if n==1 else 0,"roster")
+                    for n in range(1,11)])
+            before=path.read_bytes()
+            result=audit(path,"DEMO")
+            self.assertEqual(before,path.read_bytes())
+            self.assertEqual(result["entries"],3)
+            self.assertEqual(result["by_sport"]["NBA"]["net_cents"],50)
+            self.assertEqual(result["by_sport"]["NBA"]["roi"],1.0)
+            self.assertIsNone(result["by_sport"]["NFL"]["roi"])
+            self.assertEqual(result["by_sport"]["NBA"]["top_20_percent"],2)
+            self.assertEqual(result["by_sport"]["NBA"]["top_10_percent"],1)
+            self.assertEqual(result["contests"][0]["score_at_rank"]["20"],98)
+            self.assertEqual(result["contests"][0]["duplicate_player_sets"],1)
+            self.assertFalse(result["contests"][0]["complete_field_scores"])
+            self.assertEqual(result["contests"][2]["status"],"incomplete_field")
+            self.assertIsNone(result["export_matches"])
+
 if __name__=="__main__": unittest.main()

@@ -10,9 +10,66 @@ def safe_time(value):
     except (AttributeError,ValueError,TypeError):
         return None
 
+def reconciled_audit(conn, handle):
+    """Read the private contests/lineups snapshot without joining repeated source copies."""
+    contests, sports = [], {}
+    percentages = (1, 3, 5, 10, 20)
+    for contest in conn.execute("SELECT id,sport,start_time,entries,fee_cents FROM contests ORDER BY start_time,id"):
+        key, sport, start, size, fee = contest
+        record = {"contest":key, "sport":sport, "start_time":start, "field_size":size}
+        if not isinstance(size, int) or size <= 0:
+            contests.append(dict(record, status="incomplete_field"))
+            continue
+        limits = {str(p): (size*p+99)//100 for p in percentages}
+        cutoffs = ", ".join("min(CASE WHEN rank<=? THEN points END)" for _ in percentages)
+        field = conn.execute(f"""
+            SELECT count(*), count(points), count(CASE WHEN rank BETWEEN 1 AND ? THEN 1 END),
+                   max(CASE WHEN rank=1 THEN points END), min(CASE WHEN won_cents>0 THEN points END),
+                   {cutoffs}
+            FROM lineups WHERE contest_id=?""", (size,*limits.values(),key)).fetchone()
+        if field[0] != size or field[2] != size:
+            contests.append(dict(record, status="incomplete_field"))
+            continue
+        own = conn.execute("""SELECT rank,won_cents,roster_key FROM lineups
+            WHERE contest_id=? AND lower(username)=lower(?)""", (key,handle)).fetchall()
+        if not own:
+            continue
+        ranks = [r["rank"] for r in own]
+        rosters = collections.Counter(r["roster_key"] for r in own if r["roster_key"])
+        metrics = {"entries":len(own), "first_place":ranks.count(1),
+                   "top_100":sum(r<=100 for r in ranks),
+                   "fee_cents":fee*len(own) if fee is not None else None,
+                   "payout_cents":sum(r[1] for r in own) if all(r[1] is not None for r in own) else None,
+                   "duplicate_player_sets":sum(n-1 for n in rosters.values()),
+                   "missing_rosters":sum(not r[2] for r in own)}
+        for p, limit in limits.items():
+            metrics[f"top_{p}_percent"] = sum(r<=limit for r in ranks)
+        totals = sports.setdefault(sport, {})
+        for name, value in metrics.items():
+            prior = totals.get(name, 0)
+            totals[name] = prior+value if prior is not None and value is not None else None
+        contests.append(dict(record, **metrics, status="settled_descriptive_only",
+            best_rank=min(ranks), field_scored=field[1], complete_field_scores=field[1]==size,
+            winning_score=field[3], lowest_observed_paid_score=field[4],
+            score_at_rank=dict(zip(limits,field[5:]))))
+    for item in [*contests,*sports.values()]:
+        cost, payout = item.get("fee_cents"), item.get("payout_cents")
+        net = payout-cost if cost is not None and payout is not None else None
+        item.update(net_cents=net, roi=net/cost if cost and net is not None else None)
+    return {"scope":"Settled results by recorded rank. Cutoffs use observed scores at or above the rounded-up rank boundary.",
+            "contests":contests, "by_sport":sports, "entries":sum(x["entries"] for x in sports.values()),
+            "export_matches":None, "export_mismatches":None, "export_ambiguous":None,
+            "warning":"This snapshot cannot establish pre-lock projections, model version or optimizer attribution."}
+
 def audit(path, handle):
     conn=sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro",uri=True)
     conn.row_factory=sqlite3.Row
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if {"contests","lineups"} <= tables and "entries" not in tables:
+        try:
+            return reconciled_audit(conn, handle)
+        finally:
+            conn.close()
     contests=[]; matched=set(); mismatched=set(); ambiguous=set(); linked=collections.defaultdict(set)
     for r in conn.execute("SELECT payload_json FROM fd_optimizer_builds"):
         data=json.loads(r["payload_json"]); names,values=data.get("header",[]),data.get("row",[])
