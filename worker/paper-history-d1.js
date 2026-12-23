@@ -89,10 +89,17 @@ async function writeSettlements(db,writes,pendingOnly=false){
   const conflict=" ON CONFLICT(prediction_key,graded_at) DO NOTHING";
   const batches=chunks(writes,20).map(group=>{
     const placeholders=values(group,5);
-    const sql=pendingOnly
-      ? "WITH incoming("+columns+") AS (VALUES "+placeholders+") "+target+
-        "SELECT "+columns+" FROM incoming WHERE NOT EXISTS (SELECT 1 FROM pp_paper_settlements s WHERE s.prediction_key=incoming.prediction_key)"+conflict
-      : target+"VALUES "+placeholders+conflict;
+    // A second live poll may commit between the read and this batch.
+    // Compare only the latest revision so a later correction can revert
+    // to an older value. IS also compares NULL actuals and reasons safely.
+    const guard=pendingOnly
+      ? "NOT EXISTS (SELECT 1 FROM pp_paper_settlements s WHERE s.prediction_key=incoming.prediction_key)"
+      : `(SELECT s.graded_at>=incoming.graded_at OR
+          (s.result=incoming.result AND s.actual IS incoming.actual AND s.reason IS incoming.reason)
+          FROM pp_paper_settlements s WHERE s.prediction_key=incoming.prediction_key
+          ORDER BY s.graded_at DESC LIMIT 1) IS NOT TRUE`;
+    const sql="WITH incoming("+columns+") AS (VALUES "+placeholders+") "+target+
+      "SELECT "+columns+" FROM incoming WHERE "+guard+conflict;
     return db.prepare(sql).bind(...group.flat());
   });
   return (await db.batch(batches)).reduce((sum,r)=>sum+(r.meta?.changes??0),0);
