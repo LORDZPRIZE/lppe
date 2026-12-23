@@ -290,3 +290,10 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 
 - Reproduced a game with 120 older forecasts missing a stat and a later forecast with a usable exact final. Cached replay now checks up to 5,000 pending forecasts for athletes present in that final and retains the 120-write cap. Pending-only writes check for an existing grade at insert time.
 - Regression confirms one exact grade, no duplicates on retry and no network access. Full offline suite passed 596/596. A matching live final is required to demonstrate actual backlog recovery. 6/94 certified.
+
+## Dec 23 – Conflicting lineups, overlapping history and concurrent grades (#7, #25, #42–43)
+
+- #7 now blocks a duplicate late scratch, healthy scratch, will-not-play or probable designation even when another row confirms the exact player.
+- #25 allows overlapping exact NBA/NFL logs for a single matchup club to extend research rates without lineup clearance. The fixture recovered 10/15/20-game rates from five current games and an overlapping earlier sample. Mixed clubs and conflicting finals did not extend rates. Model sample and clearance stay unchanged.
+- #42–43 now check for existing settlements at insert time during game-log recovery. A SQLite race fixture kept the concurrent official grade and wrote no second grade.
+- All three regressions reproduced before fixes. 44/44 local tests passed across availability-history-recovery, sport-checks and paper-test. No provider requests added. Live gains still require comparable scheduled observations and exact finals. 6/94 certified.

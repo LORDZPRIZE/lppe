@@ -172,6 +172,6 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle){
     used.add(event);
     if(writes.length>=120)break;
   }
-  const saved=await writeSettlements(db,writes);
+  const saved=await writeSettlements(db,writes,true);
   return {saved,updates:saved===writes.length?updates:[]};
 }

@@ -205,3 +205,28 @@ test("cached evidence reconciles with validated pending and overdue cohorts",()=
  assert.equal(grading.overdue,2);
  assert.equal(grading.overdueCachedFinals.noFinal,2);
 });
+
+test("cached log cannot supersede a grade committed after selection",async t=>{
+ const sqlite=new DatabaseSync(":memory:");
+ t.after(()=>sqlite.close());
+ sqlite.exec(readFileSync(new URL("../research-history/0001-paper-archive.sql",import.meta.url),"utf8"));
+ const db={prepare:sql=>({bind:(...p)=>({all:()=>({results:sqlite.prepare(sql).all(...p)}),run:()=>({meta:sqlite.prepare(sql).run(...p)})})}),batch:xs=>xs.map(x=>x.run())};
+ const sport="basketball_nba",time=start+7*3600000;
+ const offers=[0].map(i=>({...row,sport,league:"NBA",market:"Rebounds",player:"Player "+i,playerId:"p"+i,
+   eventId:"e1",eventStart:row.event_start,observedAt:row.observed_at,quoteExpiry:start+2000,
+   period:"Full game",consensus:{n:2,probability:.65}}));
+ await archivePaperForecasts(db,{topTen:offers},start);
+ const cache=Array.from({length:1},(_,i)=>[JSON.stringify([sport,"next","p"+i,"player"+i]),
+   {time:time-1000+i,log:{sport_key:sport,player_id:"p"+i,player_name:"Player "+i,games:[
+     {event_id:"e1",commence_time:row.event_start,status:"final",season_type:"regular",
+      stats:{offensive_rebounds:1,defensive_rebounds:2}}]}}]);
+ cache.push(["rolling",{samples:[]}],["lookup-failures",{items:[]}],["short-retries",{items:[]}]);
+ const racing={...db,batch:xs=>{
+   sqlite.prepare("INSERT INTO pp_paper_settlements SELECT prediction_key,?,1,'loss','official' FROM pp_paper_forecasts").run(time-1);
+   return db.batch(xs);
+ }};
+ const result=await recoverFromGameLogs(racing,new Map([["free-history/v1",cache]]),[],time,settle);
+ assert.deepEqual(result,{saved:0,updates:[]});
+ assert.equal(sqlite.prepare("SELECT reason FROM pp_paper_latest_results").get().reason,"official");
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM pp_paper_settlements").get().n,1);
+});

@@ -272,3 +272,35 @@ test("NBA PRA windows use complete exact rebound splits only",()=>{
   for(const patch of [{rebounds:4},{points_rebounds_assists:17},{defensive_rebounds:null},{assists:-1}])
     assert.equal(count(patch),0);
 });
+
+test("a duplicate adverse roster row blocks an otherwise confirmed starter",()=>{
+  const p={player_id:42,player_name:line.player,status:"confirmed",role:"starter"};
+  const check=players=>confirmed(line,{games:[{event_id:line.eventId,teams:[
+    {team_abbr:"BOS",status:"confirmed",updated_at:iso(-1000),players}]}]},
+    {status:"ok",observedAt:iso(-1000),records:[]},now);
+  assert.ok(check([p]).until>now);
+  for(const status of ["late scratch","healthy-scratch","will_not_play","probable"])
+    assert.equal(check([p,{...p,player_id:null,status}]).reason,"availability_hold");
+});
+
+test("unconfirmed exact one-club history extends research only with overlapping finals",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const games=Array.from({length:20},(_,i)=>({event_id:"past"+i,commence_time:iso(-(i+1)*86400000),
+    team_abbr:"BOS",status:"final",season_type:"regular",stats:{points:4}}));
+  const key=JSON.stringify([line.sport,line.eventId,line.playerId,"testplayer"]);
+  let rows=[];
+  const run=async games=>{
+    const log={sport_key:line.sport,player_id:42,player_name:line.player,games};
+    rows=[[key,{time:now-1000,log}],...rows.filter(([k])=>k==="rolling")];
+    const c={line,sport:line.sport,offer:{books:2,blockers:[]},price:{score:.56,spread:.01,until:now+600000,prices:[{more:.56},{more:.56}]},
+      availability:{reason:"availability_unverified"}};
+    await enrich([c],{get:async()=>rows,put:async(k,v)=>rows=JSON.parse(v)},()=>assert.fail(),now,0);
+    assert.equal(c.offer.score,undefined);
+    assert.equal(c.offer.history.games,games.length);
+    return c.offer.history.rates.map(w=>w.n);
+  };
+  await run(games.slice(4));
+  assert.deepEqual(await run(games.slice(0,5)),[5,10,15,20]);
+  assert.deepEqual(await run([{...games[0],team_abbr:"MIA"},...games.slice(1,5)]),[5]);
+  assert.deepEqual(await run([{...games[0],stats:{points:99}},...games.slice(1,5)]),[5]);
+});
