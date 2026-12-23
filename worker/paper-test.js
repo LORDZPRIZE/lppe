@@ -231,7 +231,7 @@ export function checkpointCohort(due,now,baseline=gradeCheckpoint) {
    baselinePending:pending.size,resolved,stillPending:pending.size-resolved,reopened,
    newlyDue:newlyDue.length,newlyDueSettled:newlyDue.filter(r=>r.result).length,newlyDuePending:newlyDue.filter(r=>!r.result).length};
 }
-export function report(rows,now){
+export function report(rows,now,settledHistory=null){
  if(!Array.isArray(rows)||rows.length>10000)throw Error("Archive outside reporting bounds");
  const prior=new Set(),valid=[];
  let rejected=0,disputed=0;
@@ -292,6 +292,10 @@ export function report(rows,now){
  const grading={recovery,checkpoint:checkpointCohort(due,now),bySport:[...bySport.values()].sort((a,b)=>b.pending-a.pending||a.sport.localeCompare(b.sport)),backlog:[...backlog.values()].sort((a,b)=>b.old-a.old||b.n-a.n).slice(0,15),due:due.length,graded:due.length-pending.length,pending:pending.length,
    overdue:pending.filter(r=>now-Date.parse(r.event_start)>72*3600000).length,
    coverage:due.length?1-pending.length/due.length:null};
+ if(Array.isArray(settledHistory)){
+   grading.cachedFinals=recoveryEvidence(pending,settledHistory,now,now,null,5*3600000);
+   grading.overdueCachedFinals=recoveryEvidence(pending,settledHistory,now,now,null);
+ }
  return {grading,calibrationStudy:calibrationStudy(valid,now),model:propModelVersion,start,asOf:now,lastCapture:valid.at(-1)?.captured_at??null,rejected,disputed,tiers};
 }
 let cache;
@@ -299,13 +303,11 @@ export async function paperReport(db,now=Date.now(),kv=null){
  if(!db)throw Error("Missing archive");
  if(cache?.db===db&&cache.kv===kv&&now>=cache.time&&now-cache.time<60000)return cache.value;
  const {results}=await db.prepare(query).bind(propModelVersion).all();
- const value=report(results,now);
- if(kv)try{
-   const state=await kv.get("prop-tracker/v1","json");
-   if(Array.isArray(state?.settledHistory)){
-     try{value.grading.cachedFinals=recoveryEvidence(results,state.settledHistory,now,now,null,5*3600000);}
-     catch{console.log("All-sport cache audit unavailable");}
-   }
+ let state;
+ if(kv)try{state=await kv.get("prop-tracker/v1","json");}
+ catch{console.log("Tracker cache unavailable");}
+ const value=report(results,now,state?.settledHistory);
+ if(state)try{
    if(value.grading.recovery&&Array.isArray(state?.settledHistory)){
      try{value.grading.recovery.evidence=recoveryEvidence(results,state.settledHistory,now,recoveryCutoff);}
      catch{console.log("NHL cache audit unavailable");}
