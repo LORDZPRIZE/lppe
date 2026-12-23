@@ -482,11 +482,16 @@ test("a planned NHL history turn without confirmed free headroom does not replac
 
 test("an NHL targeted history reservation repairs a stale short exact log only with confirmed quota headroom",async t=>{
   t.mock.timers.enable({apis:["Date"],now});
-  for(const [reserved,headroom] of [[true,true],[true,false],[false,true]]){
+  for(const [reserved,headroom] of [[true,true],[true,false],[false,true]])for(const games of [
+    log.games.slice(0,5),
+    // Twenty rows is not twenty playable, unique, stat-bearing finals.
+    [...log.games.slice(0,5),...log.games.slice(5,10).map(g=>({...g,did_not_play:true})),
+      ...log.games.slice(10,15).map(g=>({...g,stats:{}})),...log.games.slice(0,5)]
+  ]){
     const prior={...quote,history:{games:5},rosterIssue:"game_not_listed",blockers:["availability_unverified","insufficient_games"]};
     const f=fixture({prior,records:[],history:false});
     const key=JSON.stringify([sport,event,id,"fixtureplayer"]);
-    f.kv.set("free-history/v1",[[key,{time:now-1800001,log:{...log,games:log.games.slice(0,5)}}]]);
+    f.kv.set("free-history/v1",[[key,{time:now-1800001,log:{...log,games}}]]);
     if(reserved)f.storage.set("coverageReads",{day:"2026-12-22",slot,count:1});
     const headers=headroom?{"X-Daily-Limit":"1000","X-Daily-Remaining":"100"}:{};
     t.mock.method(globalThis,"fetch",async url=>{
