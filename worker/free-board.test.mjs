@@ -84,3 +84,20 @@ test("total transport failure recovery is bounded and accepts nested events",asy
   assert.equal(fetch.mock.callCount(),9);
   assert.equal(saved.reports.nba,"no events");
 });
+
+test("retained clearance is revoked on a same-game same-name athlete ID conflict",async()=>{
+  const {recheckRetainedAvailability}=await import("./free-board.js");
+  const row={sport:"basketball_nba",league:"NBA",eventId:"777",playerId:"42",player:"Fixture Player",
+    score:.61,confirmedUntil:now+60000,expiresAt:now+60000,clearance:"Confirmed starter",clearanceEvidenceAt:now-1000};
+  const check=async patch=>{
+    const record={athlete:row.player,athleteId:43,eventId:777,status:"Available",statusCategory:"available",...patch};
+    const snapshot={observedAt:iso(0),reports:{nba:{status:"ok",records:[record]}}};
+    const [offer]=await recheckRetainedAvailability({PRIZEPICKS_BOARD:{get:async()=>snapshot}},[row],now);
+    return offer;
+  };
+  for(const patch of [{eventId:"other"},{eventId:null},{athleteId:42},{athleteId:null}])
+    assert.equal((await check(patch)).score,.61);
+  const blocked=await check({});
+  assert.deepEqual(blocked.blockers,["player_id_conflict"]);
+  for(const key of ["score","confirmedUntil","expiresAt","clearance","clearanceEvidenceAt"])assert.equal(blocked[key],undefined);
+});

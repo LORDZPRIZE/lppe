@@ -396,3 +396,28 @@ test("cached replay reaches a usable final beyond 120 older incomplete forecasts
  assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_settlements").get().n,1);
  d.sqlite.close();
 });
+
+test("live final reaches later exact stats and corrections despite 120 incomplete markets",async t=>{
+ const d=db(),at=now+7*3600000;
+ t.after(()=>d.sqlite.close());
+ for(let i=0;i<120;i++)await archivePaperForecasts(d,{topTen:[{...offer,market:"Points",line:i+.5}]},now+i);
+ await archivePaperForecasts(d,{topTen:[offer]},now+120);
+ const diag={};
+ assert.equal(await archivePaperSettlements(d,final,at,settle,false,diag),1);
+ assert.equal(diag.incomplete,120);
+ assert.equal(await archivePaperSettlements(d,final,at+1,settle),0);
+ const corrected={...final,stats:[{...final.stats[0],stat_value:1}]};
+ assert.equal(await archivePaperSettlements(d,corrected,at+2,settle),1);
+ assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE market='Shots on goal'").get().result,"loss");
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_latest_results WHERE result IS NULL").get().n,120);
+});
+
+test("live final preserves the 120-write limit and advances on replay",async t=>{
+ const d=db(),at=now+7*3600000;
+ t.after(()=>d.sqlite.close());
+ for(let i=0;i<125;i++)await archivePaperForecasts(d,{topTen:[{...offer,line:i+.5}]},now+i);
+ assert.equal(await archivePaperSettlements(d,final,at,settle),120);
+ assert.equal(await archivePaperSettlements(d,final,at+1,settle),5);
+ assert.equal(await archivePaperSettlements(d,final,at+2,settle),0);
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_settlements").get().n,125);
+});

@@ -49,11 +49,13 @@ export async function archivePaperSettlements(db,box,now,settle,pendingOnly=fals
   // Retained final replays can skip athletes absent from the final and scan
   // past incomplete markets. Keep the existing bound on writes per event.
   const playerIds=Array.isArray(box.stats)?[...new Set(box.stats.filter(s=>s?.player_id!=null).map(s=>String(s.player_id)))]:[];
-  const base="SELECT * FROM pp_paper_latest_results WHERE sport=? AND event_id=? AND event_start=?";
+  // Live finals must also reach later usable stats and corrections.
+  // Skip bulky quote payloads and bound the scan independently of writes.
+  const base="SELECT prediction_key,sport,league,event_id,event_start,player_id,player,market,period,side,line,captured_at,result,actual,reason,graded_at FROM pp_paper_latest_results WHERE sport=? AND event_id=? AND event_start=?";
   const {results=[]}=pendingOnly&&box.status==="final"
     ?await db.prepare(base+" AND result IS NULL AND player_id IN (SELECT value FROM json_each(?)) ORDER BY captured_at,prediction_key LIMIT 5000")
       .bind(...event,JSON.stringify(playerIds)).all()
-    :await db.prepare(base+" ORDER BY (result IS NULL) DESC,captured_at LIMIT 120").bind(...event).all();
+    :await db.prepare(base+" ORDER BY (result IS NULL) DESC,captured_at,prediction_key LIMIT 1024").bind(...event).all();
   const writes=[];
   if(diagnostic)Object.assign(diagnostic,{pending:0,missingPlayer:0,incomplete:0});
   for(const r of results){

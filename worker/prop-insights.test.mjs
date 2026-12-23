@@ -84,3 +84,16 @@ test("game report preserves source date and rejects a different event or stale r
   assert.deepEqual(read(8),[]);
   r.date=iso(-1800000);assert.deepEqual(read(7),[]);
 });
+
+test("NBA rolling cache never fills a known internal gap or a newer missing game",async()=>{
+  const games=Array.from({length:14},(_,i)=>({date:iso(-(i+1)*86400000),minutes:31,values:[i,4,5,1]}));
+  for(const sample of [games.slice(1,6),[games[0],...games.slice(2,6)],games.slice(0,5)]){
+    let saved;
+    const kv={get:async()=>saved,put:async(k,s)=>saved=JSON.parse(s)};
+    const p={id:"1",team:"A",researchGames:games};
+    await rollingNBA([p],kv,now,String);
+    p.researchGames=sample;
+    await rollingNBA([p],kv,now,String);
+    assert.equal(p.rolling.length,sample[0]!==games[0]?0:sample[1]!==games[1]?1:14);
+  }
+});
