@@ -840,14 +840,19 @@ export class PrizePicksRefresh {
       return new Response(null,{status:204});
     }
     if (new URL(request.url).pathname==="/close-review") {
-      const slot=Number(await request.text()),plan=await this.storage.get("closeReview");
+      const slot=Number(await request.text());
+      let plan,reviewReadable=true;
+      try {plan=await this.storage.get("closeReview");}
+      catch {reviewReadable=false;console.log("Late review plan unavailable");}
       const now=Date.now(),previous=slot-900000;
-      if(this.env.PROPLINE_API_KEY && !this.env.PROP_RESEARCH_FEED_URL &&
+      if(reviewReadable && this.env.PROPLINE_API_KEY && !this.env.PROP_RESEARCH_FEED_URL &&
          now>=slot && now-slot<600000 && await this.storage.get("researchSlot")===previous) {
         const published=await this.publishedFreeSlot(previous);
         if(plan?.slot===slot && plan.sport && published) {
-          await this.storage.put("closeReview",{slot,sport:null});
-          await this.refreshFreeBoard(this.env,slot,(b,opt)=>loadPropContext(this.env,b,opt),this.storage,plan.sport);
+          let claimed=false;
+          try {await this.storage.put("closeReview",{slot,sport:null});claimed=true;}
+          catch {console.log("Late review claim unavailable");}
+          if(claimed)await this.refreshFreeBoard(this.env,slot,(b,opt)=>loadPropContext(this.env,b,opt),this.storage,plan.sport);
         } else if(!published && new Date(previous).getUTCDate()===new Date(slot).getUTCDate()) {
           // Recover a failed full scan on an existing quarter-hour invocation.
           // Do not add a cron, cross the UTC budget boundary, or use a paid feed.

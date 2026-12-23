@@ -107,3 +107,26 @@ test("DFS preview and replay skip partial fields and post-lock builds",()=>{
   const signal=fieldSignals(line,a.map(p=>({id:p.id,estimate:.2,input:.4})),50);
   assert.equal(signal.rate,.02);assert.ok(Math.abs(signal.average-.3)<.0001);
 });
+
+test("unavailable optional review metadata leaves only independently reserved coverage",async t=>{
+ const slot=now+900000;
+ t.mock.method(Date,"now",()=>slot);
+ for(const failure of ["read","write"]){
+   const storage=new Map([["researchSlot",now],["freeBoardPublishedSlot",now],["closeReview",{slot,sport:row.sport}]]);
+   storage.get=k=>{
+     if(k==="closeReview"&&failure==="read")throw Error("unavailable");
+     return Map.prototype.get.call(storage,k);
+   };
+   storage.put=(k,v)=>{
+     if(k==="closeReview"&&failure==="write")throw Error("unavailable");
+     storage.set(k,v);
+   };
+   storage.transaction=fn=>fn(storage);
+   const coord=new PrizePicksRefresh({storage},{PROPLINE_API_KEY:"fixture"});
+   const calls=[];
+   coord.refreshFreeBoard=async(env,at,context,db,focus)=>calls.push(focus);
+   for(let i=0;i<2;i++)await coord.fetch(new Request("https://internal/close-review",{method:"POST",body:String(slot)}));
+   assert.deepEqual(calls,["coverage"]);
+   assert.equal(storage.get("coverageReads").count,1);
+ }
+});
