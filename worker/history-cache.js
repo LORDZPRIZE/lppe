@@ -180,10 +180,15 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     const id=identity(c);
     let item=cached(c);
     const shared=lookupKey(c),requestKey=id;
-    const retrying=!!(retryShort&&item&&shared&&shared===verifiedKey(item.log)&&
-      item.log.games.length>0&&item.log.games.length<8&&now-item.time>=1800000&&
+    // A provider can return many raw rows but very few usable finals for
+    // this exact market (duplicates, DNP, missing stat, other club, etc.).
+    // Evaluate the same history gate used below, rather than raw length.
+    const retryCandidate=!!(retryShort&&item&&shared&&shared===verifiedKey(item.log)&&
+      item.log.games.length>0&&now-item.time>=1800000&&calls<limit&&canLookup(c)&&
       comparable(c)&&line.sides[0].tier==="standard"&&Date.parse(line.eventStart)<=now+7200000&&
       (availability.until>now||price.score>=.55)&&!failures.has(shared)&&!retries.has(shared));
+    const priorHistory=retryCandidate?historyCheck(line,item.log,sport,now,availability.club):null;
+    const retrying=priorHistory?.reason==="insufficient_games"&&priorHistory.games<8;
     const block=reason=>{
       offer.blockers=[...new Set([...(offer.blockers??[]).filter(b=>b!=="history_unverified"),reason])];
       delete offer.score;delete offer.expiresAt;
@@ -217,7 +222,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
       }
       if(!retrying || shared===verifiedKey(log)&&
          (historyCheck(line,log,sport,now,availability.club).games??0)>
-         (historyCheck(line,item.log,sport,now,availability.club).games??0)) {
+         priorHistory.games) {
         item={time:now,log};
         saved.set(id,item);
         if(shared&&shared===verifiedKey(log)&&preferred(item,players.get(shared)))players.set(shared,item);
@@ -263,5 +268,6 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
   }
   return {calls,reused,assessed,...(misses.size?{misses:Object.fromEntries(misses)}:{})};
 }
+
 
 
