@@ -287,6 +287,8 @@ test("cached game log recovery rejects stale, ambiguous, wrong-time and previous
    withLog(log,at-6*3600000),withLog({...log,player_id:"other"}),withLog({...log,player_name:"Another Player"}),
    withLog({...log,games:[{...game,commence_time:iso(3600001)}]}),
    withLog({...log,games:[{...game,played:false}]}),withLog({...log,games:[{...game,status:"live"}]}),
+   withLog({...log,games:[game,{...game,did_not_play:true,stats:null}]}),
+   withLog({...log,games:[{...game,played:false},game]}),
    withLog({...log,games:[game,{...game,stats:{shots_on_goal:1}}]})
  ])assert.equal((await recoverFromGameLogs(d,kv,[],at,settle)).saved,0);
  const retained=[{key:eventKey(offer),values:[[offer.playerId,"fixtureplayer","shots_on_goal",1]]}];

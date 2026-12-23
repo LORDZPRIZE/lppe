@@ -132,11 +132,14 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle){
        String(log.player_id)!==String(id[2])||normal(log.player_name)!==id[3])continue;
     for(const g of log.games){
       if(!g||!g.event_id||!timestamp(g.commence_time)||g.status!=="final"||
-         g.did_not_play===true||g.played===false||!["regular","postseason","play_in"].includes(g.season_type)||
-         !g.stats||typeof g.stats!=="object"||Array.isArray(g.stats))continue;
+         !["regular","postseason","play_in"].includes(g.season_type))continue;
       const start=Date.parse(g.commence_time);
       if(!(start<item.time&&now-start>5*3600000&&now-start<=14*86400000))continue;
       const event=eventKey(log.sport_key,g.event_id,start),k=playerKey(event,log.player_id);
+      // Do not let an otherwise usable line override conflicting participation
+      // in another copy of the same final, even if the DNP has no stats.
+      if(g.did_not_play===true||g.played===false){logs.set(k,null);continue;}
+      if(!g.stats||typeof g.stats!=="object"||Array.isArray(g.stats))continue;
       const signature=JSON.stringify([normal(log.player_name),Object.entries(g.stats).sort(([a],[b])=>a.localeCompare(b))]);
       const old=logs.get(k);
       if(old===null||old&&old.signature!==signature){logs.set(k,null);continue;}

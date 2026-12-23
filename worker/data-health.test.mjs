@@ -129,3 +129,58 @@ test("health rejects untrusted collector details and clears failures on a later 
  board.coverageChecks.push({...row,checkedAt:iso(0),status:"current"});
  assert.equal((await read()).collectorFailure,undefined);
 });
+
+
+test("full writer survives post-checkpoint cooldown read failures and propagates a later pause",async t=>{
+ const {collectFreeBoard}=await import("./free-board.js");
+ t.mock.method(Date,"now",()=>now);
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider fetch"));
+ const kv=new Map(),storage=new Map(),seen=[],writer={resumeAt:0};
+ kv.put=(k,s)=>kv.set(k,JSON.parse(s));storage.put=storage.set;
+ let reads=0;
+ storage.get=k=>{
+   if(k==="propLineResume"){
+     reads++;
+     if(kv.has("free-board/partial-v1"))throw Error("storage unavailable");
+   }
+   return Map.prototype.get.call(storage,k);
+ };
+ const collectSport=async({league,resumeAt})=>{
+   seen.push([league,resumeAt]);
+   const offers=league==="nba"?[{sport:"basketball_nba",observedAt:iso(-500),eventStart:iso(3600000),blockers:[]}]:[];
+   return {offers,candidates:[],report:resumeAt>now?"cooldown":offers.length?"current":"no events",
+     headroom:false,resumeAt:league==="mlb"?now+3600000:resumeAt};
+ };
+ await collectFreeBoard({PRIZEPICKS_BOARD:kv},now,async()=>({}),storage,null,{collectSport,writer});
+ assert.ok(kv.has("free-board/partial-v1"));
+ assert.equal(seen.length,9);
+ assert.equal(reads,1);
+ assert.equal(kv.get("free-board/v1").reports.nhl,"cooldown");
+ assert.equal(seen.at(-1)[1],now+3600000);
+ assert.equal(Map.prototype.get.call(storage,"propLineResume"),now+3600000);
+});
+
+test("a new scan must verify durable cooldown and cannot use an old in-memory clearance",async t=>{
+ const {collectFreeBoard}=await import("./free-board.js");
+ t.mock.method(Date,"now",()=>now);
+ const kv=new Map(),storage=new Map();
+ kv.put=(k,s)=>kv.set(k,JSON.parse(s));storage.put=storage.set;
+ storage.get=k=>{if(k==="propLineResume")throw Error("unavailable")};
+ let calls=0;
+ await collectFreeBoard({PRIZEPICKS_BOARD:kv},now,async()=>({}),storage,null,{writer:{resumeAt:0},collectSport:async()=>{calls++}});
+ assert.equal(calls,0);
+ assert.equal(kv.get("free-board/v1").reports.nhl,"collector failed");
+});
+
+test("an interleaved pause reaches the next shard even if its durable write is pending",async t=>{
+ const {collectFreeBoard}=await import("./free-board.js");
+ t.mock.method(Date,"now",()=>now);
+ const kv=new Map(),storage=new Map(),writer={resumeAt:0},calls=[];
+ kv.put=(k,s)=>kv.set(k,JSON.parse(s));storage.put=storage.set;
+ await collectFreeBoard({PRIZEPICKS_BOARD:kv},now,async()=>({}),storage,null,{writer,collectSport:async({resumeAt})=>{
+   calls.push(resumeAt);
+   writer.resumeAt=now+60000;
+   return {offers:[],candidates:[],report:"cooldown",headroom:false,resumeAt};
+ }});
+ assert.deepEqual(calls,[0,...Array(8).fill(now+60000)]);
+});
