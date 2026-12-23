@@ -347,3 +347,4 @@ export function evaluate(line,price,availability,history,now) {
 }
 
 
+

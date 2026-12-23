@@ -1,0 +1,39 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {historyCheck} from "./sport-checks.js";
+
+const sport="basketball_nba",now=Date.parse("2026-12-01T18:00:00Z");
+const line={sport,league:"NBA",eventId:"next",eventStart:new Date(now+3600000).toISOString(),
+  playerId:"42",player:"Test Athlete",period:"Full game",market:"Rebounds",line:2.5,
+  sides:[{tier:"standard",side:"more"}]};
+const rows=Array.from({length:20},(_,i)=>({event_id:String(i+1),team_abbr:"BKN",
+  commence_time:new Date(now-(i+1)*86400000).toISOString(),status:"final",season_type:"regular",stats:{rebounds:6}}));
+const check=(games,patch={},id=42,club="BKN")=>historyCheck({...line,...patch},
+  {sport_key:sport,player_name:line.player,player_id:id,games},sport,now,club);
+
+test("a played final cannot silently win over a same-event DNP or a different club",()=>{
+  for(const patch of [{did_not_play:true,stats:{}},{played:false},{team_abbr:"BOS"}]){
+    const other={...rows[0],event_id:1,...patch};
+    for(const games of [[...rows,other],[other,...rows]])
+      assert.equal(check(games).reason,"conflicting_history");
+  }
+  assert.equal(check([...rows,{...rows[0],team_abbr:"BOS"}],{},42,null).reason,"conflicting_history");
+  assert.equal(check([...rows,{...rows[0],team_abbr:"BRK"}]).games,20);
+  assert.equal(check([...rows,{...rows[0],event_id:"trade",team_abbr:"BOS"}]).games,20);
+  assert.equal(check([...rows.slice(1),{...rows[0],played:false}]).games,19);
+});
+
+test("exact NBA expanded research recovers missing offensive or defensive rebounds from the complementary split",()=>{
+  for(const [market,known,missing] of [["Offensive rebounds","defensive_rebounds","offensive_rebounds"],
+    ["Defensive rebounds","offensive_rebounds","defensive_rebounds"]]){
+    const offer={market,expanded:true};
+    const games=rows.map(g=>({...g,stats:{rebounds:6,[known]:3}}));
+    for(const n of [5,10,15,20])assert.equal(check(games.slice(0,n),offer).games,n);
+    assert.equal(check(games,offer).hits,20);
+    assert.equal(check(games,offer,null).games,0);
+    assert.equal(check(games,{...offer,period:"First half"}).games,0);
+    assert.equal(check(games,{...offer,expanded:false}).games,0);
+    for(const delta of [{[known]:7},{[known]:null},{[known]:1.5},{rebounds:-1},{[missing]:4}])
+      assert.equal(check([{...games[0],stats:{...games[0].stats,...delta}},...games.slice(1)],offer).games,19);
+  }
+});

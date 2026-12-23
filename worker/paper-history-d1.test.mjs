@@ -421,3 +421,23 @@ test("live final preserves the 120-write limit and advances on replay",async t=>
  assert.equal(await archivePaperSettlements(d,final,at+2,settle),0);
  assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_settlements").get().n,125);
 });
+
+test("overlapping live finals skip duplicate and superseded writes but preserve later corrections",async t=>{
+ const d=db(),at=now+7*3600000;
+ t.after(()=>d.sqlite.close());
+ await archivePaperForecasts(d,board,now);
+ const corrected={...final,stats:[{...final.stats[0],stat_value:1}]};
+ const race=async(box,time,other,otherTime)=>{
+   const racing={...d,batch:async statements=>{
+     assert.equal(await archivePaperSettlements(d,other,otherTime,settle),3);
+     return d.batch(statements);
+   }};
+   return archivePaperSettlements(racing,box,time,settle);
+ };
+ assert.equal(await race(final,at+1,final,at),0);
+ assert.equal(await race(corrected,at+2,{...final,stats:[{...final.stats[0],stat_value:4}]},at+3),0);
+ assert.equal(await archivePaperSettlements(d,corrected,at+4,settle),3);
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_settlements").get().n,9);
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_latest_results WHERE actual=1").get().n,3);
+ assert.equal(await archivePaperSettlements(d,final,at+5,settle),3);
+});
