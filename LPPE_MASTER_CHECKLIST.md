@@ -285,3 +285,8 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 - The Dec 22 06:33:07.797 PT cohort of 445 reconciled to 241 resolved and 204 pending, with zero reopened. Another 124 forecasts had since become due and all remained pending. The original 216 has no verified frozen IDs or cutoff in the available evidence.
 - Cache evidence now uses the validated pending cohort and reports overdue evidence separately. A regression covers rejected forecasts, disputed grades and recently due rows. Local suites passed 595/595. No new provider requests, schema changes or grading-policy changes.
 - #7 and #25 still require comparable scheduled snapshots. The cached board was stale with no observation time or side rows, so this check cannot establish a participation or 10/15/20-game coverage gain. No forecast model was promoted. Certified count remains 6/94.
+
+## Dec 22 – Cached grading queue coverage (#42–43)
+
+- Reproduced a game with 120 older forecasts missing a stat and a later forecast with a usable exact final. Cached replay now checks up to 5,000 pending forecasts for athletes present in that final and retains the 120-write cap. Pending-only writes check for an existing grade at insert time.
+- Regression confirms one exact grade, no duplicates on retry and no network access. Full offline suite passed 596/596. A matching live final is required to demonstrate actual backlog recovery. 6/94 certified.
