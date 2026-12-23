@@ -156,13 +156,14 @@ export function confirmed(line,roster,injuries,now) {
     /^(?:inactive|scratch(?:ed)?|out|injured|suspended|doubtful|questionable|gtd|day.to.day|game.time.decision)$/i.test(s))))
     return {reason:"availability_hold",detail:"roster_hold"};
   const exact=entries.filter(({player})=>line.playerId && String(line.playerId)===String(player.player_id));
-  // Providers can repeat the same confirmed lineup row in a payload.
-  // Collapse only identical, exact-ID positive declarations; disagreeing
+  // Providers can repeat the same lineup row in a payload.
+  // Collapse only identical, exact-ID declarations; disagreeing
   // clubs, roles, statuses, timestamps or other same-name IDs stay ambiguous.
+  // Expected rows still need independent positive evidence below.
   // The adverse, event-time and identity checks above still run on every row.
   if(exact.length>1 && exact.length===entries.length) {
     const first=exact[0], at=when(first.team.updated_at);
-    if(first.team.status==="confirmed" && first.player.status==="confirmed" &&
+    if(["expected","confirmed"].includes(first.team.status) && ["expected","confirmed"].includes(first.player.status) &&
        Number.isFinite(at) && exact.every(({team,player})=>
          sameClub(line.league,team.team_abbr,first.team.team_abbr) &&
          team.status===first.team.status && player.status===first.player.status &&
@@ -260,9 +261,17 @@ export function historyValue(g,line,sport) {
   };
   let derived;
   if(line.period==="Full game") {
-    if(sport==="basketball_nba"&&line.league==="NBA"&&stat==="rebounds"&&line.playerId) {
+    if(sport==="basketball_nba"&&line.league==="NBA"&&line.playerId&&
+       ["rebounds","points_rebounds_assists"].includes(stat)) {
       derived=sum(["offensive_rebounds","defensive_rebounds"]);
       if(!Number.isSafeInteger(derived))derived=undefined;
+      if(stat==="points_rebounds_assists"){
+        if(stats.rebounds!=null&&derived!=null&&stats.rebounds!==derived)return;
+        const rebounds=stats.rebounds??derived;
+        const other=sum(["points","assists"]);
+        derived=Number.isSafeInteger(rebounds)&&rebounds>=0&&Number.isSafeInteger(other+rebounds)
+          ?other+rebounds:undefined;
+      }
     }
     else if(sport==="hockey_nhl"&&stat==="assists")derived=assists(stats.points_nhl,stats.goals);
     else if(sport==="hockey_nhl"&&stat==="points_nhl")derived=sum(["goals","assists"]);
@@ -281,7 +290,7 @@ export function historyCheck(line,log,sport,now,club) {
   if(log?.sport_key!==sport||normal(log?.player_name)!==normal(line.player)||!Array.isArray(log.games))
     return {reason:"history_unavailable"};
   // Do not extend name-only research with component-derived rebounds.
-  const historyLine=sport==="basketball_nba"&&line.market==="Rebounds"&&
+  const historyLine=sport==="basketball_nba"&&
     String(log.player_id)!==String(line.playerId)?{...line,playerId:null}:line;
   const games=new Map();
   for(const g of log.games) {

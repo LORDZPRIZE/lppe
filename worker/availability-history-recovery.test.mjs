@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {confirmed} from "./sport-checks.js";
+import {confirmed,historyCheck} from "./sport-checks.js";
 import {enrich} from "./history-cache.js";
 
 const now=Date.parse("2026-12-22T15:00:00Z"),iso=n=>new Date(now+n).toISOString();
@@ -246,4 +246,29 @@ test("a repaired oldest record survives cache overflow alongside a fresh second 
   await enrich([replay],kv,()=>assert.fail(),now+2,0);
   assert.equal(replay.offer.history?.games,20);
   assert.equal(rows.find(([k])=>k===key)[1].time,now);
+});
+
+test("duplicate projections need independent game clearance at least as recent as the projection",()=>{
+  const team={team_abbr:"BOS",status:"expected",updated_at:iso(-15000),
+    players:[{player_id:42,player_name:line.player,status:"expected",role:"starter"}]};
+  const check=(records,second=team)=>confirmed(line,{games:[{event_id:line.eventId,teams:[team,second]}]},
+    {status:"ok",observedAt:iso(-1000),records},now);
+  assert.equal(check([declaration]).until,now+1790000);
+  assert.equal(check([]).until,undefined);
+  assert.equal(check([{...declaration,official:{...declaration.official,at:iso(-20000)}}]).until,undefined);
+  for(const patch of [{team_abbr:"MIA"},{updated_at:iso(-16000)},{status:"confirmed"},
+    {players:[{...team.players[0],role:"out"}]}])
+    assert.equal(check([declaration],{...team,...patch}).until,undefined);
+});
+
+test("NBA PRA windows use complete exact rebound splits only",()=>{
+  const offer={...line,market:"Points + Rebounds + Assists"};
+  const games=Array.from({length:20},(_,i)=>({event_id:"g"+i,status:"final",season_type:"regular",
+    commence_time:iso(-(i+1)*86400000),stats:{points:10,assists:2,offensive_rebounds:0,defensive_rebounds:3}}));
+  const count=(patch,id="42")=>historyCheck(offer,{player_name:line.player,player_id:id,sport_key:line.sport,
+    games:games.map(g=>({...g,stats:{...g.stats,...patch}}))},line.sport,now).games;
+  assert.equal(count({}),20);
+  assert.equal(count({},null),0);
+  for(const patch of [{rebounds:4},{points_rebounds_assists:17},{defensive_rebounds:null},{assists:-1}])
+    assert.equal(count(patch),0);
 });

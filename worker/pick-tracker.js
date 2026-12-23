@@ -110,18 +110,11 @@ export function settle(row,box,now) {
     if(parts.every(a=>a.length===1&&Number.isSafeInteger(a[0].stat_value)&&a[0].stat_value>=0))
       actual=parts[0][0].stat_value+parts[1][0].stat_value;
   }
-  // Derive full-game PRA only from a unique, complete final box.
-  if(!matches.length && row.league==="NBA" && row.period==="Full game" &&
-     row.market==="Points + Rebounds + Assists" && row.playerId) {
-    const parts=["points","rebounds","assists"].map(type=>box.stats.filter(s=>
-      s.stat_type===type && String(s.player_id)===String(row.playerId) && normal(s.player_name)===normal(row.player)));
-    if(parts.every(a=>a.length===1 && Number.isSafeInteger(a[0].stat_value) && a[0].stat_value>=0))
-      actual=parts.reduce((n,a)=>n+a[0].stat_value,0);
-  }
-  // A direct total and independently available exact components must agree.
-  // Do not overwrite an earlier settlement with a contradictory new box.
+  // Use the same complete component checks for historical windows and
+  // NBA settlement. Duplicate rebound totals cannot become missing totals.
+  const pra=row.league==="NBA"&&row.market==="Points + Rebounds + Assists";
   const splitRebounds=row.sport==="basketball_nba"&&row.league==="NBA"&&row.market==="Rebounds";
-  if(row.playerId&&row.period==="Full game"&&(matches.length===1||(!matches.length&&splitRebounds))) {
+  if(row.playerId&&row.period==="Full game"&&(matches.length===1||(!matches.length&&(splitRebounds||pra)))) {
     const stat=statFor(row),values=Object.create(null),duplicates=new Set();
     for(const s of playerStats) {
       if(s.stat_type===stat||!s.stat_type)continue;
@@ -129,9 +122,16 @@ export function settle(row,box,now) {
       values[s.stat_type]=s.stat_value;
     }
     for(const type of duplicates)delete values[type];
-    const derived=historyValue({stats:values},row,row.sport);
-    if(!matches.length)actual=derived;
-    else if(Number.isFinite(derived)&&derived!==actual)return;
+    if(pra&&row.sport==="basketball_nba"){
+      if(matches.length&&!Number.isFinite(actual))return;
+      if(duplicates.has("rebounds")&&!matches.length)return;
+      if(matches.length)values[stat]=actual;
+      actual=historyValue({stats:values},row,row.sport);
+    } else {
+      const derived=historyValue({stats:values},row,row.sport);
+      if(!matches.length)actual=derived;
+      else if(Number.isFinite(derived)&&derived!==actual)return;
+    }
   }
   if(!Number.isFinite(actual)||actual<0&&!signedStat(row.sport,row.market)) return;
   delete row.reason;

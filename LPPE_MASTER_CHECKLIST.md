@@ -265,3 +265,10 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 - #7, #25 • [Cached board](https://lppe-api.lord-joseph.workers.dev/api/prizepicks/picks?cached=1) had 31 expected lineups and 12 players missing from lineups. Zero confirmed and zero verified. Supplemental two-book Standard cohort fell from 83 to 43 sides (42 departed, two new). All 43 had five games and none had 10/15/20. All 41 common sides retained their five-game windows, with zero longer windows on either scan.
 - #42–43 • [Paper report](https://lppe-api.lord-joseph.workers.dev/api/paper-test) showed 17 regular rotation saves at 18:45:41. NHL pending fell from 73 to 56. Due graded rose from 888 to 905 of 1115, leaving 210 pending and 14 overdue. Zero log recoveries. The scheduled grading path ran successfully. The new cache and rebound paths still need live examples.
 - #39, #68–69 • Forward paired sample of 34 games on two days. Observed 38.24%, market forecast 53.58%, trial 52.50%. Market/trial calibration error 0.17971/0.14264, Brier 0.26064/0.25613. Still collecting. No live model change or proven accuracy gain. 6/94 certified.
+
+## Dec 22 – Duplicate projections and combined NBA statistics
+
+- Base #344 at `78b1953e5085cde091d61432169724c8aa6d61ba`. Three new regression cases failed on base. The four targeted Node suites passed 64/64 after fixes.
+- #7 • worker/sport-checks.js collapses identical projected rows for the exact athlete and event. A projection still needs independent timely game clearance. Adverse rows, inconsistent clubs, times or statuses and older evidence do not qualify.
+- #25 and #42–43 • worker/sport-checks.js and worker/pick-tracker.js share full-game NBA points + rebounds + assists derivation from exact offensive and defensive rebounds. Tests cover 20 historical games, missing identity, repeated components, conflicting totals and invalid direct grades.
+- No added provider calls or model changes. Production baseline remains the 18:45 PT snapshot above. Live examples pending. 6/94 certified.
