@@ -57,6 +57,22 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
     return {...row,mode:explorationPlan.includes(sport)?"rotating":"core",odds,inventory};
   });
   const captured=timestamp(board?.checkedAt,now);
+  // A fresh snapshot can be published before tracking finishes. A later
+  // archive timestamp alone cannot tie it to this specific publication.
+  const asIso=at=>Number.isSafeInteger(at)&&at>0&&at<=now?new Date(at).toISOString():null;
+  const trackerAt=asIso(archive?.gradingSummary?.archive?.at),gradeAt=asIso(archive?.lastGradeRun?.at);
+  const boardKind=!captured||board?.version!==4||board?.incomplete?"unknown":board.focus?"targeted":"full";
+  const matchesBoard=(at,source)=>{
+    if(!at||boardKind==="unknown")return null;
+    if(Date.parse(at)<Date.parse(captured))return false;
+    const linked=timestamp(source?.boardCheckedAt,Date.parse(at));
+    return linked?linked===captured:null;
+  };
+  const lookup=archive?.lastGradeRun?.lookup;
+  const tracking={boardKind,trackerAt,gradeAt,
+    trackerForBoard:matchesBoard(trackerAt,archive?.gradingSummary),
+    gradeForBoard:boardKind==="full"?matchesBoard(gradeAt,archive?.lastGradeRun):null,
+    lookup:gradeAt&&["idle","unavailable","event_mismatch","final","cancelled","not_final"].includes(lookup)?lookup:null};
   const quota=board?.quota?.freeHeadroom;
   // Only expose categorical feedback, never account identifiers or keys.
   const freeQuota=typeof quota==="boolean"&&freshness(captured,now)==="recent"?
@@ -82,5 +98,6 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
   const freshestOdds=sports.map(r=>r.odds?.lastSuccessfulAt).filter(Boolean).sort((a,b)=>Date.parse(a)-Date.parse(b)).at(-1)??null;
   // "Recent check" does not imply current quotes for every sport.
   return {providers:{propLine:{configured:Boolean(env.PROPLINE_API_KEY),lastSuccessfulOddsCheckAt:freshestOdds,
-      freshness:freshness(freshestOdds,now)},sportsGameOdds:provider},source:"cache_only",targetCheckedAt:timestamp(target?.checkedAt,now),targetFeed:explorationPlan.includes(target?.rotationCheck)?target.rotationCheck:null,rotationCheck,checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:freshness(captured,now)},sports,quota:{freeHeadroom:freeQuota},history:{status:history}};
+      freshness:freshness(freshestOdds,now)},sportsGameOdds:provider},source:"cache_only",targetCheckedAt:timestamp(target?.checkedAt,now),targetFeed:explorationPlan.includes(target?.rotationCheck)?target.rotationCheck:null,rotationCheck,checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:freshness(captured,now)},sports,tracking,quota:{freeHeadroom:freeQuota},history:{status:history}};
 }
+

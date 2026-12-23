@@ -37,3 +37,16 @@ test("exact NBA expanded research recovers missing offensive or defensive reboun
       assert.equal(check([{...games[0],stats:{...games[0].stats,...delta}},...games.slice(1)],offer).games,19);
   }
 });
+
+test("last-N hit rates stop at missing played stats without shrinking the count of valid observations",()=>{
+ const missing={...rows[7],played:true,stats:{}};
+ const games=[...rows.slice(0,7),missing,...rows.slice(8)];
+ for(const order of [games,[...games].reverse()]){
+   const result=check(order);
+   assert.equal(result.games,19);
+   assert.deepEqual(result.rates.map(r=>r.n),[5]);
+   assert.deepEqual(check([...order,rows[7]]).rates.map(r=>r.n),[5,10,15,20]);
+ }
+ assert.deepEqual(check([{...rows[0],stats:{}},...rows.slice(1)]).rates,[]);
+ assert.deepEqual(check([{...rows[0],played:false},...rows.slice(1)]).rates.map(r=>r.n),[5,10,15]);
+});

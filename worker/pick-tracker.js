@@ -353,7 +353,9 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     }catch{retryStatus="queue unavailable";console.log("Overdue queue unavailable, keeping regular grade slot");}
   }
   const first=queued[0]?.row;
-  const grading={archive,recovered,logRecovered,cachedTrackerRecovered,cacheError,dueEvents:queued.length,attempted:false,topTenOnly:false};
+  const boardCheckedAt=typeof snapshot.checkedAt==="string"&&Date.parse(snapshot.checkedAt)<=now
+    ?new Date(snapshot.checkedAt).toISOString():undefined;
+  const grading={boardCheckedAt,archive,recovered,logRecovered,cachedTrackerRecovered,cacheError,dueEvents:queued.length,attempted:false,topTenOnly:false};
   if(grade && first) {
     grading.attempted=true;grading.topTenOnly=!queued[0].primary;
     paperChecks[eventKey(first)]=now;
@@ -409,7 +411,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   try {ageConfidence(state.confidenceStudy,now);state.confidenceStudySummary=confidenceSummary(state.confidenceStudy,now);}
   catch {console.log("Confidence paper summary unavailable");}
   const retained=attachSettledHistory(state,snapshot.offers,now);
-  if(grade)state.lastGradeRun={at:now,status:retryStatus,lookup:grading.lookup??"idle",cacheError,settlementError:!!grading.settlementError,recovered,logRecovered,cachedTrackerRecovered,saved:grading.settlements??0};
+  if(grade)state.lastGradeRun={at:now,boardCheckedAt,status:retryStatus,lookup:grading.lookup??"idle",cacheError,settlementError:!!grading.settlementError,recovered,logRecovered,cachedTrackerRecovered,saved:grading.settlements??0};
   state.gradingSummary=grading;
   state.settledHistorySummary=retained;
   state.summary=summarize(state.rows);
