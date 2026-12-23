@@ -558,3 +558,46 @@ test("malformed lineup payloads must preserve fresh odds, fail closed, and canno
    assert.deepEqual(f.calls,[`/v1/sports/${sport}/odds`]);
  }
 });
+
+test("a full collector failure keeps only the previous same-day scheduling horizon, never stale NBA prices",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const nba="basketball_nba",oldNBA={...quote,sport:nba,league:"NBA",eventId:"nba-pending",
+    observedAt:iso(-31*60000),quoteExpiry:now-1000,score:.65,confirmedUntil:now+600000,eventStart:iso(2*3600000)};
+  const {rotateTargets}=await import("./free-board.js");
+  for(const failed of [true,false]){
+    const f=fixture({prior:oldNBA,records:[],history:false});
+    f.kv.get("free-board/v1").todaySportEnds={[nba]:Date.parse(oldNBA.eventStart)};
+    t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider request"));
+    const shards=[];
+    const collectSport=async ({league})=>{
+      shards.push(league);
+      if(league==="nba"&&failed)throw Error("fixture collector failure");
+      return {offers:league==="nhl"?[{...quote,observedAt:iso(-1000),blockers:["availability_unverified"]}]:[],
+        report:league==="nhl"?"current":"no events",candidates:[],headroom:false,resumeAt:0};
+    };
+    await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,null,{collectSport});
+    const board=f.kv.get("free-board/v1");
+    assert.equal(shards.filter(l=>l==="nba").length,1);
+    assert.equal(board.reports.nba,failed?"collector failed":"no events");
+    assert.ok(board.offers.every(o=>o.sport!==nba));
+    assert.equal(board.todaySportEnds[nba],failed?Date.parse(oldNBA.eventStart):undefined);
+    const next=rotateTargets(board,slot+900000,1,{[sport]:slot}).targets;
+    assert.deepEqual(next,[failed?nba:sport]);
+  }
+});
+
+test("NHL roster calendar labels explain a date-only feed without inventing event times or matches",async()=>{
+  const {rosterObservation}=await import("./free-board.js");
+  const row={eventId:"odds-event",eventStart:start,sides:[{tier:"standard"}]};
+  const games=[
+    {event_id:1,game_date:"2026-12-21"},{event_id:2,game_date:"2026-12-22"},
+    {event_id:2,game_date:"2026-12-22"},{event_id:3,game_date:"2026-12-23"},
+    {event_id:4,game_date:"2026-12-22"},{event_id:4,game_date:"2026-12-23"},
+    {event_id:5,game_date:"2026-02-30"},{event_id:6},
+  ];
+  const result=rosterObservation([row],{games},true,now);
+  assert.deepEqual(result.providerDateLabels,{beforeToday:1,today:1,afterToday:1,unknownOrConflicting:3});
+  assert.deepEqual(result.providerTiming,{past:0,upcomingToday:0,futureOtherDay:0,unknownOrConflicting:6});
+  assert.equal(result.matchedEvents,0);assert.equal(result.missingEvents,1);assert.equal(result.sameStartOtherId,0);
+  assert.doesNotMatch(JSON.stringify(result),/odds-event|2026-12-21|2026-12-23/);
+});
