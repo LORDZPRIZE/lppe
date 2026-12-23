@@ -91,3 +91,31 @@ test("strong unconfirmed candidates may receive historical research but never av
  assert.ok(board.offers.some(o=>o.history?.games===12&&!o.confirmedUntil));
  assert.equal(publishPicks({status:"current",...board},now).picks.length,0);
 });
+
+test("mixed targeted polls retain fresh research but revoke failed sport clearance",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const f=setup("history",true),prior=f.mem.get("free-board/v1");
+ prior.offers[0].history={games:12};
+ const old=prior.offers[1];
+ Object.assign(old,{score:.65,confirmedUntil:now+50000,clearance:"confirmed",expiresAt:now+50000});
+ prior.offers.push({...old,eventId:"expired",observedAt:iso(-1800000)},
+   {...old,eventId:"untouched",sport:"basketball_nba",league:"NBA"});
+ const calls=[];
+ await collectFreeBoard(f.env,slot,()=>assert.fail(),f.db,"coverage",{collectSport:async({league})=>{
+   calls.push(league);
+   if(league==="nhl")throw Error("shard unavailable");
+   return {report:"no events",offers:[],candidates:[],headroom:true};
+ }});
+ assert.deepEqual(calls,["nfl","nhl"]);
+ const board=f.mem.get("free-board/v1");
+ assert.equal(board.reports.nhl,"collector failed");
+ assert.deepEqual(board.offers.map(o=>o.eventId),["nhl","untouched"]);
+ const [failed,other]=board.offers;
+ assert.equal(failed.score,undefined);
+ assert.equal(failed.confirmedUntil,undefined);
+ assert.equal(failed.clearance,undefined);
+ assert.ok(failed.blockers.includes("refresh_failed"));
+ assert.equal(failed.observedAt,old.observedAt);
+ assert.equal(other.score,.65);
+ assert.equal(old.score,.65);
+});

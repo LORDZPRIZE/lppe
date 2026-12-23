@@ -29,3 +29,12 @@ test("minutes restrictions in roster status veto an otherwise confirmed starter"
   assert.equal(check([row]).detail,"workload_restriction");
   assert.ok(check([{...row,status:"Active - no minutes restriction"}]).until>now);
 });
+
+test("a confirmed starter cannot override a different club on an exact player and event report",()=>{
+  const report={athlete:line.player,athleteId:"p",eventId:"e",team:"NYK",
+    statusCategory:"active",status:"Active",sourceUpdatedAt:at};
+  assert.equal(check([], [report]).reason,"player_id_conflict");
+  for(const patch of [{team:"Boston Celtics"},{eventId:"other"},{eventId:undefined},{athleteId:undefined}]){
+    assert.ok(check([], [{...report,...patch}]).until>now);
+  }
+});

@@ -456,3 +456,24 @@ test("the durable paper event cooldown also applies to a primary row without las
  assert.equal(calls,1);
  assert.equal((await store.get("prop-tracker/v1")).lastGradeRun.lookup,"final");
 });
+
+test("live grading rejects conflicting labels for one athlete before outcomes and DNP voids",()=>{
+  const grade=(stats,playerId="42")=>{
+    const row={...offer,sport:"basketball_nba",league:"NBA",market:"Points",player:"José Test",playerId,
+      capturedAt:now,result:"pending"};
+    settle(row,{...box,sport_key:row.sport,stats},now+21600000);
+    return row.result;
+  };
+  const points={player_id:42,player_name:"Jose Test",stat_type:"points",stat_value:3};
+  const other={...points,stat_type:"assists",player_name:"Another Player"};
+  const dnp={...points,stat_value:0,played:false};
+  assert.equal(grade([points,other]),"pending");
+  assert.equal(grade([other,dnp]),"pending");
+  assert.equal(grade([points,{...other,player_id:43}]),"win");
+  assert.equal(grade([points,{...other,player_name:"José Test"}]),"win");
+  assert.equal(grade([dnp]),"void");
+  // A name-only legacy row cannot choose between two IDs by market availability.
+  const homonym={...other,player_id:43,player_name:"José Test"};
+  assert.equal(grade([points,homonym],null),"pending");
+  assert.equal(grade([points,homonym]),"win");
+});

@@ -87,6 +87,12 @@ export function clubKey(league,club) {
   return normal(["NBA","NFL"].includes(league)?teamCode(String(club??""),league):club);
 }
 const sameClub=(league,a,b)=>!!clubKey(league,a)&&clubKey(league,a)===clubKey(league,b);
+// The odds row may list the home club first regardless of player team.
+// Compare reports only to a roster or retained player club, never that raw pair.
+export function reportClubConflict(r,line,club) {
+  return !!(club && r.team && line.eventId && r.eventId!=null && eventApplies(r,line) &&
+    reportIdMatches(r,line) && !sameClub(line.league,club,r.team));
+}
 function inMatchup(line,club) {
   if(!["NBA","NFL"].includes(line.league))return true;
   const pair=line.homeName&&line.awayName?[line.homeName,line.awayName]:[line.team,line.opponent];
@@ -182,6 +188,8 @@ export function confirmed(line,roster,injuries,now) {
     return {reason:"player_id_conflict",detail:"wrong_matchup"};
   if(entry && line.playerId && String(entry.player.player_id)!==String(line.playerId))
     return {reason:"player_id_conflict"};
+  if(entry && reports.some(r=>reportClubConflict(r,line,entry.team.team_abbr)))
+    return {reason:"player_id_conflict",detail:"report_club_conflict"};
   if(line.league==="NHL" && line.market==="Saves" &&
      !(entry && ["starting_goalie","goalie_starter","starter"].includes(entry.player.role) &&
        entry.team.status==="confirmed" && entry.player.status==="confirmed" &&

@@ -77,8 +77,14 @@ export function settle(row,box,now) {
   if(row.sport==="mma_ufc"&&!row.playerId) return;
   const hockey=row.sport==="hockey_nhl"&&row.league==="NHL"&&row.playerId;
   if(hockey&&!hockeyIdentity(row,box.stats))return;
-  const playerStats=box.stats.filter(s=>s&&(!row.playerId||String(s.player_id)===String(row.playerId))&&
-    (hockey||normal(s.player_name)===normal(row.player)));
+  // Resolve identity across the whole box before selecting a stat or a DNP.
+  // Filtering by both name and ID first would hide competing labels.
+  const name=normal(row.player);
+  if(!name)return;
+  const playerStats=box.stats.filter(s=>s&&(row.playerId
+    ?String(s.player_id)===String(row.playerId):normal(s.player_name)===name));
+  if(row.playerId&&!hockey&&playerStats.some(s=>normal(s.player_name)!==name))return;
+  if(!row.playerId&&new Set(playerStats.map(s=>String(s.player_id??""))).size>1)return;
   const matches=playerStats.filter(s=>s.stat_type===statFor(row));
   // DNP can be itemized on another stat. Conflicting participation data
   // is unresolved, not a win, loss or automatic void.
