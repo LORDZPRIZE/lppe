@@ -1,7 +1,8 @@
 // Cache-only D1 archive. It does not fetch providers, change approval/ranking,
 // or access private paid-entry tables. First exact observation wins.
 import {mappedStat} from "./propline-markets.js";
-import {normal,historyValue} from "./sport-checks.js";
+import {cachedFinal} from "./settled-history.js";
+import {normal,historyValue,statFor} from "./sport-checks.js";
 import {propModelVersion} from "./prop-validation.js";
 const probability=p=>Number.isFinite(p)&&p>0&&p<1;
 const timestamp=x=>typeof x==="string"&&Number.isFinite(Date.parse(x));
@@ -131,7 +132,7 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle){
        !Array.isArray(log?.games)||log.games.length>30||log.sport_key!==id[0]||
        String(log.player_id)!==String(id[2])||normal(log.player_name)!==id[3])continue;
     for(const g of log.games){
-      if(!g||!g.event_id||!timestamp(g.commence_time)||g.status!=="final"||
+      if(!g||!g.event_id||!timestamp(g.commence_time)||!/(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time)||g.status!=="final"||
          !["regular","postseason","play_in"].includes(g.season_type))continue;
       const start=Date.parse(g.commence_time);
       if(!(start<item.time&&now-start>5*3600000&&now-start<=14*86400000))continue;
@@ -143,22 +144,40 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle){
       const signature=JSON.stringify([normal(log.player_name),Object.entries(g.stats).sort(([a],[b])=>a.localeCompare(b))]);
       const old=logs.get(k);
       if(old===null||old&&old.signature!==signature){logs.set(k,null);continue;}
-      logs.set(k,{event,start,log,g,signature});
+      if(!old||old.time<item.time)logs.set(k,{event,start,log,g,signature,time:item.time});
       events.add(event);
     }
   }
   if(!logs.size)return empty;
-  const present=new Set();
-  for(const box of retained??[])if(typeof box?.key==="string"&&Array.isArray(box.values))
-    for(const tuple of box.values)if(Array.isArray(tuple)&&tuple.length>=4)present.add(playerKey(box.key,tuple[0]));
+  // A retained box can have the right player but lack this market. Only a
+  // newer single log that agrees with every retained stat is eligible.
+  // Use the partial box as a veto only, never as a source of extra values.
+  for(const box of retained??[]){
+    if(!events.has(box?.key)||!Array.isArray(box.values))continue;
+    let valid=false;
+    try {valid=!!cachedFinal(box,now);} catch { /* malformed retained tuple */ }
+    for(const tuple of box.values){
+      if(!Array.isArray(tuple))continue;
+      const [id,name,stat,value]=tuple,k=playerKey(box.key,id),item=logs.get(k);
+      if(!item)continue;
+      if(!valid||!(item.time>box.observed)||normal(name)!==normal(item.log.player_name)||
+         item.g.stats[stat]!==value||item.retained?.has(stat)){
+        logs.set(k,null);
+        continue;
+      }
+      (item.retained??=new Set()).add(stat);
+    }
+  }
   // Restrict the bounded query to exact player/event tuples we can actually
   // attempt. An arbitrarily large older backlog cannot hide a usable cache
   // entry. JSON binding avoids interpolating IDs or exceeding D1's parameter
   // limit; the event index keeps the query scoped to candidate games.
-  const candidates=[...logs.entries()].filter(([k,item])=>item&&!present.has(k)).map(([,item])=>[
+  const candidates=[...logs.values()].filter(item=>item&&Object.entries(item.g.stats)
+    .some(([stat,v])=>Number.isFinite(v)&&!item.retained?.has(stat))).map(item=>[
     item.log.sport_key,String(item.g.event_id),new Date(item.start).toISOString(),String(item.log.player_id)]);
   if(!candidates.length)return empty;
-  const {results=[]}=await db.prepare(`SELECT f.* FROM json_each(?) AS c
+  const {results=[]}=await db.prepare(`SELECT f.prediction_key,f.sport,f.league,f.event_id,f.event_start,
+      f.player_id,f.player,f.market,f.period,f.side,f.line,f.captured_at FROM json_each(?) AS c
     CROSS JOIN pp_paper_latest_results f
     ON f.sport=json_extract(c.value,'$[0]') AND f.event_id=json_extract(c.value,'$[1]')
       AND f.event_start=json_extract(c.value,'$[2]') AND f.player_id=json_extract(c.value,'$[3]')
@@ -168,11 +187,18 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle){
   const writes=[],updates=[],used=new Set();
   for(const r of results){
     const event=eventKey(r.sport,r.event_id,Date.parse(r.event_start)),k=playerKey(event,r.player_id),item=logs.get(k);
-    if(!events.has(event)||!item||present.has(k)||normal(r.player)!==normal(item.log.player_name))continue;
+    if(!events.has(event)||!item||normal(r.player)!==normal(item.log.player_name))continue;
     if(!used.has(event)&&used.size>=2)continue;
     const row={sport:r.sport,league:r.league,eventId:r.event_id,eventStart:r.event_start,playerId:r.player_id,player:r.player,
       market:r.market,period:r.period,side:r.side,line:r.line,capturedAt:r.captured_at,result:"pending"};
-    const value=historyValue(item.g,row,row.sport);
+    const stat=statFor(row);
+    if(item.retained?.has(stat))continue;
+    // Persisted forecasts omit the expanded-market flag used by the
+    // exact NBA rebound split check. Keep the forecast itself immutable.
+    const split=row.sport==="basketball_nba"&&row.league==="NBA"&&
+      ["Offensive rebounds","Defensive rebounds"].includes(row.market);
+    if(split&&Object.hasOwn(item.g.stats,stat)&&!Number.isFinite(item.g.stats[stat]))continue;
+    const value=historyValue(item.g,split?{...row,expanded:true}:row,row.sport);
     if(!Number.isFinite(value))continue;
     const stats=Object.entries(item.g.stats).filter(([,v])=>Number.isFinite(v)).map(([stat_type,stat_value])=>({
       player_id:item.log.player_id,player_name:item.log.player_name,stat_type,stat_value}));

@@ -443,3 +443,49 @@ test("overlapping live finals skip duplicate and superseded writes but preserve 
  assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_latest_results WHERE actual=1").get().n,3);
  assert.equal(await archivePaperSettlements(d,final,at+5,settle),3);
 });
+
+test("a newer complete final log can fill a partial player box only when it independently agrees",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("no provider read"));
+ const {recoverFromGameLogs}=await import("./paper-history-d1.js");
+ const {eventKey}=await import("./settled-history.js");
+ const d=db(),at=now+8*3600000;
+ t.after(()=>d.sqlite.close());
+ await archivePaperForecasts(d,board,now);
+ const retained={key:eventKey(offer),sport:offer.sport,eventId:offer.eventId,start:Date.parse(offer.eventStart),
+   observed:at-2000,values:[[offer.playerId,"fixtureplayer","goals",1],[offer.playerId,"fixtureplayer","assists",2]]};
+ const game={event_id:offer.eventId,commence_time:offer.eventStart,status:"final",season_type:"regular",
+   stats:{goals:1,assists:2,shots_on_goal:3}};
+ const replay=(g,prior=retained,time=at-1000)=>{
+   const log={sport_key:offer.sport,player_id:offer.playerId,player_name:offer.player,games:[g]};
+   const key=JSON.stringify([offer.sport,"next",offer.playerId,"fixtureplayer"]);
+   return recoverFromGameLogs(d,new Map([["free-history/v1",[[key,{time,log}]]]]),[prior],at,settle);
+ };
+ for(const patch of [{stats:{goals:1,shots_on_goal:3}},{stats:{...game.stats,assists:0}},{played:false}])
+   assert.equal((await replay({...game,...patch})).saved,0);
+ for(const patch of [{observed:at},{start:retained.start+1},{values:[[offer.playerId,"anotherplayer","goals",1]]},
+   {values:[...retained.values,retained.values[0]]}])
+   assert.equal((await replay(game,{...retained,...patch})).saved,0);
+ assert.equal((await replay(game)).saved,3);
+ assert.equal((await replay(game)).saved,0);
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_latest_results WHERE actual=3 AND reason='cached_final_game_log'").get().n,3);
+});
+
+test("cached NBA split rebound recovery uses the same complete components as live settlement",async t=>{
+ const {recoverFromGameLogs}=await import("./paper-history-d1.js");
+ const d=db(),at=now+8*3600000;
+ t.after(()=>d.sqlite.close());
+ const nba={...offer,sport:"basketball_nba",league:"NBA",market:"Offensive rebounds"};
+ await archivePaperForecasts(d,{topTen:[nba,{...nba,market:"Defensive rebounds",playerId:"p2"}]},now);
+ const run=(stats,time=nba.eventStart)=>{
+   const entries=["p1","p2"].map(player_id=>[JSON.stringify([nba.sport,"next",player_id,"fixtureplayer"]),
+     {time:at-1000,log:{sport_key:nba.sport,player_id,player_name:nba.player,games:[{
+       event_id:nba.eventId,commence_time:time,status:"final",season_type:"regular",stats:stats(player_id)}]}}]);
+   return recoverFromGameLogs(d,new Map([["free-history/v1",entries]]),[],at,settle);
+ };
+ const split=(total,other)=>id=>({rebounds:total,[id==="p1"?"defensive_rebounds":"offensive_rebounds"]:other});
+ for(const stats of [split(3,4),split(8,null),split(5,1.5),split(null,2)])assert.equal((await run(stats)).saved,0);
+ assert.equal((await run(split(8,5),nba.eventStart.slice(0,-1))).saved,0);
+ assert.equal((await run(id=>({...split(8,5)(id),[id==="p1"?"offensive_rebounds":"defensive_rebounds"]:null}))).saved,0);
+ assert.equal((await run(split(8,5))).saved,2);
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_latest_results WHERE result='win' AND actual=3").get().n,2);
+});

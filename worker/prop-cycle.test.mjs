@@ -223,3 +223,32 @@ test("full scan retains fresh failed-shard rows as research only, never expired 
   assert.deepEqual(out.offers[0].blockers,["refresh_failed"]);
   assert.equal(out.reports.nba,"collector failed");
 });
+
+test("independent NBA starter evidence cannot erase a roster veto",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const iso=d=>new Date(now+d).toISOString(),start=iso(3600000),player="Example Starter",sport="basketball_nba";
+ const kv=new Map(),storage=new Map();storage.put=storage.set;kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+ kv.set("availability/live/v1/"+Math.floor(now/900000),{observedAt:iso(0),reports:{nba:{status:"ok",records:[]}}});
+ const context=async()=>({schedule:[{id:77,start,teams:["BOS","MIA"]}],
+   starters:[{team:"BOS",start,checkedAt:iso(-1000),starters:[player,"Two","Three","Four","Five"]}],
+   players:[{id:"espn1",player,team:"BOS",games:[12,13,12,11,9,10].map((v,i)=>({
+     date:iso(-(i+1)*86400000),minutes:32,values:[v,2,1,1],starter:true,opponent:"MIA"}))}]});
+ const athlete={player_id:"a1",player_name:player,role:"starter",status:"expected"};
+ const game={event_id:"evt",commence_time:start,teams:[{team_abbr:"BOS",status:"expected",updated_at:iso(-1000),players:[athlete]}]};
+ const odds=[{id:"evt",sport_key:sport,commence_time:start,home_team:"BOS",away_team:"MIA",
+   bookmakers:["prizepicks","fanduel","draftkings"].map(key=>({key,title:key,markets:[{
+     key:"player_points",last_update:iso(-1000),outcomes:["Over","Under"].map(name=>({name,description:player,
+     player_id:"a1",point:10.5,price:name==="Over"?-180:155,book_outcome_id:name,dfs_odds_type:"standard"}))}]}))}];
+ t.mock.method(globalThis,"fetch",async url=>Response.json(url.endsWith("/lineups")?{games:[game]}:odds));
+ const run=async()=> (await collectFreeBoard({PRIZEPICKS_BOARD:kv,PROPLINE_API_KEY:"fixture"},now,context,storage,null,{only:"nba"})).offers[0];
+ assert.ok((await run()).confirmedUntil>now);
+ for(const [patch,reason] of [[{},"availability_unverified"],[{player_id:"other"},"player_id_conflict"],[{minutes_limit:12},"availability_hold"]]){
+   game.teams[0].players=[{...athlete,...patch}];
+   game.commence_time=Object.keys(patch).length?start:iso(7200000);
+   const row=await run();
+   assert.equal(row.confirmedUntil,undefined);
+   assert.equal(row.score,undefined);
+   assert.equal(row.clearance,undefined);
+   assert.ok(row.blockers.includes(reason));
+ }
+});

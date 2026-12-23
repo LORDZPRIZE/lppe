@@ -143,8 +143,8 @@ function sampleCompletedGames(events, teams, limit, normalize = code => code) {
 const matchupKey = teams => teams.map(nbaTeamCode).sort().join("-");
 
 async function recentNBA(request, now, part, matchup = null) {
-  // Targeted calls have an 18-summary budget, leaving room for an extra
-  // week of schedules during breaks. Full slate calls remain 15 + 33.
+  // Keep targeted calls at 40 requests and the full slate at 15 + 33.
+  // Reserve the oldest two schedule reads for sparse matchups only.
   const dates = [...new Set(Array.from({length:matchup?22:15},(_,day) => nbaDate(now + (1-day) * 86400000)))];
   const today = pacificSlate.format(now);
   const through = pacificSlate.format(now + 36*3600000);
@@ -156,13 +156,13 @@ async function recentNBA(request, now, part, matchup = null) {
   const scope = dfs ? (older?"dfs-history-v2-":"dfs-v3-")+(day??"all") : matchup ? "matchup/"+matchup : part ?? "all";
   const cachePath = (dfs?"model-v15/":"model-v16/") + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + scope;
   return cachedNBA(request,cachePath,900,async () => {
-    const boards = await Promise.allSettled(dates.map(date => getJson(espnNBA + "/scoreboard?dates=" + date)));
+    const scoreboards = batch => Promise.allSettled(batch.map(date => getJson(espnNBA + "/scoreboard?dates=" + date)));
+    const boards = await scoreboards(matchup ? dates.slice(0,20) : dates);
     if (boards[1].status !== "fulfilled" || !Array.isArray(boards[1].value.events)) {
       throw new Error("NBA schedule unavailable");
     }
-    const days = boards.filter(board => board.status === "fulfilled" && Array.isArray(board.value.events));
-    const missingDate=dates.filter((date,i)=>date<=nbaDate(now)&&
-      (boards[i].status!=="fulfilled"||!Array.isArray(boards[i].value.events))).sort().at(-1);
+    const valid = board => board.status === "fulfilled" && Array.isArray(board.value.events);
+    const days = boards.filter(valid);
     const regular = game => [2,3].includes(game.season?.type);
     const schedule = slateGames(days.flatMap(board => board.value.events),today,through,part)
       .filter(game => (!day || nbaDate(Date.parse(game.date))===day) && Date.parse(game.date) > now && game.status?.type?.state === "pre")
@@ -172,29 +172,45 @@ async function recentNBA(request, now, part, matchup = null) {
         teams:(game.competitions?.[0]?.competitors || []).map(entry => entry.team?.abbreviation).filter(Boolean)
       })).filter(game => game.teams.length === 2 && (!matchup || matchupKey(game.teams)===matchup));
     const teams = new Set(schedule.flatMap(game => game.teams.map(nbaTeamCode)));
-    if (!teams.size) return {players:[],schedule,part,partial:days.length < dates.length};
+    if (!teams.size) return {players:[],schedule,part,partial:days.length < boards.length};
     const finished = new Map();
-    for (const board of days) {
-      for (const game of board.value.events) {
+    const addFinals = selected => {
+      for (const game of selected.flatMap(board => board.value.events)) {
         if (regular(game) && game.status?.type?.completed && Date.parse(game.date) < now &&
             (game.competitions?.[0]?.competitors || []).some(entry => teams.has(nbaTeamCode(entry.team?.abbreviation)))) {
           finished.set(game.id,game);
         }
       }
+    };
+    addFinals(days);
+    // Eighteen summaries normally split 9/9 when opponents are distinct.
+    // Trade the two oldest dates for research-only finals if both clubs
+    // already have ten games. Keep the full calendar during sparse weeks.
+    const dense = matchup && finished.size>18 && boards.every(valid) && [...teams].every(club =>
+      [...finished.values()].filter(game=>game.competitions[0].competitors.some(
+        entry=>nbaTeamCode(entry.team?.abbreviation)===club)).length>=10);
+    if(matchup && !dense){
+      const tail=await scoreboards(dates.slice(20));
+      boards.push(...tail);
+      const additional=tail.filter(valid);
+      days.push(...additional);
+      addFinals(additional);
     }
-    // Reserve room under the Worker subrequest limit and bound provider concurrency.
-    const games = sampleCompletedGames(finished.values(),teams,matchup ? 18 : older ? 66 : 33,nbaTeamCode).slice(older?33:0);
+    const missingDate=dates.slice(0,boards.length).filter((date,i)=>date<=nbaDate(now)&&!valid(boards[i])).sort().at(-1);
+    const limit = matchup ? (dense ? 20 : 18) : (older ? 66 : 33);
+    const games = sampleCompletedGames(finished.values(),teams,limit,nbaTeamCode).slice(older?33:0);
     const profiles=[];
     const bench=[];
     const players = new Map();
     const research = new Map();
-    let partial = games.length < finished.size || days.length < dates.length;
+    let partial = games.length < finished.size || days.length < boards.length;
     for (let offset = 0; offset < games.length; offset += 6) {
-      await Promise.all(games.slice(offset,offset+6).map(async game => {
+      await Promise.all(games.slice(offset,offset+6).map(async (game,index) => {
         try {
           const summary=await getJson(espnNBA + "/summary?event=" + encodeURIComponent(game.id));
           const rows = playerBoxScores(summary,dfs);
           if(!dfs)research.set(game.id,researchGame(summary,game,rows));
+          if(matchup && offset+index>=18)return; // No research extension enters the model or profiles.
           profiles.push(...gameProfile(summary,game,nbaTeamCode));
           const absent=new Map(summary.boxscore.players.map(group=>[nbaTeamCode(group.team.abbreviation),
             (group.statistics??[]).flatMap(stat=>(stat.athletes??[]).filter(a=>a.didNotPlay===true&&a.athlete?.displayName).map(a=>a.athlete.displayName))]));
@@ -224,7 +240,8 @@ async function recentNBA(request, now, part, matchup = null) {
       id,player,team,games:pregameObservations(games,now,{limit:6}).filter(g=>Number.isFinite(g.fd))
         .map(({date,minutes,starter,fd})=>({date,minutes,starter,fd}))
     })).filter(p=>p.games.length)} : {};
-    return {...detail,profiles,defenses:defenses(days.flatMap(board=>board.value.events),now,nbaTeamCode),players:[...players.values()].map(player => ({
+    return {...detail,...(matchup?{researchBudget:{scheduleReads:boards.length,summaryReads:games.length,
+      researchOnly:Math.max(0,games.length-18)}}:{}),profiles,defenses:defenses(days.flatMap(board=>board.value.events),now,nbaTeamCode),players:[...players.values()].map(player => ({
       ...player,games:pregameObservations(player.games,now,{limit:6,windowDays:matchup?21:14}),
       ...(!dfs?{researchGames:contiguousResearch(player,finished,research,missingDate)}:{})
     })).filter(player => player.games.length >= 4 && (!matchup || pregameObservations(player.games,now).length>=2)),schedule,part,partial};

@@ -100,3 +100,55 @@ test("NBA publication uses verified long rates for both exact directions without
  assert.equal(calls,2);
  assert.ok(missing.offers.every(o=>o.history?.rates?.length===0&&o.history.games===6));
 });
+
+test("separate opponent histories reach ten games per club within the same 40-request matchup budget",async t=>{
+ for(const variant of ["complete","missing player","wrong event","sparse","short model"])await t.test(variant,async child=>{
+   child.mock.timers.enable({apis:["Date"],now});
+   const old=globalThis.caches;
+   globalThis.caches={default:{match:async()=>null,put:async()=>{}}};
+   child.after(()=>{globalThis.caches=old});
+   const finals=teams.flatMap((club,side)=>Array.from({length:10},(_,i)=>{
+     const daysAgo=variant==="sparse"&&i===9?19:i+1;
+     return {...game(daysAgo),id:club+(i+1),club,points:i+1,competitions:[{competitors:[club,side?"CHI":"MIA"]
+       .map(abbreviation=>({team:{abbreviation}}))}]};
+   }));
+   const dates=[],summaries=[];
+   child.mock.method(globalThis,"fetch",async raw=>{
+     const url=new URL(raw),date=url.searchParams.get("dates");
+     if(date){
+       dates.push(date);
+       return Response.json({events:[game(0),...finals].filter(g=>g.date.slice(0,10).replaceAll("-","")===date)});
+     }
+     const id=url.searchParams.get("event"),g=finals.find(r=>r.id===id);
+     summaries.push(id);
+     const playerId=variant==="missing player"&&id==="BOS10"?"other":g.club;
+     const absent=variant==="short model"&&g.club==="BOS"&&g.points>=6&&g.points<=9;
+     const athlete={athlete:{id:playerId,displayName:g.club+" Player"},didNotPlay:absent,
+       stats:["30",String(g.points),"2","3","1-2"]};
+     return Response.json({header:{id:variant==="wrong event"&&id==="BOS10"?"other":id,
+       competitions:[{status:{type:{completed:true}}}]},
+       boxscore:{players:[{team:{abbreviation:g.club},statistics:[{
+         keys:["minutes","points","rebounds","assists","threePointFieldGoalsMade-threePointFieldGoalsAttempted"],
+         athletes:[athlete,{athlete:{id:"bench",displayName:"Bench Player"},stats:["5","1","0","0","0-0"]}]
+       }]}]}});
+   });
+   const response=await onRequestGet({request:new Request("https://lppe.pages.dev/api/nba/model?matchup=BOS-NYK")});
+   const data=await response.json();
+   const selected=data.players.filter(p=>teams.includes(p.id));
+   assert.equal(selected.length,2);
+   assert.equal(dates.length+summaries.length,40);
+   assert.deepEqual(data.researchBudget,{scheduleReads:dates.length,summaryReads:summaries.length,
+     researchOnly:variant==="sparse"?0:2});
+   assert.equal(new Set(summaries).size,summaries.length);
+   for(const p of selected){
+     if(variant==="short model"&&p.team==="BOS"){
+       assert.deepEqual(p.games.map(g=>g.values[0]),[1,2,3,4,5]);
+       assert.deepEqual(p.researchGames.map(g=>g.values[0]),[1,2,3,4,5,10]);
+       continue;
+     }
+     assert.deepEqual(p.games.map(g=>g.values[0]),[1,2,3,4,5,6]);
+     const expected=variant==="sparse"||p.team==="BOS"&&variant!=="complete"?9:10;
+     assert.equal(p.researchGames.length,expected);
+   }
+ });
+});
