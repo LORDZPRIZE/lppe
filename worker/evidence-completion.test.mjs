@@ -601,3 +601,46 @@ test("NHL roster calendar labels explain a date-only feed without inventing even
   assert.equal(result.matchedEvents,0);assert.equal(result.missingEvents,1);assert.equal(result.sameStartOtherId,0);
   assert.doesNotMatch(JSON.stringify(result),/odds-event|2026-12-21|2026-12-23/);
 });
+
+test("failed NBA shards leave no partial odds or roster evidence and log only bounded failure details",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const logs=t.mock.method(console,"log",()=>{});
+  const network=t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider request"));
+  for(const stage of ["merge","badIndex","remote","writeCooldown","readCooldown"]){
+    const f=fixture({records:[],history:false});
+    const get=f.storage.get.bind(f.storage),put=f.storage.put.bind(f.storage);
+    let rejectRead=false;
+    f.storage.get=k=>{
+      if(rejectRead&&k==="propLineResume"){rejectRead=false;throw Error("private detail");}
+      return get(k);
+    };
+    f.storage.put=(k,v)=>{
+      if(k==="propLineResume"&&stage==="writeCooldown")throw Error("private detail");
+      return put(k,v);
+    };
+    const collectSport=async ({league})=>{
+      const result={offers:[],report:"no events",candidates:[],headroom:false,resumeAt:0};
+      if(stage==="readCooldown"&&league==="cfb")rejectRead=true;
+      if(league==="nhl")return {...result,offers:[{...quote,observedAt:iso(-1000)}],report:"current"};
+      if(league!=="nba")return result;
+      if(stage==="remote")throw new TypeError("private detail");
+      return {...result,report:"current",holds:[{athlete:"ghost"}],rosterCoverage:{status:"listed"},
+        offers:[{...quote,sport:"basketball_nba",league:"NBA"},...(stage==="badIndex"?[]:[null])],
+        candidates:stage==="badIndex"?[{index:0,line:{},price:{},availability:{}},{index:5}]:[],
+        resumeAt:stage==="writeCooldown"?now+60000:0};
+    };
+    const before=logs.mock.callCount();
+    await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,null,{collectSport});
+    const board=f.kv.get("free-board/v1");
+    assert.equal(board.reports.nba,"collector failed");
+    assert.deepEqual(board.offers.map(o=>o.sport),[sport]);
+    assert.equal(board.historyStats.rosterCoverage.nba,undefined);
+    assert.equal(f.kv.get("roster-holds/v1")?.nba,undefined);
+    const entries=logs.mock.calls.slice(before).map(c=>c.arguments);
+    assert.ok(!JSON.stringify(entries).includes("private detail"));
+    const failure=entries.find(([name])=>name==="Free board collector failure");
+    assert.ok(failure,stage);
+    assert.equal(JSON.parse(failure[1]).stage,stage==="badIndex"?"merge":stage);
+  }
+  assert.equal(network.mock.callCount(),0);
+});
