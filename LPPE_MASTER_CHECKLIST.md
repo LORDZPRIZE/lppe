@@ -272,3 +272,9 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 - #7 • worker/sport-checks.js collapses identical projected rows for the exact athlete and event. A projection still needs independent timely game clearance. Adverse rows, inconsistent clubs, times or statuses and older evidence do not qualify.
 - #25 and #42–43 • worker/sport-checks.js and worker/pick-tracker.js share full-game NBA points + rebounds + assists derivation from exact offensive and defensive rebounds. Tests cover 20 historical games, missing identity, repeated components, conflicting totals and invalid direct grades.
 - No added provider calls or model changes. Production baseline remains the 18:45 PT snapshot above. Live examples pending. 6/94 certified.
+
+### Production verification at 19:15 PT
+
+- [#345](https://github.com/LORDZPRIZE/lppe/pull/345) merged as `47fe86229fb4ada9061239c7c47b29cfd1088ff9`. [PR](https://github.com/LORDZPRIZE/lppe/actions/runs/51234240635) and [main](https://github.com/LORDZPRIZE/lppe/actions/runs/51234414362) passed 594/594 tests, zero skipped. [Optimizer](https://github.com/LORDZPRIZE/lppe/actions/runs/51234414275), [readiness](https://github.com/LORDZPRIZE/lppe/actions/runs/51234414324) and [deployment](https://github.com/LORDZPRIZE/lppe/actions/runs/51234414289) passed. /health matched the merge at revision `b2a9cc58-0888-4455-bdfd-f715328be79a`.
+- Cache-only verification at 19:16 PT showed board 19:15:16, PropLine success 19:15:35 and 35 NBA SportsGameOdds pairs at 19:15:36. All 37 supplemental sides had five games, none had 10/15/20. All 37 required lineup confirmation. Zero verified.
+- Regular rotation saved six grades, zero recovered from logs. 911 of 1116 due graded, 205 pending and 14 overdue. Forward market/trial Brier 0.25956/0.25545 on 35 pairs across two days. No model promotion. No live gain attributable to the two fixes yet. 6/94 certified.
