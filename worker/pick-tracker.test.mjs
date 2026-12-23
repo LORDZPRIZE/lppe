@@ -477,3 +477,24 @@ test("live grading rejects conflicting labels for one athlete before outcomes an
   assert.equal(grade([points,homonym],null),"pending");
   assert.equal(grade([points,homonym]),"win");
 });
+
+test("exact NBA finals can settle a rebound split from total and complement only",()=>{
+ const sport="basketball_nba";
+ for(const [market,other,stat] of [["Offensive rebounds","defensive_rebounds","offensive_rebounds"],
+     ["Defensive rebounds","offensive_rebounds","defensive_rebounds"]]){
+   const run=(pairs,patch={})=>{
+     const row={...offer,sport,league:"NBA",market,capturedAt:now,result:"pending",...patch};
+     settle(row,{...box,sport_key:sport,stats:pairs.map(([stat_type,stat_value,player_id="p1"])=>({
+       player_id,player_name:offer.player,stat_type,stat_value}))},now+21600000);
+     return row;
+   };
+   const total=["rebounds",8],part=[other,5];
+   assert.equal(run([total,part]).result,"win");
+   assert.equal(run([total,[other,8]]).actual,0);
+   for(const pairs of [[total],[part],[total,part,total],[total,part,part],[total,[other,5,"p2"]],
+     [total,[other,9]],[total,[other,1.5]],[total,[stat,9]],[total,part,[stat,4]],[total,part,[stat,null]]])
+     assert.equal(run(pairs).result,"pending");
+   for(const patch of [{period:"First half"},{playerId:null},{league:"CBB"}])
+     assert.equal(run([total,part],patch).result,"pending");
+ }
+});

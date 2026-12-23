@@ -120,7 +120,9 @@ export function settle(row,box,now) {
   // NBA settlement. Duplicate rebound totals cannot become missing totals.
   const pra=row.league==="NBA"&&row.market==="Points + Rebounds + Assists";
   const splitRebounds=row.sport==="basketball_nba"&&row.league==="NBA"&&row.market==="Rebounds";
-  if(row.playerId&&row.period==="Full game"&&(matches.length===1||(!matches.length&&(splitRebounds||pra)))) {
+  const reboundComponent=row.sport==="basketball_nba"&&row.league==="NBA"&&
+    ["Offensive rebounds","Defensive rebounds"].includes(row.market);
+  if(row.playerId&&row.period==="Full game"&&(matches.length===1||(!matches.length&&(splitRebounds||pra||reboundComponent)))) {
     const stat=statFor(row),values=Object.create(null),duplicates=new Set();
     for(const s of playerStats) {
       if(s.stat_type===stat||!s.stat_type)continue;
@@ -128,7 +130,18 @@ export function settle(row,box,now) {
       values[s.stat_type]=s.stat_value;
     }
     for(const type of duplicates)delete values[type];
-    if(pra&&row.sport==="basketball_nba"){
+    if(reboundComponent){
+      // Archive rows retain the market but may omit the research-only flag.
+      // Reuse the exact same arithmetic as history without changing the row.
+      const other=stat==="offensive_rebounds"?"defensive_rebounds":"offensive_rebounds";
+      if(duplicates.has("rebounds")||duplicates.has(other))return;
+      if(matches.length){
+        if(!Number.isSafeInteger(actual)||actual<0)return;
+        if(Object.hasOwn(values,"rebounds")&&(!Number.isSafeInteger(values.rebounds)||values.rebounds<actual))return;
+        values[stat]=actual;
+      }
+      actual=historyValue({stats:values},{...row,expanded:true},row.sport);
+    } else if(pra&&row.sport==="basketball_nba"){
       if(matches.length&&!Number.isFinite(actual))return;
       if(duplicates.has("rebounds")&&!matches.length)return;
       if(matches.length)values[stat]=actual;
