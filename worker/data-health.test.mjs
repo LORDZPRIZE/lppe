@@ -19,7 +19,7 @@ test("operations telemetry distinguishes stale, missing and failed sports withou
  const env={PRIZEPICKS_BOARD:{async get(k){keys.push(k);return k==="free-board/v1"?{checkedAt:iso(-1000),quota:{freeHeadroom:true}}:archive}},
  PRIZEPICKS_HISTORY_DB:{prepare(sql){assert.match(sql,/^SELECT EXISTS/);return {first:async()=>({forecasts:1,settlements:0})}}}};
  const result=await dataHealth(env,["basketball_nba","hockey_nhl","football_nfl"],now);
- assert.deepEqual(keys,["free-board/v1","prop-tracker/v1","target-checks/v1"]);
+ assert.deepEqual(keys,["free-board/v1","prop-tracker/v1","target-checks/v1","free-board/last-failure-v1"]);
  assert.deepEqual(result.sports.map(x=>[x.sport,x.status,x.freshness]),[["basketball_nba","checked","recent"],["football_nfl","not_observed","unknown"],["hockey_nhl","failed","stale"]]);
  assert.equal(result.quota.freeHeadroom,"headroom_confirmed");
  assert.equal(result.history.status,"populated");
@@ -261,4 +261,79 @@ test("cache health and quota expire at the same 30 minute boundary as board deli
    assert.equal(result.cache.freshness,age<1800000?"recent":"stale");
    assert.equal(result.quota.freeHeadroom,age<1800000?"headroom_confirmed":"unknown");
  }
+});
+
+test("failed full publication leaves a bounded receipt even when the coordinator resets",async t=>{
+ const slot=Date.parse("2026-12-23T21:15:00Z");
+ t.mock.method(Date,"now",()=>slot+5000);
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected external call"));
+ for(const mode of ["reset","publish","tracking","success"]){
+   const kv=new Map(),storage=new Map(),requests=[];
+   storage.put=storage.set;
+   kv.put=(k,s)=>{
+     if(mode==="publish"&&k==="free-board/v1"||mode==="tracking"&&k==="prop-tracker/v1")
+       throw Error("secret-storage-details");
+     kv.set(k,JSON.parse(s));
+   };
+   const env={PRIZEPICKS_BOARD:kv,PROPLINE_API_KEY:"fixture",PRIZEPICKS_REFRESH:{getByName:()=>({fetch:async(url,init)=>{
+     const path=new URL(url).pathname;
+     requests.push(path);
+     if(path==="/research"){
+       if(mode==="reset")throw Error("Worker exceeded resource limits secret-token");
+       return writer.fetch(new Request(url,init));
+     }
+     if(path==="/collect-sport")return Response.json({offers:[],candidates:[],report:"no events",headroom:false});
+     return new Response(null,{status:204});
+   }})}};
+   const {PrizePicksRefresh}=await import("./lppe-api.js");
+   const writer=new PrizePicksRefresh({storage},env);
+   await worker.scheduled({scheduledTime:slot,cron:"*/15 * * * *"},env);
+   const health=await dataHealth(env,[],slot+10000);
+   assert.equal(requests.filter(p=>p==="/research").length,1);
+   assert.equal(requests.filter(p=>p==="/collect-sport").length,mode==="reset"?0:9);
+   if(mode==="success")assert.equal(health.lastFullFailure,null);
+   else{
+     assert.equal(health.lastFullFailure.stage,mode==="reset"?"coordinator":mode);
+     assert.equal(health.lastFullFailure.kind,mode==="reset"?"resource_limit":"other");
+     assert.equal(health.lastFullFailure.slot,new Date(slot).toISOString());
+     assert.doesNotMatch(JSON.stringify(health),/secret/);
+   }
+   if(mode==="tracking")assert.equal(health.tracking.boardKind,"full");
+ }
+});
+
+test("a malformed candidate cannot abort enrichment or grading for all nine sports",async t=>{
+ const {collectFreeBoard}=await import("./free-board.js");
+ t.mock.method(Date,"now",()=>now);
+ t.mock.method(globalThis,"fetch",()=>assert.fail("no extra provider requests"));
+ const kv=new Map(),storage=new Map(),seen=[];
+ kv.put=(k,s)=>kv.set(k,JSON.parse(s));storage.put=storage.set;
+ const line={id:"1",playerId:"42",player:"Test Skater",eventId:"evt",eventStart:iso(3600000),line:2.5,
+   league:"NHL",market:"Shots on goal",period:"Full game",observedAt:iso(-5000)};
+ const offer={...line,sport:"hockey_nhl",books:2,side:"MORE",tier:"standard"};
+ const collectSport=async({league})=>{
+   seen.push(league);
+   if(league==="nhl")return {offers:[offer],report:"current",headroom:false,
+     candidates:[{index:0,line,price:{until:now+5000,spread:.02,score:.62},availability:{}}]};
+   return {offers:[],candidates:[],report:"no events",headroom:false};
+ };
+ await collectFreeBoard({PRIZEPICKS_BOARD:kv},now,async()=>({}),storage,null,{collectSport});
+ assert.equal(seen.length,9);
+ const board=kv.get("free-board/v1");
+ assert.equal(board.reports.nhl,"collector failed");
+ assert.equal(board.offers.length,0);
+ assert.equal(kv.get("prop-tracker/v1").lastGradeRun.at,now);
+ assert.equal(board.coverageChecks.find(x=>x.sport===offer.sport).collectorFailure.stage,"merge");
+});
+
+test("full-scan diagnostics reject expired, future and unknown fields",async()=>{
+ const kv=new Map();
+ const read=async (stage,slot=iso(0),kind="secret-url")=>{
+   kv.set("free-board/last-failure-v1",{stage,slot,kind,message:"secret"});
+   return (await dataHealth({PRIZEPICKS_BOARD:kv},[],now)).lastFullFailure;
+ };
+ assert.equal(await read("tracking",iso(-86400000)),null);
+ assert.equal(await read("tracking",iso(900000)),null);
+ assert.equal(await read("unknown"),null);
+ assert.deepEqual(await read("assembly"),{stage:"assembly",slot:iso(0),kind:"other"});
 });

@@ -1,3 +1,4 @@
+import {classifyScanError} from "./data-health.js";
 import {claimFeed} from "./feed-rotation.js";
 import {supplement,leagueIDs,reserveEvent,extraTarget} from "./sports-game-odds.js";
 import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
@@ -457,7 +458,8 @@ function failedObservation(o) {
   return {...rest,blockers:[...new Set([...(o.blockers??[]),"refresh_failed"])]};
 }
 
-export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,writer=null,initialHeadroom=false,oddsOnly=false,width=1,useSGO=false,rosterRefresh=false}={}) {
+export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,writer=null,progress={},initialHeadroom=false,oddsOnly=false,width=1,useSGO=false,rosterRefresh=false}={}) {
+  progress.stage="collection";
   const reports={},offers=[],holds={},rosterCoverage={};
   const checkedAt=new Date(Date.now()).toISOString();
   const candidates=[],coverageChecks=[],collectorFailures=new Map();
@@ -597,7 +599,14 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         for(const c of result.candidates) {
           if(!Number.isInteger(c?.index)||!result.offers[c.index]||!c.line||!c.price||!c.availability)
             throw new TypeError("Invalid collector candidate");
-          const offer=result.offers[c.index];
+          const offer=result.offers[c.index],line=c.line,side=line.sides?.[0];
+          // Validate the exact index association before enrichment. Missing
+          // sides otherwise throw outside this shard's rollback boundary.
+          if(!Array.isArray(line.sides)||line.sides.length!==1||!["more","less"].includes(side?.side)||
+            side.side.toUpperCase()!==offer.side||side.tier!=="standard"||offer.tier!==side.tier||
+            !Number.isFinite(line.line)||!["eventId","eventStart","playerId","player","market","period","league","line","observedAt"]
+              .every(k=>line[k]===offer[k])||!Array.isArray(offer.quotes??[])||!Array.isArray(offer.blockers??[]))
+            throw new TypeError("Mismatched collector candidate");
           candidates.push({offer,line:c.line,sport,price:{...c.price,prices:offer.quotes??[]},availability:c.availability});
         }
         headroom=result.headroom;
@@ -979,6 +988,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     targets=[rotationCheck];
   }
   const historyLimit=focus?(evidencePlan==="history"&&headroom&&!shardFailure?1:0):reserved?1:3-exploration;
+  progress.stage="history";
   const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),historyLimit,{retryShort:!!focus&&evidencePlan==="history"});
   historyStats.exploration=exploration;
   historyStats.rosterCoverage={...previous?.historyStats?.rosterCoverage,...rosterCoverage};
@@ -990,6 +1000,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     }
   }
 
+  progress.stage="assembly";
   candidates.length=0;
   if(focus) {
     const updated=idle?new Set(targets):new Set((targets??[focus]).filter(s=>["current","no events","no fresh matching lines"].includes(reports[Object.keys(feeds).find(k=>feeds[k]===s)])));
@@ -1094,6 +1105,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     todaySportEnds:todaySportEnds({todaySportEnds:priorToday,offers},slot),quota:{freeHeadroom:headroom===true},version:4};
   try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
   catch {console.log("Roster supplement unavailable");}
+  progress.stage="publish";
   // Make current lines durable before potentially expensive archive grading.
   // If the isolate resets afterwards, the public reader still has the board.
   await env.PRIZEPICKS_BOARD.put(key,JSON.stringify(snapshot),{expirationTtl:7200});
@@ -1101,9 +1113,11 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   try {await storage.put("freeBoardPublishedSlot",slot);}
   catch {console.log("Free board publication marker unavailable");}
   try {
+    progress.stage="tracking";
     snapshot.results=await track(env.PRIZEPICKS_BOARD,snapshot,extra,Date.now(),!focus,env.PRIZEPICKS_HISTORY_DB,headroom&&!shardFailure);
+    progress.stage="summary";
     await env.PRIZEPICKS_BOARD.put(key,JSON.stringify(snapshot),{expirationTtl:7200});
-  } catch {console.log("Pregame tracker unavailable; current board retained");}
+  } catch(error) {progress.failed=true;progress.kind=classifyScanError(error);console.log("Pregame tracker unavailable; current board retained");}
 }
 
 export async function combinedFeed(env,readBoard,now=Date.now()) {
