@@ -297,3 +297,11 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 - #25 allows overlapping exact NBA/NFL logs for a single matchup club to extend research rates without lineup clearance. The fixture recovered 10/15/20-game rates from five current games and an overlapping earlier sample. Mixed clubs and conflicting finals did not extend rates. Model sample and clearance stay unchanged.
 - #42–43 now check for existing settlements at insert time during game-log recovery. A SQLite race fixture kept the concurrent official grade and wrote no second grade.
 - All three regressions reproduced before fixes. 44/44 local tests passed across availability-history-recovery, sport-checks and paper-test. No provider requests added. Live gains still require comparable scheduled observations and exact finals. 6/94 certified.
+
+## Dec 23 – Live checks and follow-up for #7, #25, #42–43
+
+- [PR #349](https://github.com/LORDZPRIZE/lppe/pull/349) passed [599 offline tests](https://github.com/LORDZPRIZE/lppe/actions/runs/51385971666). [Deployment](https://github.com/LORDZPRIZE/lppe/actions/runs/51386310696) matched the live Worker tag 2b3c6581755ecf2a3f255c12ffe57df050f3500f. At 09:01 PT the board still showed 08:45:17 PT. The native 09:00 check reported not_due. The full free board runs at 08:45 and 09:45. No post-release coverage gain established.
+- Paper archive showed 911/1341 due graded. Of 430 pending, 429 lacked a retained final and one lacked the player. 14 overdue. The 445 checkpoint had 241 resolved, 204 pending and zero reopened. All 226 newly due were pending. No grades inferred.
+- #7 retained offers now lose clearance on an exact-event, same-name athlete ID conflict. #25 joins overlapping NBA research segments only when the overlap agrees, and stops cached extensions at known gaps. The fixture reaches 20 games without changing the approval sample.
+- #42–43 live final reads scan up to 1,024 rows without quote payloads and keep the 120-write cap. A later grade and correction both succeeded behind 120 incomplete markets. A 125-row fixture saved 120, then five, then zero on retry.
+- 125/125 focused local tests passed. No additional provider calls. New behavior awaits live examples. 6/94 certified.

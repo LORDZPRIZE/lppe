@@ -43,7 +43,11 @@ function mergeResearch(a,b) {
     if(!same||g.minutes!==same.minutes||JSON.stringify(g.values)!==JSON.stringify(same.values))conflicts.push(at);
   }
   for(const at of index.keys())if(at<=recentCurrent&&at>=oldCurrent&&!currentIndex.has(at))conflicts.push(at);
-  return conflicts.length?current.filter(g=>Date.parse(g.date)>Math.max(...conflicts)):current;
+  if(conflicts.length)return current.filter(g=>Date.parse(g.date)>Math.max(...conflicts));
+  // Append only the older tail of a proven, agreeing overlap. Never
+  // bridge disjoint schedules or treat duplicates as extra appearances.
+  if(recentOther<oldCurrent || currentIndex.size!==current.length || index.size!==other.length)return current;
+  return current.concat(other.filter(g=>Date.parse(g.date)<oldCurrent)).slice(0,30);
 }
 // A player can appear in both schedule shards. Keep both sets of games so
 // pregameObservations can deduplicate matches and drop disagreeing box scores.

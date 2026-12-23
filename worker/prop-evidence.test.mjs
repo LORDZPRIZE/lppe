@@ -260,3 +260,15 @@ test("lower cutoffs count only extra pregame sides and freeze before grading",()
     [[.6,1,1,0,0,1],[.575,1,0,1,0,0],[.55,3,1,1,1,.5]]);
   assert.equal(thresholdReview().summary()[0].hitRate,null);
 });
+
+test("NBA research joins only consecutive overlapping segments with matching minutes and values",()=>{
+  const rows=Array.from({length:20},(_,i)=>({date:new Date(now-(i+1)*86400000).toISOString(),minutes:31,values:[i,4,5,1]}));
+  const part=researchGames=>({players:[{id:"9",player:"Test Player",team:"BOS",researchGames,games:[]}]});
+  const join=(a,b)=>mergePropHistory([part(a),part(b)])[0].researchGames;
+  const recent=rows.slice(0,6),older=rows.slice(4);
+  assert.deepEqual(join(recent,older),rows);
+  assert.deepEqual(join(older,recent),rows);
+  assert.deepEqual(join(recent,rows.slice(6)),recent);
+  assert.deepEqual(join(recent,[{...rows[4],minutes:20},...rows.slice(5)]),rows.slice(0,4));
+  assert.deepEqual(join(recent,[rows[4],...rows.slice(6)]),rows.slice(0,5));
+});

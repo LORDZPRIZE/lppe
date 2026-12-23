@@ -147,6 +147,17 @@ export async function rollingNBA(players,kv,now,code) {
       else rows.set(t,g.values);
     }
     if(!rows.size) continue;
+    if(proven && prior.size){
+      const newest=Math.max(...rows.keys()),oldest=Math.min(...rows.keys());
+      const priorNewest=Math.max(...prior.keys()),priorOldest=Math.min(...prior.keys());
+      // An older fragment cannot vouch for newer appearances. Preserve
+      // the newer cache without publishing a sample from the older shard.
+      if(priorNewest>newest)continue;
+      // A missing date inside either observed range is contradictory.
+      // Stop before the newest gap just as for a disputed box score.
+      for(const t of prior.keys())if(t>=oldest&&t<=newest&&!rows.has(t))rows.set(t,null);
+      for(const t of rows.keys())if(t>=priorOldest&&t<=priorNewest&&!prior.has(t))rows.set(t,null);
+    }
     const overlap=[...rows].filter(([t])=>prior.has(t));
     const conflict=[...rows.values()].some(v=>v===null);
     // Only extend a same-athlete/club sample with a positively matching

@@ -44,18 +44,23 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
   for(const [sport,league] of sports) {
     const report=snapshot.reports?.[league];
     if(!report)continue;
-    const names=new Map(),ids=new Map(),allIds=new Map();
+    const names=new Map(),ids=new Map(),allIds=new Map(),eventNames=new Map();
     const malformed=Array.isArray(report.records)&&report.records.some(r=>!r||typeof r!=="object");
     if(report.status==="ok"&&Array.isArray(report.records))for(const r of report.records) {
       if(!r||typeof r!=="object")continue;
       const reason=availabilityReportHold(r);
       const keys=reportAthleteIds(r,({cfb:"CFB",ncaam:"CBB",ncaaw:"WCBB"})[league]);
       for(const k of keys){if(!allIds.has(k))allIds.set(k,[]);allIds.get(k).push(r);}
+      if(r.eventId!=null && String(r.eventId) && keys.length && normal(r.athlete)){
+        const key=JSON.stringify([String(r.eventId),normal(r.athlete)]);
+        if(!eventNames.has(key))eventNames.set(key,[]);
+        eventNames.get(key).push(keys);
+      }
       if(!reason && !(league==="nba"&&r.official&& !/^available$/i.test(r.official.status)))continue;
       const add=(index,k)=>{if(k){if(!index.has(k))index.set(k,[]);index.get(k).push({r,reason});}};
       add(names,normal(r.athlete));for(const k of keys)add(ids,k);
     }
-    indexes.set(sport,{report,names,ids,allIds,malformed});
+    indexes.set(sport,{report,names,ids,allIds,eventNames,malformed});
   }
   for(let i=0;i<offers.length;i++) {
     const o=offers[i],index=indexes.get(o.sport);
@@ -65,7 +70,11 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
     const hold=evidence.find(({r,reason})=>
       eventApplies(r,o) &&
       (reason || (r.official && Date.parse(r.official.game)===Date.parse(o.eventStart))));
-    const conflict=o.playerId!=null&&(index.allIds.get(String(o.playerId))??[]).some(r=>
+    // Apply the same exact-event identity veto as confirmed() on cached
+    // and previously cleared offers. General reports may use other IDs.
+    const sameEvent=index.eventNames.get(JSON.stringify([String(o.eventId),normal(o.player)]));
+    const conflict=!!(o.eventId && o.playerId && sameEvent?.some(keys=>!keys.includes(String(o.playerId)))) ||
+      o.playerId!=null&&(index.allIds.get(String(o.playerId))??[]).some(r=>
       eventApplies(r,o)&&normal(r.athlete)&&normal(r.athlete)!==normal(o.player));
     const newerFailure=(index.report.status!=="ok" || !Array.isArray(index.report.records)||index.malformed) && Number.isFinite(o.confirmedUntil) &&
       Date.parse(snapshot.observedAt)>o.confirmedUntil-1800000;
@@ -110,7 +119,7 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
     const blocker=hold?"availability_hold":conflict?"player_id_conflict":"injury_report_unavailable";
     const blocked={...o,blockers:[...new Set([...(o.blockers??[]),blocker])],
       rosterIssue:hold?(hold.reason??"nba_official_"+String(hold.r.official.status).toLowerCase()):blocker};
-    delete blocked.score;delete blocked.expiresAt;delete blocked.confirmedUntil;delete blocked.clearance;
+    delete blocked.score;delete blocked.expiresAt;delete blocked.confirmedUntil;delete blocked.clearance;delete blocked.clearanceEvidenceAt;
     offers[i]=blocked;
   }
   return offers;
