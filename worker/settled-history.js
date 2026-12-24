@@ -1,7 +1,7 @@
 // A bounded partial archive from final boxes the tracker already requested.
 // Box observations lack complete schedule/team/season context: never use them
 // as a consecutive game log, approval input or a pregame probability.
-import {propLineMarkets,mappedStat,signedStat} from "./propline-markets.js";
+import {propLineMarkets,mappedStat,validPropStat} from "./propline-markets.js";
 import {normal} from "./sport-checks.js";
 const day=86400000, maxEvents=45, maxStats=600;
 const safeSport=s=>typeof s==="string"&&/^[a-z0-9_]+$/.test(s);
@@ -9,6 +9,10 @@ const safeEvent=s=>s!=null&&/^[a-z0-9_-]+$/i.test(String(s));
 // Provider athlete IDs use league prefixes (nba:123, nhl:456). They are
 // data keys, never URL paths.
 const safePlayer=s=>s!=null&&/^[a-z0-9_:-]+$/i.test(String(s));
+const marketLabels=sport=>{
+  const family=sport.split("_")[0];
+  return new Map(Object.values(Object.hasOwn(propLineMarkets,family)?propLineMarkets[family]:{}).map(m=>[m.stat,m.label]));
+};
 const stamp=s=>typeof s==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(s)?Date.parse(s):NaN;
 export const eventKey=r=>JSON.stringify([r.sport,String(r.eventId),stamp(r.eventStart)]);
 export function validTrackedEvent(r,now) {
@@ -25,8 +29,7 @@ export function exactFinal(box,row,now) {
 }
 export function retainFinal(state,box,row,now) {
   if(!exactFinal(box,row,now))return false;
-  const family=row.sport.split("_")[0],markets=Object.values(Object.hasOwn(propLineMarkets,family)?propLineMarkets[family]:{});
-  const allowed=new Map(markets.map(m=>[m.stat,signedStat(row.sport,m.label)]));
+  const allowed=marketLabels(row.sport);
   const players=new Map();
   for(const s of box.stats) {
     if(!s||!safePlayer(s.player_id)||!normal(s.player_name))continue;
@@ -45,7 +48,7 @@ export function retainFinal(state,box,row,now) {
     // Omitting a contradictory direct total while retaining its components
     // would let replay derive a grade that the original box vetoed.
     if(p.invalid||p.names.size!==1||[...p.stats].some(([stat,list])=>
-      list.length!==1||!Number.isFinite(list[0])||list[0]<0&&!allowed.get(stat))){
+      list.length!==1||!validPropStat(row.sport,allowed.get(stat),list[0]))){
       blockedPlayers.push(id);
       continue;
     }
@@ -66,10 +69,17 @@ export function retainFinal(state,box,row,now) {
 export function attachSettledHistory(state,offers,now) {
   const events=(state.settledHistory??[]).filter(g=>g.start<g.observed&&g.observed<=now&&now-g.start<=90*day);
   const index=new Map();
-  for(const game of events) for(const [id,name,stat,value] of game.values) {
-    const key=JSON.stringify([game.sport,id,name,stat]);
-    if(!index.has(key))index.set(key,[]);
-    index.get(key).push({game,value});
+  let validatedStats=0;
+  for(const game of events) {
+    // Legacy cache values predate the numeric-unit guard. Revalidate them
+    // through the same replay path; never display a withdrawn stat in research.
+    const box=cachedFinal(game,now);
+    for(const {player_id:id,player_name:name,stat_type:stat,stat_value:value} of box?.stats??[]) {
+      const key=JSON.stringify([game.sport,id,name,stat]);
+      if(!index.has(key))index.set(key,[]);
+      index.get(key).push({game,value});
+      validatedStats++;
+    }
   }
   let matchingSides=0;
   for(const o of offers) {
@@ -87,7 +97,7 @@ export function attachSettledHistory(state,offers,now) {
   }
   // Prune old research observations on normal tracker writes.
   state.settledHistory=events.slice(0,maxEvents);
-  return {scope:"partial_final_box_research",events:events.length,stats:events.reduce((n,g)=>n+g.values.length,0),matchingSides};
+  return {scope:"partial_final_box_research",events:events.length,stats:validatedStats,matchingSides};
 }
 
 // Replay only the validated, unambiguous participation stats retained by retainFinal.
@@ -99,13 +109,18 @@ export function cachedFinal(g,now){
   const blocked=g.blockedPlayers??[];
   if(!Array.isArray(blocked)||blocked.some(id=>!safePlayer(id))||
      g.values.length+blocked.length>maxStats||(!g.values.length&&!blocked.length))return;
-  const stats=[];
-  const blockedIds=new Set(blocked.map(String));
+  const stats=[],invalidIds=new Set();
+  const labels=marketLabels(g.sport),blockedIds=new Set(blocked.map(String));
   for(const tuple of g.values){
     if(!Array.isArray(tuple)||tuple.length!==4)return;
     const [player_id,player_name,stat_type,stat_value]=tuple;
     if(!safePlayer(player_id)||blockedIds.has(String(player_id))||!normal(player_name)||!stat_type||!Number.isFinite(stat_value))return;
+    // A pre-existing invalid value quarantines all of that athlete's
+    // retained statistics, just as a newly observed malformed box would.
+    // A valid unrelated teammate remains available for exact replay.
+    if(labels.has(stat_type)&&!validPropStat(g.sport,labels.get(stat_type),stat_value))
+      invalidIds.add(String(player_id));
     stats.push({player_id,player_name,stat_type,stat_value});
   }
-  return {sport_key:g.sport,id:g.eventId,commence_time:new Date(g.start).toISOString(),status:"final",stats};
+  return {sport_key:g.sport,id:g.eventId,commence_time:new Date(g.start).toISOString(),status:"final",stats:stats.filter(s=>!invalidIds.has(String(s.player_id)))};
 }

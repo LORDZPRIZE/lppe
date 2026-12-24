@@ -1,0 +1,94 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {historyCheck,historyValue} from "./sport-checks.js";
+import {settle} from "./pick-tracker.js";
+import {retainFinal,cachedFinal,attachSettledHistory} from "./settled-history.js";
+
+const now=Date.parse("2026-12-24T18:00:00Z"),iso=t=>new Date(t).toISOString(),hour=3600000;
+const base={sport:"football_nfl",league:"NFL",playerId:"espn:42",player:"Test Player",market:"Receptions",
+ period:"Full game",line:2.5,side:"MORE",sides:[{tier:"standard",side:"more"}],eventId:"future",eventStart:iso(now+hour)};
+const game=(i,value,stat="receptions")=>({event_id:String(i),team_abbr:"HOU",commence_time:iso(now-i*24*hour),
+ status:"final",season_type:"regular",stats:{[stat]:value}});
+const sample=(games,line=base)=>historyCheck(line,{sport_key:line.sport,player_id:line.playerId,player_name:line.player,games},line.sport,now,"HOU");
+const past={...base,eventId:"past",eventStart:iso(now-6*hour),capturedAt:now-7*hour,result:"pending"};
+const final=(row,stats)=>({sport_key:row.sport,id:row.eventId,commence_time:row.eventStart,status:"final",stats});
+const s=(id,name,kind,value)=>({player_id:id,player_name:name,stat_type:kind,stat_value:value});
+test("impossible fractional receptions, rushing attempts and yardage never enter historical counts or recent rate windows",()=>{
+ for(const [market,stat] of [["Receptions","receptions"],["Rush attempts","rushing_attempts"],["Rushing yards","rushing_yards"]]){
+  const line={...base,market};
+  const games=Array.from({length:8},(_,i)=>game(i+1,4,stat));
+  assert.equal(sample(games,line).games,8);
+  for(const invalid of [2.5,Number.MAX_SAFE_INTEGER+1]) {
+   const bad=games.map((g,i)=>i===0?{...g,stats:{[stat]:invalid}}:g);
+   const h=sample(bad,line);assert.equal(h.games,7);assert.deepEqual(h.rates,[]);assert.equal(h.reason,"insufficient_games");
+  }
+ }
+});
+test("a direct noninteger count cannot settle or enter retained evidence, while a teammate's valid stat stays usable",()=>{
+ const r={...past};const b=final(r,[s(r.playerId,r.player,"receptions",2.5),s("espn:43","Teammate","receptions",4)]);
+ settle(r,b,now);assert.equal(r.result,"pending");
+ const state={};assert.equal(retainFinal(state,b,r,now),true);
+ const cached=cachedFinal(state.settledHistory[0],now);
+ assert.equal(cached.stats.length,1);assert.equal(cached.stats[0].player_id,"espn:43");
+});
+test("signed integer yardage and legitimate half sacks remain valid",()=>{
+ for(const [market,stat,v] of [["Rushing yards","rushing_yards",-2],["Sacks","sacks",0.5],["Sacks","sacks",1.5]]){
+  const line={...base,market};assert.equal(historyValue({stats:{[stat]:v}},line,line.sport),v);
+  const r={...past,market,line:market==="Sacks"?0.5:0.5};settle(r,final(r,[s(r.playerId,r.player,stat,v)]),now);
+  assert.notEqual(r.result,"pending");assert.equal(r.actual,v);
+ }
+ const line={...base,market:"Sacks"};assert.equal(historyValue({stats:{sacks:0.25}},line,line.sport),undefined);
+});
+test("legacy retained fractional count cannot be replayed or displayed as research",()=>{
+ const r={...past};const state={settledHistory:[]};
+ retainFinal(state,final(r,[s(r.playerId,r.player,"receptions",4),s("espn:43","Teammate","receptions",3)]),r,now-1000);
+ state.settledHistory[0].values.find(v=>v[0]===r.playerId)[3]=2.5;
+ const recovered=cachedFinal(state.settledHistory[0],now);
+ assert.equal(recovered.stats.length,1);assert.equal(recovered.stats[0].player_id,"espn:43");
+ const lines=[{...base,tier:"standard",observedAt:iso(now),side:"MORE"},{...base,playerId:"espn:43",player:"Teammate",tier:"standard",observedAt:iso(now)}];
+ const report=attachSettledHistory(state,lines,now+2000);
+ assert.equal(report.matchingSides,1);assert.equal(lines[0].settledHistory,undefined);assert.equal(lines[1].settledHistory.games,1);
+});
+
+import {report,start} from "./paper-test.js";
+test("paper reports quarantine impossible historical actuals without rewriting or discarding legitimate half sacks",()=>{
+ const clock=start+20*hour;
+ const r={sport:"football_nfl",event_id:"e1",market:"Receptions",tier:"standard",captured_at:start,
+  observed_at:iso(start-1),event_start:iso(start+1000),p:.6,side:"MORE",line:2.5,books:3,rank:1,verified:0,actual:3.5,result:"win",graded_at:clock-1};
+ const cases=[r,{...r,event_id:"e2",actual:-1,result:"loss"},
+  {...r,event_id:"e3",market:"Sacks",line:.5,actual:.5,result:"push"},
+  {...r,event_id:"e4",market:"Rushing yards",actual:-2,result:"loss"}];
+ const d=report(cases,clock);
+ assert.equal(d.disputed,2);
+ assert.equal(d.tiers.standard.forward.primary.pending,2);
+ assert.equal(d.tiers.standard.forward.primary.pushes,1);
+ assert.equal(d.tiers.standard.forward.primary.losses,1);
+ assert.equal(cases[0].actual,3.5);
+});
+
+test("signed longest rush and reception preserve exact direct, retained and replayed football stat units",()=>{
+ const controls=[["Longest rush","longest_rush",-3],["Longest reception","longest_reception",-1]];
+ for(const [market,stat,value] of controls) {
+  const r={...past,market,line:0.5};
+  assert.equal(historyValue({stats:{[stat]:value}},r,r.sport),value);
+  assert.equal(historyValue({stats:{[stat]:value-.5}},r,r.sport),undefined);
+  settle(r,final(r,[s(r.playerId,r.player,stat,value)]),now);
+  assert.equal(r.actual,value);assert.equal(r.result,"loss");
+ }
+ const r={...past}, stats=[
+  s(r.playerId,r.player,"longest_rush",-3),s(r.playerId,r.player,"rushing_yards",-3),s(r.playerId,r.player,"rushing_attempts",1),
+  s("espn:43","Receiver","longest_reception",-1),s("espn:43","Receiver","receiving_yards",-1),s("espn:43","Receiver","receptions",1),
+  s("espn:44","Teammate","receptions",4)];
+ const state={};assert.equal(retainFinal(state,final(r,stats),r,now-1000),true);
+ assert.equal(cachedFinal(state.settledHistory[0],now).stats.length,7);
+ // The legacy tuple representation must retain the complete legal row set.
+ const legacy={...state.settledHistory[0],values:stats.map(x=>[x.player_id,x.player_name.toLowerCase(),x.stat_type,x.stat_value])};
+ assert.equal(cachedFinal(legacy,now).stats.length,7);
+ const bad={...legacy,values:legacy.values.map(x=>x[2]==="longest_rush"?[...x.slice(0,3),-3.5]:x)};
+ assert.equal(cachedFinal(bad,now).stats.length,4);
+ const clock=start+20*hour;
+ const paper=controls.map(([market,stat,actual],i)=>({sport:r.sport,event_id:"long"+i,market,tier:"standard",captured_at:start,
+  observed_at:iso(start-1),event_start:iso(start+1000),p:.6,side:"MORE",line:.5,books:3,rank:1,verified:0,actual,result:"loss",graded_at:clock-1}));
+ assert.equal(report(paper,clock).disputed,0);
+ assert.equal(report(paper,clock).tiers.standard.forward.primary.losses,2);
+});
