@@ -144,6 +144,18 @@ function compare(rows) {
     market,trial,chance,uncertainty,coverage:complete,readiness:{pairs:Math.min(n,100),pairsRequired:100,days:Math.min(days,20),daysRequired:20,coverageRequired:.9},status:!enough?"collecting":better?"review_only":"keep_market"};
 }
 
+// Apply the same outcome and timestamp rules to the current report,
+// checkpoint revisions and calibration. A void cannot have a numeric
+// actual, and no settlement can precede or occur at its scheduled start.
+function validSettlement(row,grade,now) {
+  if(!grade||!Number.isSafeInteger(grade.graded_at)||
+     !(Date.parse(row.event_start)<grade.graded_at&&grade.graded_at<=now))return false;
+  if(grade.result==="void")return grade.actual==null;
+  if(!Number.isFinite(grade.actual))return false;
+  const expected=grade.actual===row.line?"push":(grade.actual>row.line)===(row.side==="MORE")?"win":"loss";
+  return grade.result===expected;
+}
+
 export function calibrationStudy(rows,now) {
   const first=new Map();
   for(const r of [...rows].sort((a,b)=>a.captured_at-b.captured_at||(a.rank??100)-(b.rank??100))) {
@@ -154,11 +166,10 @@ export function calibrationStudy(rows,now) {
        !Number.isFinite(r.line)||Math.abs(r.line%1)!==.5||!["MORE","LESS"].includes(r.side))continue;
     const key=JSON.stringify([r.sport,String(r.event_id)]);
     if(first.has(key))continue;
-    const valid=Number.isSafeInteger(r.graded_at)&&Date.parse(r.event_start)<r.graded_at&&r.graded_at<=now;
-    const final=valid&&Number.isFinite(r.actual)&&r.actual!==r.line&&
-      r.result===((r.actual>r.line)===(r.side==="MORE")?"win":"loss");
-    const push=valid&&r.result==="push"&&r.actual===r.line;
-    const voided=valid&&r.result==="void"&&r.actual==null;
+    const valid=validSettlement(r,r,now);
+    const final=valid&&["win","loss"].includes(r.result);
+    const push=valid&&r.result==="push";
+    const voided=valid&&r.result==="void";
     first.set(key,{...r,trainingGrades:trainingGrades(r,now),q:undefined,marketQ:undefined,
       result:final||push||voided?r.result:null,y:final?Number(r.result==="win"):null});
   }
@@ -216,24 +227,24 @@ export function checkpointCohort(due,now,baseline=gradeCheckpoint) {
    try{grade=r.checkpoint_grade===null?null:JSON.parse(r.checkpoint_grade);}catch{return unavailable("invalid_revision");}
    if(r.checkpoint_grade!==null&&(!grade||typeof grade!=="object"||!["win","loss","push","void"].includes(grade.result)||
       !Number.isSafeInteger(grade.graded_at)||grade.graded_at>baseline.asOf))return unavailable("invalid_revision");
-   const expected=grade?.actual===r.line?"push":(grade?.actual>r.line)===(r.side==="MORE")?"win":"loss";
-   const settled=grade&&grade.graded_at>=Date.parse(r.event_start)&&
-     (grade.result==="void"||Number.isFinite(grade.actual)&&grade.result===expected);
+   const settled=validSettlement(r,grade,baseline.asOf);
    if(!settled)pending.add(r.prediction_key);
  }
  if(original.length!==baseline.due||pending.size!==baseline.pending)return {...unavailable("baseline_count_mismatch"),
    reconstructedDue:original.length,reconstructedPending:pending.size};
  const originalKeys=new Set(original.map(r=>r.prediction_key));
  const newlyDue=due.filter(r=>!originalKeys.has(r.prediction_key));
- const resolved=original.filter(r=>pending.has(r.prediction_key)&&r.result).length;
- const reopened=original.filter(r=>!pending.has(r.prediction_key)&&!r.result).length;
+ const settledNow=r=>validSettlement(r,r,now);
+ const resolved=original.filter(r=>pending.has(r.prediction_key)&&settledNow(r)).length;
+ const reopened=original.filter(r=>!pending.has(r.prediction_key)&&!settledNow(r)).length;
+ const newlyDueSettled=newlyDue.filter(settledNow).length;
  return {asOf:baseline.asOf,status:"reconstructed_from_timestamped_archive",baselineDue:original.length,
    baselinePending:pending.size,resolved,stillPending:pending.size-resolved,reopened,
-   newlyDue:newlyDue.length,newlyDueSettled:newlyDue.filter(r=>r.result).length,newlyDuePending:newlyDue.filter(r=>!r.result).length};
+   newlyDue:newlyDue.length,newlyDueSettled,newlyDuePending:newlyDue.length-newlyDueSettled};
 }
 export function report(rows,now,settledHistory=null){
  if(!Array.isArray(rows)||rows.length>10000)throw Error("Archive outside reporting bounds");
- const prior=new Set(),valid=[];
+ const prior=new Set(),validPrior=new Set(),valid=[];
  let rejected=0,disputed=0;
  for(const r of rows){
    const game=JSON.stringify([r.sport,r.event_id]),tip=Date.parse(r.event_start);
@@ -241,12 +252,10 @@ export function report(rows,now,settledHistory=null){
    if(!r.sport||!r.event_id||!Number.isSafeInteger(r.captured_at)||!(Date.parse(r.observed_at)<=r.captured_at&&r.captured_at<tip&&r.captured_at<=now)||
       !(Number.isFinite(r.p)&&r.p>0&&r.p<1)||!Number.isFinite(r.line)||!["MORE","LESS"].includes(r.side)){rejected++;continue;}
    let result=r.result;
-   if(result!=null){
-     const expected=r.actual===r.line?"push":(r.actual>r.line)===(r.side==="MORE")?"win":"loss";
-     if(!(r.graded_at>=tip&&r.graded_at<=now)||result!=="void"&&(!Number.isFinite(r.actual)||result!==expected)){
-       disputed++;result=null;
-     }
+   if(result!=null&&!validSettlement(r,r,now)){
+     disputed++;result=null;
    }
+   if(r.captured_at<start)validPrior.add(game);
    valid.push({...r,game,result});
  }
  valid.sort((a,b)=>a.captured_at-b.captured_at||a.rank-b.rank);
@@ -254,8 +263,15 @@ export function report(rows,now,settledHistory=null){
  for(const tier of ["standard","goblin","demon"]){
    const subset=valid.filter(r=>r.tier===tier);
    const historical=subset.filter(r=>r.captured_at<start);
-   const forward=subset.filter(r=>r.captured_at>=start&&!prior.has(r.game));
-   tiers[tier]={historical:sample(historical,now),forward:sample(forward,now),overlap:subset.length-historical.length-forward.length};
+   const later=subset.filter(r=>r.captured_at>=start);
+   const forward=later.filter(r=>!prior.has(r.game));
+   // Keep the original conservative any-prior-record holdout. Rejected
+   // pre-cutoff rows are quarantined, not counted as valid prior exposure
+   // and never silently reintroduced by a later favorable result.
+   const overlapValidPrior=later.filter(r=>validPrior.has(r.game)).length;
+   const overlapRejectedPrior=later.filter(r=>prior.has(r.game)&&!validPrior.has(r.game)).length;
+   tiers[tier]={historical:sample(historical,now),forward:sample(forward,now),
+     overlap:overlapValidPrior+overlapRejectedPrior,overlapValidPrior,overlapRejectedPrior};
  }
  const due=valid.filter(r=>now-Date.parse(r.event_start)>5*3600000);
  const pending=due.filter(r=>!r.result);
