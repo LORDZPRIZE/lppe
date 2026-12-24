@@ -263,3 +263,59 @@ test("overdue audit keeps ambiguous starts separate and recognizes retained play
  assert.equal(grading.overdueCachedFinals.noPlayer,0);
  assert.equal(grading.overdueCachedFinals.ready,0);
 });
+
+test("archive grading and calibration reject numeric voids, noninteger clocks and non-postgame binary outcomes consistently",()=>{
+ const time=start+100*3600000;
+ const records=[
+   {...row,event_id:"bad-void",result:"void",actual:3},
+   {...row,event_id:"bad-clock",graded_at:String(now)},
+   {...row,event_id:"at-tip",graded_at:Date.parse(row.event_start)},
+   {...row,event_id:"valid-void",result:"void",actual:null},
+   {...row,event_id:"valid-win"}
+ ];
+ const d=report(records,time);
+ assert.equal(d.disputed,3);
+ assert.equal(d.grading.pending,3);
+ assert.equal(d.grading.graded,2);
+ assert.equal(d.tiers.standard.forward.all.voids,1);
+ assert.equal(d.tiers.standard.forward.all.wins,1);
+ assert.equal(d.tiers.standard.forward.all.pending,3);
+});
+
+test("fixed cohort reconciliation treats an inconsistent numeric void as pending at the checkpoint",async()=>{
+ const {checkpointCohort}=await import("./paper-test.js");
+ const asOf=start+6*3600000;
+ const draft={...row,prediction_key:"fixture",result:null,
+   checkpoint_grade:JSON.stringify({result:"void",actual:3,graded_at:now})};
+ const d=checkpointCohort([{...draft,result:"void",actual:3,graded_at:now}],asOf+1000,{asOf,due:1,pending:1});
+ assert.equal(d.status,"reconstructed_from_timestamped_archive");
+ assert.equal(d.stillPending,1);
+ assert.equal(d.resolved,0);
+ const valid={...draft,result:"void",actual:null,checkpoint_grade:JSON.stringify({result:"void",actual:null,graded_at:now})};
+ const settled=checkpointCohort([valid],asOf+1000,{asOf,due:1,pending:0});
+ assert.equal(settled.status,"reconstructed_from_timestamped_archive");
+ assert.equal(settled.stillPending,0);
+});
+
+test("forward holdout audit separates a rejected prior record from valid prior exposure without changing the sample",async()=>{
+ const badPrior={...row,event_id:"bad",captured_at:start-1,p:NaN};
+ const validPrior={...row,event_id:"old",captured_at:start-1,tier:"goblin"};
+ const later=[{...row,event_id:"bad"},{...row,event_id:"old"},{...row,event_id:"new"}];
+ const d=report([badPrior,validPrior,{...badPrior,event_id:"unrelated"},...later],now);
+ const standard=d.tiers.standard;
+ assert.equal(standard.overlap,2);
+ assert.equal(standard.overlapValidPrior,1);
+ assert.equal(standard.overlapRejectedPrior,1);
+ assert.equal(standard.forward.primary.total,1);
+ assert.equal(standard.forward.primary.wins,1);
+ const {paperPage}=await import("./paper-page.js");
+ const html=paperPage(d,new URLSearchParams());
+ assert.match(html,/1 with valid prior exposure/);
+ assert.match(html,/1 quarantined by rejected prior records/);
+ // A game with both valid and rejected prior records belongs to the valid
+ // overlap category only, not both categories.
+ const both=report([badPrior,{...badPrior,p:.6},...later],now).tiers.standard;
+ assert.equal(both.overlapValidPrior,1);
+ assert.equal(both.overlapRejectedPrior,0);
+ assert.equal(both.overlap,1);
+});
