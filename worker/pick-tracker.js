@@ -19,6 +19,22 @@ import {normal,statFor,historyValue} from "./sport-checks.js";
 import {publishPicks} from "./prop-research-feed.js";
 import {paperForecastRows,archivePaperForecasts,archivePaperSettlements,recoverFromGameLogs} from "./paper-history-d1.js";
 const key="prop-tracker/v1",hour=3600000;
+// Diagnose an already fetched mismatched final without exposing athlete or
+// provider-event identities, raw payloads, or adding another lookup.
+function eventMismatch(box,row) {
+  const returnedStatus=["final","cancelled","canceled","in_progress","scheduled"].includes(box.status)?box.status:"unknown";
+  const base={sport:row.sport,returnedStatus};
+  if(box.sport_key!==row.sport)return {...base,reason:"sport_mismatch"};
+  if(box.id==null||String(box.id)!==String(row.eventId))return {...base,reason:"event_id_mismatch"};
+  const stamp=v=>typeof v==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(v)?Date.parse(v):NaN;
+  const requested=stamp(row.eventStart),returned=stamp(box.commence_time);
+  if(!Number.isFinite(returned))return {...base,reason:"invalid_returned_start"};
+  if(!Number.isFinite(requested))return {...base,reason:"invalid_requested_start"};
+  if(requested!==returned)return {...base,reason:"start_mismatch",
+    requestedStart:new Date(requested).toISOString(),returnedStart:new Date(returned).toISOString(),
+    deltaMinutes:(returned-requested)/60000};
+  return {...base,reason:"capture_clock_mismatch"};
+}
 // Stable provider identity prevents homonyms from collapsing into a single
 // track. Legacy name-only records remain isolated rather than coalescing.
 const id=o=>JSON.stringify([o.sport,String(o.eventId),o.period,o.playerId?["id",String(o.playerId)]:["name",normal(o.player)],o.market]);
@@ -385,6 +401,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     const exact=matchesFinalEvent(box,first);
     grading.lookup=!box?"unavailable":!exact?"event_mismatch":
       box.status==="final"?"final":["cancelled","canceled"].includes(box.status)?"cancelled":"not_final";
+    if(box&&!exact)grading.eventMismatch=eventMismatch(box,first);
     const diagnostic={};
     // A provider can return a final for a different archived start of the
     // same event ID. Never grade the requested wrong-time tuple with it.
@@ -461,7 +478,8 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   const retained=attachSettledHistory(state,snapshot.offers,now);
   if(grade)state.lastGradeRun={at:now,boardCheckedAt,status:retryStatus,lookup:grading.lookup??"idle",cacheError,settlementError:!!grading.settlementError,recovered,logRecovered,cachedTrackerRecovered,saved:grading.settlements??0,
     exactSiblingSettlements:grading.exactSiblingSettlements??0,exactSiblingTrackerRecovered:grading.exactSiblingTrackerRecovered??0,
-    exactSiblingPairedRecovered:grading.exactSiblingPairedRecovered??0};
+    exactSiblingPairedRecovered:grading.exactSiblingPairedRecovered??0,
+    ...(grading.eventMismatch?{eventMismatch:grading.eventMismatch}:{})};
   state.gradingSummary=grading;
   state.settledHistorySummary=retained;
   state.summary=summarize(state.rows);
