@@ -386,3 +386,9 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 - #7 game rosters with competing same-name IDs cannot confirm participation. #25 reject failed history responses and merge exact dated duplicates before checking rolling sample completeness. #42/#43 reject failure-marked records already present in the game-log cache before grading.
 - Baseline paper archive had 944 graded, 397 pending and 15 overdue. The timestamped 445 had 268 resolved, 177 pending, and zero reopened. Of 226 newly due, six settled. The original 216 remain unlinked. The 19:30 targeted publication shared zero of the 54 previous supplemental exact sides, so it cannot establish history or confirmation gains.
 - No paid provider reads, grade backfills or model promotion. Certification remains 6/94 pending production evidence.
+
+## Dec 23 – Overdue finals and cached settlement integrity (#42–43)
+
+- Base production e43ba5b had 961 graded, 380 pending, 15 overdue (14 without a matching retained final, one missing the player). The frozen 445 cohort had 277 resolved, 168 pending and zero reopened. Of 226 newly due forecasts, 14 were settled. Original 216 membership remains unverified.
+- Reproduced a conflicting direct NBA PRA total becoming an incorrect win after the cache discarded both direct totals. Retain the athlete's conflict veto for both cached replay paths while keeping unrelated athletes usable. Existing cached boxes lack provenance for conflicts previously discarded.
+- The read-only overdue report separates absent retained events, different exact start times, and malformed observations, with event and forecast counts. It exposes no athlete or event IDs and makes no provider reads. Certification remains 6/94 until live recovery is verified.

@@ -36,21 +36,28 @@ export function retainFinal(state,box,row,now) {
     }
     players.set(id,p);
   }
-  const values=[];
+  const values=[],blockedPlayers=[];
   for(const [id,p] of players) {
-    if(p.invalid||p.names.size!==1)continue;
-    for(const [stat,list] of p.stats) {
-      if(list.length!==1||!Number.isFinite(list[0])||list[0]<0&&!allowed.get(stat))continue;
-      values.push([id,[...p.names][0],stat,list[0]]);
+    // Omitting a contradictory direct total while retaining its components
+    // would let replay derive a grade that the original box vetoed.
+    if(p.invalid||p.names.size!==1||[...p.stats].some(([stat,list])=>
+      list.length!==1||!Number.isFinite(list[0])||list[0]<0&&!allowed.get(stat))){
+      blockedPlayers.push(id);
+      continue;
     }
+    for(const [stat,[value]] of p.stats) values.push([id,[...p.names][0],stat,value]);
   }
   // Do not partially truncate a malformed or unexpectedly huge box.
   const key=eventKey(row),events=(state.settledHistory??[]).filter(g=>g.key!==key);
-  if(!values.length||values.length>maxStats){state.settledHistory=events;return false;}
-  events.push({key,sport:row.sport,eventId:String(row.eventId),start:stamp(row.eventStart),observed:now,values});
+  if((!values.length&&!blockedPlayers.length)||values.length+blockedPlayers.length>maxStats){
+    state.settledHistory=events;
+    return false;
+  }
+  events.push({key,sport:row.sport,eventId:String(row.eventId),start:stamp(row.eventStart),observed:now,values,
+    ...(blockedPlayers.length?{blockedPlayers}:{})});
   state.settledHistory=events.filter(g=>g.start<now&&now-g.start<=90*day)
     .sort((a,b)=>b.start-a.start).slice(0,maxEvents);
-  return true;
+  return values.length>0;
 }
 export function attachSettledHistory(state,offers,now) {
   const events=(state.settledHistory??[]).filter(g=>g.start<g.observed&&g.observed<=now&&now-g.start<=90*day);
@@ -83,11 +90,17 @@ export function attachSettledHistory(state,offers,now) {
 // Missing stats cannot establish non-participation. Never fabricate DNP or cancellation.
 export function cachedFinal(g,now){
   if(!g||!safeSport(g.sport)||!safeEvent(g.eventId)||!(g.start<g.observed&&g.observed<=now)||
-    !Number.isSafeInteger(g.start)||!Array.isArray(g.values)||!g.values.length||g.values.length>maxStats||
+    !Number.isSafeInteger(g.start)||!Array.isArray(g.values)||g.values.length>maxStats||
     g.key!==JSON.stringify([g.sport,String(g.eventId),g.start]))return;
+  const blocked=g.blockedPlayers??[];
+  if(!Array.isArray(blocked)||blocked.some(id=>!safePlayer(id))||
+     g.values.length+blocked.length>maxStats||(!g.values.length&&!blocked.length))return;
   const stats=[];
-  for(const [player_id,player_name,stat_type,stat_value] of g.values){
-    if(!safePlayer(player_id)||!normal(player_name)||!stat_type||!Number.isFinite(stat_value))return;
+  const blockedIds=new Set(blocked.map(String));
+  for(const tuple of g.values){
+    if(!Array.isArray(tuple)||tuple.length!==4)return;
+    const [player_id,player_name,stat_type,stat_value]=tuple;
+    if(!safePlayer(player_id)||blockedIds.has(String(player_id))||!normal(player_name)||!stat_type||!Number.isFinite(stat_value))return;
     stats.push({player_id,player_name,stat_type,stat_value});
   }
   return {sport_key:g.sport,id:g.eventId,commence_time:new Date(g.start).toISOString(),status:"final",stats};

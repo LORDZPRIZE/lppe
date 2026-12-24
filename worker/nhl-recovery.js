@@ -5,12 +5,16 @@ import {hockeyIdentity} from "./nhl-identity.js";
 import {normal,statFor} from "./sport-checks.js";
 import {settle} from "./pick-tracker.js";
 
-export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minAge=72*3600000){
-  const boxes=new Map(),pending=new Map();
+export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minAge=72*3600000,gaps=null){
+  const boxes=new Map(),pending=new Map(),invalid=new Set(),startsByEvent=new Set();
   for(const g of history??[]){
     if(sport&&g?.sport!==sport)continue;
     const box=cachedFinal(g,now);
-    if(!box)continue;
+    if(!box){
+      if(gaps&&g&&g.key===JSON.stringify([g.sport,String(g.eventId),g.start]))invalid.add(g.key);
+      continue;
+    }
+    if(gaps)startsByEvent.add(JSON.stringify([g.sport,String(g.eventId)]));
     const players=new Map();
     for(const s of box.stats){
       const id=String(s.player_id);
@@ -32,7 +36,17 @@ export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minA
   const summary={noFinal:0,noPlayer:0,nameConflict:0,missingStat:0,otherConflict:0,ready:0};
   for(const [key,group] of pending){
     const cached=boxes.get(key);
-    if(!cached){summary.noFinal+=group.length;continue;}
+    if(!cached){
+      summary.noFinal+=group.length;
+      if(gaps){
+        const [{sport,eventId}]=group;
+        const reason=invalid.has(key)?"invalidExact":
+          startsByEvent.has(JSON.stringify([sport,String(eventId)]))?"differentStart":"notRetained";
+        gaps[reason].events++;
+        gaps[reason].forecasts+=group.length;
+      }
+      continue;
+    }
     for(const row of group){
       const stats=cached.players.get(String(row.playerId));
       if(!stats?.length){summary.noPlayer++;continue;}
