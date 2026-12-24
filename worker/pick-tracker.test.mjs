@@ -536,6 +536,9 @@ test("a scheduled final for an exact sibling start recovers pending rolling fore
  assert.equal(state.rows[4].result,"pending");
  assert.equal(state.settledHistory?.length??0,0);
  assert.equal(snapshot.models.gradingQueue.lookup,"event_mismatch");
+ assert.deepEqual(snapshot.models.gradingQueue.eventMismatch,{reason:"start_mismatch",sport:older.sport,
+   requestedStart:older.eventStart,returnedStart:sibling.eventStart,deltaMinutes:1,returnedStatus:"final"});
+ assert.deepEqual(state.lastGradeRun.eventMismatch,snapshot.models.gradingQueue.eventMismatch);
  assert.equal(snapshot.models.gradingQueue.exactSiblingTrackerRecovered,2);
  assert.equal(state.lastGradeRun.exactSiblingTrackerRecovered,2);
  assert.equal(state.paperChecks[JSON.stringify([offer.sport,offer.eventId,Date.parse(sibling.eventStart)])],after);
@@ -545,8 +548,9 @@ test("sibling rolling recovery rejects wrong provider events, unqualified clocks
  const key="prop-tracker/v1",after=now+6*3600000;
  const older={...offer,kind:"lean",consensus:.56,capturedAt:now,result:"pending"};
  const sibling={...older,eventStart:iso(660000)};
- for(const changes of [{id:"other"},{sport_key:"football_nfl"},{status:"in_progress"},{failure:"unavailable"},
-   {commence_time:sibling.eventStart.slice(0,-1)},{commence_time:iso(720000)}]){
+ for(const [changes,reason] of [[{id:"other"},"event_id_mismatch"],[{sport_key:"football_nfl"},"sport_mismatch"],
+   [{status:"in_progress"},"start_mismatch"],[{failure:"unavailable"},undefined],
+   [{commence_time:sibling.eventStart.slice(0,-1)},"invalid_returned_start"],[{commence_time:iso(720000)},"start_mismatch"]]){
    const store=kv();await store.put(key,JSON.stringify({rows:[older,sibling]}));
    const snapshot={offers:[]};let calls=0;
    await track(store,snapshot,()=>{calls++;return {...box,commence_time:sibling.eventStart,...changes};},after);
@@ -554,5 +558,14 @@ test("sibling rolling recovery rejects wrong provider events, unqualified clocks
    assert.equal(calls,1);
    assert.equal(state.rows[1].result,"pending");
    assert.equal(snapshot.models.gradingQueue.exactSiblingTrackerRecovered??0,0);
+   const diagnostic=snapshot.models.gradingQueue.eventMismatch;
+   assert.equal(diagnostic?.reason,reason);
+   if(diagnostic){
+     assert.equal(diagnostic.sport,older.sport);
+     assert.equal(diagnostic.eventId,undefined);
+     assert.equal(diagnostic.playerId,undefined);
+     assert.equal(diagnostic.stats,undefined);
+     if(reason!=="start_mismatch"){assert.equal(diagnostic.returnedStart,undefined);assert.equal(diagnostic.deltaMinutes,undefined);}
+   }
  }
 });
