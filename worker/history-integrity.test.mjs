@@ -87,3 +87,14 @@ test("an exact dated duplicate repairs a missing-stat rolling slot in either ord
  assert.equal(rolling(new Map(),[...games,wrongTime]),undefined);
  assert.equal(rolling(new Map(),games.map((g,i)=>i===7?missing:g)),undefined);
 });
+
+test("a complete duplicate fills only its exact timestamp in a last-N window",()=>{
+ const final=rows[7],missing={...final,stats:{}};
+ const other={...missing,commence_time:new Date(Date.parse(final.commence_time)-60000).toISOString()};
+ assert.deepEqual(check([...rows,missing]).rates.map(r=>r.n),[5,10,15,20]);
+ for(const copies of [[missing,other],[other,missing]]){
+   const sample=check([...rows,...copies]);
+   assert.equal(sample.games,20);
+   assert.deepEqual(sample.rates.map(r=>r.n),[5]);
+ }
+});

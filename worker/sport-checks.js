@@ -319,6 +319,10 @@ export function historyCheck(line,log,sport,now,club) {
   const historyLine=sport==="basketball_nba"&&
     String(log.player_id)!==String(line.playerId)?{...line,playerId:null}:line;
   const games=new Map(),excluded=new Set(),teams=new Map(),missing=new Map();
+  const recordGap=(id,at)=>{
+    if(!missing.has(id))missing.set(id,new Set());
+    missing.get(id).add(at);
+  };
   for(const g of log.games) {
     if(!g||typeof g!=="object")continue;
     const at=when(g.commence_time);
@@ -337,12 +341,12 @@ export function historyCheck(line,log,sport,now,club) {
     // Unknown club cannot prove this final belongs outside the sample.
     // An exact dated duplicate with a known club can still fill the gap.
     if(club && !team){
-      missing.set(id,Math.max(missing.get(id)??-Infinity,at));
+      recordGap(id,at);
       continue;
     }
     const value=historyValue(g,historyLine,sport);
     if(!Number.isFinite(value)){
-      missing.set(id,Math.max(missing.get(id)??-Infinity,at));
+      recordGap(id,at);
       continue;
     }
     if(excluded.has(id)||(team&&teams.has(id)&&teams.get(id)!==team))return {reason:"conflicting_history"};
@@ -356,7 +360,10 @@ export function historyCheck(line,log,sport,now,club) {
   // A valid-observation count is not a consecutive last-N window. Only
   // the same final at the same time can fill an observed gap.
   let gap=-Infinity;
-  for(const [id,at] of missing)if(games.get(id)?.at!==at)gap=Math.max(gap,at);
+  for(const [id,times] of missing){
+    const exact=games.get(id)?.at;
+    for(const at of times)if(at!==exact)gap=Math.max(gap,at);
+  }
   const consecutive=rows.filter(g=>g.at>gap).map(g=>g.value);
   const rates=splits(consecutive,line.sides[0].side.toUpperCase(),line.line);
   if(values.length<8) return {reason:"insufficient_games",games:values.length,rates};
