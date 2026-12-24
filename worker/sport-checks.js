@@ -218,11 +218,17 @@ export function confirmed(line,roster,injuries,now) {
     // Do not mistake duplicate positive reports for conflicting evidence.
     // Require every matching row to agree on the same identity and club,
     // and keep the actual freshest eligible report timestamp.
-    if(official.length && reports.length===official.length && line.team && line.opponent &&
-      official.every(r=>r.team && inMatchup(line,r.team) && sameClub(line.league,r.team,official[0].team) &&
+    // A compatible general positive report is not itself clearance, but
+    // must not suppress a separate fresh, exact-game official declaration.
+    // All matching records must still agree on athlete and club; an official
+    // record for a different tip or any adverse report remains a veto.
+    if(official.length && line.team && line.opponent &&
+      reports.every(r=>r.team && inMatchup(line,r.team) && sameClub(line.league,r.team,official[0].team) &&
         (!entry || sameClub(line.league,entry.team.team_abbr,r.team)) &&
         normal(r.athlete)===normal(line.player) && String(r.athleteId)===String(line.playerId) &&
-        (r.eventId==null||String(r.eventId)===String(line.eventId)))) {
+        (r.eventId==null||String(r.eventId)===String(line.eventId)) &&
+        (r.official?when(r.official.game)===when(line.eventStart):
+          ["available","active"].includes(r.statusCategory)&&/^(available|active)$/i.test(r.status)))) {
       const checked=when(injuries.observedAt);
       const row=official.filter(r=>{
         const t=when(r.official.at);

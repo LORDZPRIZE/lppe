@@ -386,11 +386,23 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     grading.lookup=!box?"unavailable":!exact?"event_mismatch":
       box.status==="final"?"final":["cancelled","canceled"].includes(box.status)?"cancelled":"not_final";
     const diagnostic={};
-    try {grading.settlements=exact?await archivePaperSettlements(historyDb,box,now,settle,false,diagnostic):0;}
+    // A provider can return a final for a different archived start of the
+    // same event ID. Never grade the requested wrong-time tuple with it.
+    // Reuse only against its own immutable exact event/start/player rows,
+    // pending-only (no corrections), within the existing lookup budget.
+    const exactSibling=!exact&&box?.status==="final"&&Array.isArray(box.stats)&&
+      box.sport_key===first.sport&&String(box.id)===String(first.eventId)&&
+      typeof box.commence_time==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(box.commence_time)&&
+      Date.parse(box.commence_time)<now&&Date.parse(box.commence_time)!==Date.parse(first.eventStart);
+    try {
+      grading.settlements=exact||exactSibling?await archivePaperSettlements(historyDb,box,now,settle,!exact,diagnostic):0;
+      if(exactSibling)grading.exactSiblingSettlements=grading.settlements;
+    }
     catch {grading.settlementError=true;console.log("Paper settlement archive unavailable; KV grading continues");}
     if(backfill){
       const status=grading.settlementError?"write failed":!box?"lookup unavailable":
-        !exact?"event mismatch":grading.settlements?"grades saved":box.status==="final"?"no new exact grades":"no final";
+        !exact?(grading.exactSiblingSettlements?"requested start mismatch; exact sibling grades saved":"event mismatch"):
+        grading.settlements?"grades saved":box.status==="final"?"no new exact grades":"no final";
       state.lastBackfill={at:now,sport:first.sport,status,diagnostic,settled:grading.settlements??0};
     }
     try {if(exact&&paired.length)gradeStudy(paired,state.entryGrades??={},box,now,settle);}

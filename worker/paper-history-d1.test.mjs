@@ -505,3 +505,53 @@ test("provider failure envelopes cannot settle or cache a matching final",async(
  assert.equal(state.settledHistory?.length??0,0);
  d.sqlite.close();
 });
+
+test("a returned final for another archived start of the same provider event grades only exact pending sibling rows",async()=>{
+ const {track}=await import("./pick-tracker.js");
+ const d=db(),hour=3600000,t=now+100*hour;
+ const older={...offer,eventStart:iso(hour)};
+ const sibling={...older,eventStart:iso(hour+60000)};
+ const recent={...offer,eventId:"regular",observedAt:iso(92*hour),quoteExpiry:t,eventStart:iso(93*hour)};
+ await archivePaperForecasts(d,{topTen:[older,{...older,line:3.5},sibling]},now);
+ await archivePaperForecasts(d,{topTen:[recent]},t-8*hour);
+ const kv=new Map();kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+ const calls=[];
+ const returned={...final,commence_time:sibling.eventStart};
+ await track(kv,{offers:[]},path=>{calls.push(path);return returned;},t,true,d,true);
+ assert.deepEqual(calls,["hockey_nhl/events/game1/stats"]);
+ assert.deepEqual(d.sqlite.prepare("SELECT event_start,line,result FROM pp_paper_latest_results WHERE event_id='game1' ORDER BY event_start,line").all().map(r=>[r.event_start,r.line,r.result]),[
+   [older.eventStart,2.5,null],[older.eventStart,3.5,null],[sibling.eventStart,2.5,"win"]
+ ]);
+ assert.equal(kv.get("prop-tracker/v1").lastBackfill.status,"requested start mismatch; exact sibling grades saved");
+ assert.equal(kv.get("prop-tracker/v1").lastBackfill.settled,1);
+ assert.equal(kv.get("prop-tracker/v1").settledHistory?.length??0,0);
+ d.sqlite.close();
+});
+
+test("start-mismatched returned boxes do not correct earlier grades or settle non-exact tuples",async()=>{
+ const {track}=await import("./pick-tracker.js");
+ const hour=3600000,t=now+100*hour;
+ for(const bad of ["unqualified","other-start","already-settled","other-event","other-sport","non-final","failed"]){
+   const d=db(),older={...offer,eventStart:iso(hour)},sibling={...older,eventStart:iso(hour+60000)};
+   const recent={...offer,eventId:"regular",observedAt:iso(92*hour),quoteExpiry:t,eventStart:iso(93*hour)};
+   await archivePaperForecasts(d,{topTen:[older,{...older,line:3.5},sibling]},now);
+   await archivePaperForecasts(d,{topTen:[recent]},t-8*hour);
+   const original={...final,commence_time:sibling.eventStart};
+   if(bad==="already-settled")assert.equal(await archivePaperSettlements(d,original,t-hour,settle),1);
+   const box={...original,commence_time:bad==="unqualified"?sibling.eventStart.replace(/Z$/,""):
+     bad==="other-start"?iso(hour+120000):sibling.eventStart,stats:[{...final.stats[0],stat_value:0}]};
+   if(bad==="other-event")box.id="unrelated";
+   if(bad==="other-sport")box.sport_key="football_nfl";
+   if(bad==="non-final")box.status="in_progress";
+   if(bad==="failed")box.failure="unavailable";
+   const kv=new Map();kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+   let calls=0;
+   await track(kv,{offers:[]},()=>{calls++;return box;},t,true,d,true);
+   assert.equal(calls,1);
+   assert.equal(d.sqlite.prepare("SELECT COUNT(*) n FROM pp_paper_settlements").get().n,bad==="already-settled"?1:0);
+   assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE event_id='game1' AND event_start=?").get(sibling.eventStart).result,
+      bad==="already-settled"?"win":null);
+   assert.equal(kv.get("prop-tracker/v1").lastBackfill.status,bad==="failed"?"lookup unavailable":"event mismatch");
+   d.sqlite.close();
+ }
+});
