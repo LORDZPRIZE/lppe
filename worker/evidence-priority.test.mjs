@@ -91,3 +91,45 @@ test("newer exact-player game log wins over an older empty event cache",async t=
     [other,{time:now-60000,log:verifiedLog(a)}]]),()=>assert.fail("lookup"),now,0);
   assert.equal(a.offer.history.games,12);
 });
+
+test("history-deferred evidence distinguishes observed expired exact logs from absent cache and unfavored sides without extra reads",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const expired=candidate("Expired A","a",nfl,.63,false),
+  missing=candidate("Missing B","b",nfl,.62,false),
+  unfavored=candidate("Unfavored C","c",nfl,.49,false),
+  fresh=candidate("Fresh D","d",nfl,.61,false);
+ const key=c=>JSON.stringify([c.sport,"prior-event",c.line.playerId,c.line.player.toLowerCase().replaceAll(" ","")]);
+ const data=[[key(expired),{time:now-6*3600000,log:verifiedLog(expired)}],
+  [key(fresh),{time:now-5*3600000,log:verifiedLog(fresh)}]];
+ let reads=0,writes=0;
+ const r=await enrich([expired,missing,unfavored,fresh],{get:async()=>data,put:async()=>{writes++;}},()=>{reads++;assert.fail("provider slot");},now,0);
+ assert.equal(reads,0);assert.equal(r.calls,0);assert.equal(fresh.offer.history.games,12);
+ assert.deepEqual(r.deferredHistory,{expired_log_slot_limit:1,absent_log_slot_limit:1,absent_log_cache_only:1});
+ assert.equal(expired.offer.history,undefined);assert.equal(missing.offer.history,undefined);
+ assert.equal(data[0][1].time,now-6*3600000);
+ assert.ok(writes<=1); // normal rolling persistence, no evidence timestamp renewal
+});
+
+test("history deferral reports cache read failure separately and never counts duplicate sides or name-only expired logs as exact",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const a=candidate("Same A","a",nfl,.62,false),dup=candidate("Same A","a",nfl,.62,false);
+ const fail=await enrich([a,dup],{get:async()=>{throw Error("fixture read failure")},put:async()=>assert.fail("no write")},()=>assert.fail("no lookup"),now,0);
+ assert.deepEqual(fail.deferredHistory,{cache_read_failed_slot_limit:1});
+ const old=verifiedLog(a);delete old.player_id;
+ const key=JSON.stringify([a.sport,a.line.eventId,a.line.playerId,"samea"]);
+ const second=await enrich([a,dup],cache([[key,{time:now-6*3600000,log:old}]]),()=>assert.fail("no lookup"),now,0);
+ assert.deepEqual(second.deferredHistory,{absent_log_slot_limit:1});
+});
+
+test("history deferral observes quote-spread exclusion and name-only cache-side identity without promoting evidence",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const wide=candidate("Wide A","a",nfl,.61,false);wide.price.spread=.11;
+ const anonymous=candidate("Name B","b",nfl,.49,false);
+ const exact=candidate("Exact C","c",nfl,.49,false);
+ const nameOnly=verifiedLog(anonymous);delete nameOnly.player_id;
+ const key=c=>JSON.stringify([c.sport,c.line.eventId,c.line.playerId,c.line.player.toLowerCase().replaceAll(" ","")]);
+ const data=[[key(wide),{time:now-60000,log:verifiedLog(wide)}],[key(anonymous),{time:now-60000,log:nameOnly}],[key(exact),{time:now-60000,log:verifiedLog(exact)}]];
+ const r=await enrich([wide,anonymous,exact],cache(data),()=>assert.fail("no provider lookup"),now,0);
+ assert.deepEqual(r.deferredHistory,{spread_exceeds_history_limit:1,cache_only_identity_unverified:1});
+ assert.equal(wide.offer.history,undefined);assert.equal(anonymous.offer.history,undefined);assert.equal(exact.offer.history.games,12);
+});

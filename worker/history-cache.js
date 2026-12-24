@@ -83,8 +83,8 @@ function priority(c,now) {
   return (best&&active?8:best?4:0)+(active?2:0)+(c.offer.books>=2?1:0)+c.price.score;
 }
 export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}={}) {
-  let cache=[];
-  try { cache=await kv.get(key,"json")??[]; } catch {}
+  let cache=[],cacheReadFailed=false;
+  try { cache=await kv.get(key,"json")??[]; } catch {cacheReadFailed=true;}
   const entries=Array.isArray(cache)?cache.filter(e=>Array.isArray(e)&&typeof e[0]==="string"&&e[1]&&typeof e[1]==="object"):[];
   const rolling=entries.find(([id])=>id==="rolling")?.[1]?.samples;
   const samples=new Map(Array.isArray(rolling)?rolling.filter(e=>Array.isArray(e)&&typeof e[0]==="string"&&Array.isArray(e[1])&&
@@ -121,15 +121,19 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     }
     return next.time>old.time;
   };
-  const saved=new Map();
+  const saved=new Map(),expiredExact=new Set();
   for(const [id,v] of entries) {
-    if(id==="rolling" || id==="lookup-failures" || id==="short-retries" || !Number.isFinite(v.time)||v.time>now||!Array.isArray(v.log?.games)||
-      now-v.time>=(v.log.games.length?6*3600000:1800000))continue;
+    if(id==="rolling" || id==="lookup-failures" || id==="short-retries" || !Number.isFinite(v.time)||v.time>now||!Array.isArray(v.log?.games))continue;
     let parts;
     try{parts=JSON.parse(id);}catch{continue;}
     if(!Array.isArray(parts)||parts.length!==4)continue;
     const canonical=JSON.stringify([parts[0],String(parts[1]??""),String(parts[2]??""),parts[3]]);
     if(!validLog(v.log,{sport:parts[0],line:{player:parts[3],playerId:parts[2]}}))continue;
+    if(now-v.time>=(v.log.games.length?6*3600000:1800000)) {
+      const same=playerKey(parts[0],parts[2],parts[3]);
+      if(v.log.games.length&&same&&same===verifiedKey(v.log))expiredExact.add(same);
+      continue;
+    }
     if(preferred(v,saved.get(canonical),parts[2]))saved.set(canonical,v);
   }
   const players=new Map();
@@ -192,8 +196,29 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
   const front=new Set(leading);
   const seen=new Set();
   const rejected=new Map();
-  const misses=new Map();
+  const misses=new Map(),deferredHistory=new Map(),deferredSides=new Set();
+  // Report aggregate same-refresh deferral reasons only. This is not a
+  // historical log or player clearance, and exposes no player identities.
+  const defer=(c,explicit)=>{
+    const l=c.line,k=lookupKey(c);
+    if(!k||!(explicit==="spread_exceeds_history_limit"?c.offer.books>=2&&!l.expanded&&l.id:comparable(c))||l.sides[0].tier!=="standard")return;
+    const side=JSON.stringify([k,l.eventId,l.eventStart,l.market,l.period,l.line,l.sides[0].side]);
+    if(deferredSides.has(side))return;
+    deferredSides.add(side);
+    const source=cacheReadFailed?"cache_read_failed":expiredExact.has(k)?"expired_log":"absent_log";
+    const disposition=!canLookup(c)?"cache_only":calls>=limit?"slot_limit":"not_requested";
+    const reason=explicit??source+"_"+disposition;
+    deferredHistory.set(reason,(deferredHistory.get(reason)??0)+1);
+  };
   let calls=0,reused=0,assessed=0;
+  // A spread outside the eligibility limit may hide even available exact
+  // cached history. Diagnose only an actual fresh matching log, not absence.
+  for(const c of candidates) if(c.price.spread>.1&&c.price.until>now&&Date.parse(c.line.eventStart)>now &&
+    day.format(Date.parse(c.line.eventStart))===day.format(now)&&
+    !["availability_hold","player_id_conflict","ambiguous_player"].includes(c.availability.reason)){
+    const item=cached(c),k=lookupKey(c);
+    if(item&&k&&k===verifiedKey(item.log)&&item.log.games.length)defer(c,"spread_exceeds_history_limit");
+  }
   // Run cache-only sides last so they can reuse logs fetched by the same
   // scheduled scan, including logs for another market on the same player.
   for(const c of [...leading,...lookupEligible.filter(c=>!front.has(c)),...cacheOnly]) {
@@ -258,10 +283,13 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
         misses.set("history_short_retry_no_gain",(misses.get("history_short_retry_no_gain")??0)+1);
       }
     }
-    if(!item) continue;
+    if(!item) {defer(c);continue;}
     // Cache-only research must use the exact provider athlete identity.
     // A name-only cached log is insufficient for adding an unfavored side.
-    if(!canLookup(c) && (!shared || shared!==verifiedKey(item.log) || offer.books<2))continue;
+    if(!canLookup(c) && (!shared || shared!==verifiedKey(item.log) || offer.books<2)){
+      if(shared&&shared!==verifiedKey(item.log))defer(c,"cache_only_identity_unverified");
+      continue;
+    }
     if(!seen.has(requestKey)) reused++;
     const history=historyCheck(line,item.log,sport,now,availability.club);
     // A player without lineup clearance can still have unambiguous
@@ -304,5 +332,6 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     try {await kv.put(key,JSON.stringify(payload),{expirationTtl:samples.size?90*86400:21600});}
     catch {console.log("History cache unavailable");}
   }
-  return {calls,reused,assessed,...(misses.size?{misses:Object.fromEntries(misses)}:{})};
+  return {calls,reused,assessed,...(misses.size?{misses:Object.fromEntries(misses)}:{}),
+    ...(deferredHistory.size?{deferredHistory:Object.fromEntries(deferredHistory)}:{})};
 }
