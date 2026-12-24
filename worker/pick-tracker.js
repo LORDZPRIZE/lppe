@@ -399,9 +399,28 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
       if(exactSibling)grading.exactSiblingSettlements=grading.settlements;
     }
     catch {grading.settlementError=true;console.log("Paper settlement archive unavailable; KV grading continues");}
+    if(exactSibling){
+      // The same qualified returned final can recover outstanding rolling
+      // and entry-study siblings at its own exact start. Never correct an
+      // existing sibling grade or cache it under the requested start.
+      try{grading.exactSiblingTrackerRecovered=recoverCachedTrackers(state,box,now);}
+      catch{grading.exactSiblingTrackerError=true;console.log("Exact sibling tracker recovery unavailable");}
+      if(paired.length)try {
+        const missing=paired.filter(r=>validTrackedEvent(r,now)&&matchesFinalEvent(box,r)&&
+          ["pending","unresolved"].includes(r.result)&&!state.entryGrades?.[entryId(r)]);
+        gradeStudy(missing,state.entryGrades??={},box,now,settle);
+        grading.exactSiblingPairedRecovered=missing.filter(r=>state.entryGrades?.[entryId(r)]).length;
+      }catch{console.log("Exact sibling paired grading unavailable");}
+      // Only record the sibling cooldown if we actually recovered a grade.
+      // Avoid another paid lookup of that final without treating the
+      // requested wrong-time row as settled.
+      if(grading.exactSiblingSettlements||grading.exactSiblingTrackerRecovered||grading.exactSiblingPairedRecovered)
+        paperChecks[JSON.stringify([box.sport_key,String(box.id),Date.parse(box.commence_time)])]=now;
+    }
     if(backfill){
       const status=grading.settlementError?"write failed":!box?"lookup unavailable":
-        !exact?(grading.exactSiblingSettlements?"requested start mismatch; exact sibling grades saved":"event mismatch"):
+        !exact?(grading.exactSiblingSettlements?"requested start mismatch; exact sibling grades saved":
+          grading.exactSiblingTrackerRecovered||grading.exactSiblingPairedRecovered?"requested start mismatch; exact sibling tracker grades saved":"event mismatch"):
         grading.settlements?"grades saved":box.status==="final"?"no new exact grades":"no final";
       state.lastBackfill={at:now,sport:first.sport,status,diagnostic,settled:grading.settlements??0};
     }
@@ -440,7 +459,9 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   try {ageConfidence(state.confidenceStudy,now);state.confidenceStudySummary=confidenceSummary(state.confidenceStudy,now);}
   catch {console.log("Confidence paper summary unavailable");}
   const retained=attachSettledHistory(state,snapshot.offers,now);
-  if(grade)state.lastGradeRun={at:now,boardCheckedAt,status:retryStatus,lookup:grading.lookup??"idle",cacheError,settlementError:!!grading.settlementError,recovered,logRecovered,cachedTrackerRecovered,saved:grading.settlements??0};
+  if(grade)state.lastGradeRun={at:now,boardCheckedAt,status:retryStatus,lookup:grading.lookup??"idle",cacheError,settlementError:!!grading.settlementError,recovered,logRecovered,cachedTrackerRecovered,saved:grading.settlements??0,
+    exactSiblingSettlements:grading.exactSiblingSettlements??0,exactSiblingTrackerRecovered:grading.exactSiblingTrackerRecovered??0,
+    exactSiblingPairedRecovered:grading.exactSiblingPairedRecovered??0};
   state.gradingSummary=grading;
   state.settledHistorySummary=retained;
   state.summary=summarize(state.rows);

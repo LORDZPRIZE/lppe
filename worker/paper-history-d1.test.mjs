@@ -555,3 +555,30 @@ test("start-mismatched returned boxes do not correct earlier grades or settle no
    d.sqlite.close();
  }
 });
+
+test("returned exact sibling final grades missing paired study legs without overwriting earlier results",async()=>{
+ const {track}=await import("./pick-tracker.js");
+ const {identity,studyKey}=await import("./entry-study.js");
+ const d=db(),hour=3600000,t=now+100*hour;
+ const older={...offer,eventStart:iso(hour)},sibling={...older,eventStart:iso(hour+60000)};
+ const recent={...offer,eventId:"regular",observedAt:iso(92*hour),quoteExpiry:t,eventStart:iso(93*hour)};
+ await archivePaperForecasts(d,{topTen:[older,{...older,line:3.5},sibling]},now);
+ await archivePaperForecasts(d,{topTen:[recent]},t-8*hour);
+ const oldLeg={...older,capturedAt:now,result:"pending"};
+ const siblingLeg={...sibling,capturedAt:now,result:"pending"};
+ const settledLeg={...siblingLeg,line:1.5};
+ const state={rows:[],entryGrades:{[identity(settledLeg)]:"loss"}};
+ const kv=new Map([["prop-tracker/v1",state],[studyKey,[{books:[oldLeg,siblingLeg,settledLeg],probability:[oldLeg,siblingLeg,settledLeg]}]]]);
+ kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+ const calls=[],snapshot={offers:[]};
+ await track(kv,snapshot,path=>{calls.push(path);return {...final,commence_time:sibling.eventStart};},t,true,d,true);
+ assert.deepEqual(calls,["hockey_nhl/events/game1/stats"]);
+ const saved=kv.get("prop-tracker/v1");
+ assert.equal(saved.entryGrades[identity(oldLeg)],undefined);
+ assert.equal(saved.entryGrades[identity(siblingLeg)],"win");
+ assert.equal(saved.entryGrades[identity(settledLeg)],"loss");
+ assert.equal(saved.lastGradeRun.exactSiblingSettlements,1);
+ assert.equal(saved.lastGradeRun.exactSiblingPairedRecovered,1);
+ assert.equal(snapshot.models.gradingQueue.lookup,"event_mismatch");
+ d.sqlite.close();
+});
