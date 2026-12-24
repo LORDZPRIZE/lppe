@@ -383,15 +383,16 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     let box;
     try {box=await lookup(first.sport+"/events/"+first.eventId+"/stats");}
     catch {box=null;}
+    if(box?.failure)box=null;
     const exact=box?.sport_key===first.sport&&String(box.id)===String(first.eventId)&&
       Date.parse(box.commence_time)===Date.parse(first.eventStart);
-    grading.lookup=!box||box.failure?"unavailable":!exact?"event_mismatch":
+    grading.lookup=!box?"unavailable":!exact?"event_mismatch":
       box.status==="final"?"final":["cancelled","canceled"].includes(box.status)?"cancelled":"not_final";
     const diagnostic={};
     try {grading.settlements=exact?await archivePaperSettlements(historyDb,box,now,settle,false,diagnostic):0;}
     catch {grading.settlementError=true;console.log("Paper settlement archive unavailable; KV grading continues");}
     if(backfill){
-      const status=grading.settlementError?"write failed":!box||box.failure?"lookup unavailable":
+      const status=grading.settlementError?"write failed":!box?"lookup unavailable":
         !exact?"event mismatch":grading.settlements?"grades saved":box.status==="final"?"no new exact grades":"no final";
       state.lastBackfill={at:now,sport:first.sport,status,diagnostic,settled:grading.settlements??0};
     }

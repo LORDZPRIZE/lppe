@@ -489,3 +489,15 @@ test("cached NBA split rebound recovery uses the same complete components as liv
  assert.equal((await run(split(8,5))).saved,2);
  assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_latest_results WHERE result='win' AND actual=3").get().n,2);
 });
+
+test("provider failure envelopes cannot settle or cache a matching final",async()=>{
+ const {track}=await import("./pick-tracker.js");
+ const d=db(),at=now+7*3600000;
+ await archivePaperForecasts(d,{topTen:[offer]},now);
+ const kv=new Map();kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+ await track(kv,{offers:[]},async()=>({...final,failure:"upstream unavailable"}),at,true,d,true);
+ const state=kv.get("prop-tracker/v1");
+ assert.equal(d.sqlite.prepare("SELECT count(*) AS n FROM pp_paper_settlements").get().n,0);
+ assert.equal(state.settledHistory?.length??0,0);
+ d.sqlite.close();
+});
