@@ -409,3 +409,7 @@ Use the offline audit on a private SQLite snapshot of the paper archive and a pr
 ### Item #7 – Reject failed roster payloads with embedded games
 
 Reproduced a provider failure whose embedded roster still confirmed an athlete. Treat that contradictory response as malformed in collection and confirmation. Plain failed responses keep their existing handling, and an independent adverse report still blocks the player. No added provider reads. Fresh scheduled participation evidence remains required for certification.
+
+### Item #25 – Preserve every observed timestamp gap
+
+Reproduced 10/15/20-game rates being shown when two incomplete copies shared a game ID but disagreed on start time. The exact complete copy now fills only its timestamp, leaving the other gap visible to the last-N calculation. The fixture retains 20 valid observations and only its five-game consecutive hit-rate window. Approval inputs and provider budgets are unchanged. Compare exact sides on later scheduled boards before certifying live coverage.
