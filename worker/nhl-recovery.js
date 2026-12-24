@@ -6,7 +6,7 @@ import {normal,statFor} from "./sport-checks.js";
 import {settle} from "./pick-tracker.js";
 
 export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minAge=72*3600000,gaps=null){
-  const boxes=new Map(),pending=new Map(),invalid=new Set(),startsByEvent=new Set();
+  const boxes=new Map(),pending=new Map(),invalid=new Set(),startsByEvent=new Map();
   for(const g of history??[]){
     if(sport&&g?.sport!==sport)continue;
     const box=cachedFinal(g,now);
@@ -14,14 +14,18 @@ export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minA
       if(gaps&&g&&g.key===JSON.stringify([g.sport,String(g.eventId),g.start]))invalid.add(g.key);
       continue;
     }
-    if(gaps)startsByEvent.add(JSON.stringify([g.sport,String(g.eventId)]));
+    if(gaps){
+      const id=JSON.stringify([g.sport,String(g.eventId)]);
+      if(!startsByEvent.has(id))startsByEvent.set(id,new Set());
+      startsByEvent.get(id).add(g.start);
+    }
     const players=new Map();
     for(const s of box.stats){
       const id=String(s.player_id);
       if(!players.has(id))players.set(id,[]);
       players.get(id).push(s);
     }
-    boxes.set(g.key,{box,players});
+    boxes.set(g.key,{box,players,blocked:new Set((g.blockedPlayers??[]).map(String))});
   }
   for(const r of rows){
     if((sport&&r.sport!==sport)||r.result!=null||!(r.captured_at<Date.parse(r.event_start)&&
@@ -39,15 +43,25 @@ export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minA
     if(!cached){
       summary.noFinal+=group.length;
       if(gaps){
-        const [{sport,eventId}]=group;
+        const [{sport,eventId,eventStart}]=group;
+        const starts=startsByEvent.get(JSON.stringify([sport,String(eventId)]));
         const reason=invalid.has(key)?"invalidExact":
-          startsByEvent.has(JSON.stringify([sport,String(eventId)]))?"differentStart":"notRetained";
+          starts?.size?"differentStart":"notRetained";
         gaps[reason].events++;
         gaps[reason].forecasts+=group.length;
+        if(reason==="differentStart"){
+          const [start]=starts;
+          const delta=Math.abs(Date.parse(eventStart)-start);
+          const band=starts.size>1?"multipleStarts":delta<=15*60000?"within15Minutes":
+            delta<=3*3600000?"within3Hours":"over3Hours";
+          gaps.differentStart.byOffset[band].events++;
+          gaps.differentStart.byOffset[band].forecasts+=group.length;
+        }
       }
       continue;
     }
     for(const row of group){
+      if(cached.blocked.has(String(row.playerId))){summary.otherConflict++;continue;}
       const stats=cached.players.get(String(row.playerId));
       if(!stats?.length){summary.noPlayer++;continue;}
       if(row.sport==="hockey_nhl"?!hockeyIdentity(row,cached.box.stats):!stats.every(s=>normal(s.player_name)===normal(row.player))){

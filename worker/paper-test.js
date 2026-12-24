@@ -296,6 +296,8 @@ export function report(rows,now,settledHistory=null){
    grading.cachedFinals=recoveryEvidence(pending,settledHistory,now,now,null,5*3600000);
    grading.overdueFinalGaps=Object.fromEntries(["invalidExact","differentStart","notRetained"]
      .map(reason=>[reason,{events:0,forecasts:0}]));
+   grading.overdueFinalGaps.differentStart.byOffset=Object.fromEntries(
+     ["within15Minutes","within3Hours","over3Hours","multipleStarts"].map(band=>[band,{events:0,forecasts:0}]));
    grading.overdueCachedFinals=recoveryEvidence(pending,settledHistory,now,now,null,undefined,grading.overdueFinalGaps);
  }
  return {grading,calibrationStudy:calibrationStudy(valid,now),model:propModelVersion,start,asOf:now,lastCapture:valid.at(-1)?.captured_at??null,rejected,disputed,tiers};

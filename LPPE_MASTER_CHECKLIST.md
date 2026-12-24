@@ -396,3 +396,8 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 ## Dec 23 – Exact final timestamps (#42–43)
 
 - Reproduced a timezone-less final grading as UTC in the live path while the retained-final path rejected it. Final and cancellation matching now use the same explicit-offset parser and exact start instant. A different explicit offset representing the same instant still matches. No provider or scheduling changes.
+
+## Dec 23 – Schedule-gap evidence (#42–43)
+
+- Production baseline on b51670c: 961 graded, 380 pending, 15 overdue. Of those, 11 forecasts share a retained event ID and sport but differ on start time, three have no retained final, and one exact box lacks the player.
+- Group differing starts into bounded offset bands and flag multiple candidate starts separately. A retained athlete conflict is now reported as a conflict rather than a missing player. No public identifiers, additional provider reads, workload changes or relaxed grading joins. A timing band is diagnostic only. Certification stays 6/94.
