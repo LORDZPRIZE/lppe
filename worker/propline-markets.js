@@ -72,7 +72,20 @@ export function mappedStat(sport,market) {
   return Object.hasOwn(propLineMarkets,family)?Object.values(propLineMarkets[family]).find(x=>x.label===market)?.stat:undefined;
 }
 export const signedStat=(sport,market)=>typeof sport==="string"&&sport.startsWith("football_")&&
-  ["Passing yards","Rushing yards","Receiving yards","Passing + rushing yards","Rushing + receiving yards"].includes(market);
+  // Longest rush/reception can be negative when every recorded play lost yards.
+  ["Passing yards","Rushing yards","Receiving yards","Passing + rushing yards","Rushing + receiving yards","Longest rush","Longest reception"].includes(market);
+// The registered final-box markets have discrete official stat units.
+// Fractional yards, receptions, shot counts and other counting stats are
+// malformed; football sacks alone can be credited in half-sack increments.
+// Preserve the existing finite-number behavior for legacy unmapped rows.
+export function validPropStat(sport,market,value) {
+  if(!Number.isFinite(value))return false;
+  const stat=mappedStat(sport,market);
+  if(!stat)return true;
+  if(stat==="sacks"&&sport.startsWith("football_"))
+    return value>=0&&Number.isSafeInteger(value*2);
+  return Number.isSafeInteger(value)&&(value>=0||signedStat(sport,market));
+}
 // The remaining established PrizePicks categories do not yet have a
 // confirmed exact player-over/under market contract. Discover coverage,
 // including period-specific keys, without assigning a probability.

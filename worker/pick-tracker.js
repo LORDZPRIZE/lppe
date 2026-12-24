@@ -3,7 +3,7 @@ import {entryPool} from "./sport-views.js";
 import {daily,studyKey,legs,gradeStudy,identity as entryId} from "./entry-study.js";
 import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
 import {mergeCoverage} from "./provider-coverage.js";
-import {signedStat} from "./propline-markets.js";
+import {signedStat,validPropStat} from "./propline-markets.js";
 import {eventKey,validTrackedEvent,cachedFinal,retainFinal,attachSettledHistory,matchesFinalEvent} from "./settled-history.js";
 import {captureTopTen,topTenPerformance} from "./top-ten-performance.js";
 import {captureConfidence,settleConfidence,ageConfidence,confidenceSummary} from "./confidence-study.js";
@@ -150,7 +150,7 @@ export function settle(row,box,now) {
       else if(Number.isFinite(derived)&&derived!==actual)return;
     }
   }
-  if(!Number.isFinite(actual)||actual<0&&!signedStat(row.sport,row.market)) return;
+  if(!validPropStat(row.sport,row.market,actual)||actual<0&&!signedStat(row.sport,row.market)) return;
   delete row.reason;
   row.actual=actual;
   row.result=actual===row.line?"push":(actual>row.line)===(row.side==="MORE")?"win":"loss";

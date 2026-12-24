@@ -1,3 +1,4 @@
+import {validPropStat} from "./propline-markets.js";
 import {recoveryEvidence} from "./nhl-recovery.js";
 import {auditEvidence} from "./evidence-audit.js";
 import {report as entryReport} from "./entry-study.js";
@@ -82,7 +83,7 @@ function trainingGrades(r,now){
   const seen=new Map();
   for(const g of grades){
     if(!Number.isSafeInteger(g?.graded_at)||!(Date.parse(r.event_start)<g.graded_at&&g.graded_at<=now))continue;
-    const valid=Number.isFinite(g.actual)&&g.actual!==r.line&&
+    const valid=validPropStat(r.sport,r.market,g.actual)&&g.actual!==r.line&&
       g.result===((g.actual>r.line)===(r.side==="MORE")?"win":"loss");
     const y=valid?Number(g.result==="win"):null;
     const old=seen.get(g.graded_at);
@@ -151,7 +152,7 @@ function validSettlement(row,grade,now) {
   if(!grade||!Number.isSafeInteger(grade.graded_at)||
      !(Date.parse(row.event_start)<grade.graded_at&&grade.graded_at<=now))return false;
   if(grade.result==="void")return grade.actual==null;
-  if(!Number.isFinite(grade.actual))return false;
+  if(!validPropStat(row.sport,row.market,grade.actual))return false;
   const expected=grade.actual===row.line?"push":(grade.actual>row.line)===(row.side==="MORE")?"win":"loss";
   return grade.result===expected;
 }

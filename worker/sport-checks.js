@@ -1,4 +1,4 @@
-import {mappedStat,signedStat,sportDistributionResearch} from "./propline-markets.js";
+import {mappedStat,signedStat,validPropStat,sportDistributionResearch} from "./propline-markets.js";
 // Exact market keys include the provider event and period. No synthetic DFS prices.
 import {canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
 import {historicalLineResearch} from "./prop-coverage-inventory.js";
@@ -315,7 +315,7 @@ export function historyValue(g,line,sport) {
   const direct=stats[stat];
   if(direct!=null&&derived!=null&&direct!==derived)return;
   const value=direct??derived;
-  return Number.isFinite(value)&&(value>=0||signedStat(sport,line.market))?value:undefined;
+  return validPropStat(sport,line.market,value)&&(value>=0||signedStat(sport,line.market))?value:undefined;
 }
 export function historyCheck(line,log,sport,now,club) {
   if(log?.player_id && line.playerId && String(log.player_id)!==String(line.playerId)) return {reason:"player_id_conflict"};
