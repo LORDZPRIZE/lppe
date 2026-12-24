@@ -15,9 +15,13 @@ export function validTrackedEvent(r,now) {
   const start=stamp(r.eventStart);
   return safeSport(r.sport)&&safeEvent(r.eventId)&&Number.isFinite(r.capturedAt)&&r.capturedAt<start&&start<now;
 }
+export function matchesFinalEvent(box,row) {
+  const start=stamp(row.eventStart);
+  return !!box&&box.sport_key===row.sport&&String(box.id)===String(row.eventId)&&
+    stamp(box.commence_time)===start&&row.capturedAt<start;
+}
 export function exactFinal(box,row,now) {
-  return validTrackedEvent(row,now)&&box?.status==="final"&&box.sport_key===row.sport&&
-    String(box.id)===String(row.eventId)&&stamp(box.commence_time)===stamp(row.eventStart)&&Array.isArray(box.stats);
+  return validTrackedEvent(row,now)&&matchesFinalEvent(box,row)&&box.status==="final"&&Array.isArray(box.stats);
 }
 export function retainFinal(state,box,row,now) {
   if(!exactFinal(box,row,now))return false;

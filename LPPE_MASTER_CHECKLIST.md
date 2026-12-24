@@ -392,3 +392,7 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 - Base production e43ba5b had 961 graded, 380 pending, 15 overdue (14 without a matching retained final, one missing the player). The frozen 445 cohort had 277 resolved, 168 pending and zero reopened. Of 226 newly due forecasts, 14 were settled. Original 216 membership remains unverified.
 - Reproduced a conflicting direct NBA PRA total becoming an incorrect win after the cache discarded both direct totals. Retain the athlete's conflict veto for both cached replay paths while keeping unrelated athletes usable. Existing cached boxes lack provenance for conflicts previously discarded.
 - The read-only overdue report separates absent retained events, different exact start times, and malformed observations, with event and forecast counts. It exposes no athlete or event IDs and makes no provider reads. Certification remains 6/94 until live recovery is verified.
+
+## Dec 23 – Exact final timestamps (#42–43)
+
+- Reproduced a timezone-less final grading as UTC in the live path while the retained-final path rejected it. Final and cancellation matching now use the same explicit-offset parser and exact start instant. A different explicit offset representing the same instant still matches. No provider or scheduling changes.

@@ -4,7 +4,7 @@ import {daily,studyKey,legs,gradeStudy,identity as entryId} from "./entry-study.
 import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
 import {mergeCoverage} from "./provider-coverage.js";
 import {signedStat} from "./propline-markets.js";
-import {eventKey,validTrackedEvent,cachedFinal,retainFinal,attachSettledHistory} from "./settled-history.js";
+import {eventKey,validTrackedEvent,cachedFinal,retainFinal,attachSettledHistory,matchesFinalEvent} from "./settled-history.js";
 import {captureTopTen,topTenPerformance} from "./top-ten-performance.js";
 import {captureConfidence,settleConfidence,ageConfidence,confidenceSummary} from "./confidence-study.js";
 import {measurements,firstPublications,pairedScores} from "./prop-performance.js";
@@ -65,14 +65,12 @@ export function capture(state,snapshot,now) {
   return board;
 }
 export function settle(row,box,now) {
-  const same=box?.sport_key===row.sport && String(box.id)===String(row.eventId) &&
-    Date.parse(box.commence_time)===Date.parse(row.eventStart) && row.capturedAt<Date.parse(row.eventStart);
+  const same=matchesFinalEvent(box,row);
   if(row.result==="pending"&&same&&["cancelled","canceled"].includes(box.status)) {
     delete row.actual;row.result="void";row.gradedAt=now;row.reason="cancelled";return;
   }
-  if(row.result!=="pending" || !(row.capturedAt<Date.parse(row.eventStart) && Date.parse(row.eventStart)<now) ||
-     box?.status!=="final" || box.sport_key!==row.sport || String(box.id)!==String(row.eventId) ||
-     Date.parse(box.commence_time)!==Date.parse(row.eventStart) || !Array.isArray(box.stats)) return;
+  if(row.result!=="pending"||!same||Date.parse(row.eventStart)>=now||
+     box.status!=="final"||!Array.isArray(box.stats))return;
   // Fighter odds often omit stable athlete IDs. Do not settle name-only MMA records.
   if(row.sport==="mma_ufc"&&!row.playerId) return;
   const hockey=row.sport==="hockey_nhl"&&row.league==="NHL"&&row.playerId;
@@ -384,8 +382,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     try {box=await lookup(first.sport+"/events/"+first.eventId+"/stats");}
     catch {box=null;}
     if(box?.failure)box=null;
-    const exact=box?.sport_key===first.sport&&String(box.id)===String(first.eventId)&&
-      Date.parse(box.commence_time)===Date.parse(first.eventStart);
+    const exact=matchesFinalEvent(box,first);
     grading.lookup=!box?"unavailable":!exact?"event_mismatch":
       box.status==="final"?"final":["cancelled","canceled"].includes(box.status)?"cancelled":"not_final";
     const diagnostic={};

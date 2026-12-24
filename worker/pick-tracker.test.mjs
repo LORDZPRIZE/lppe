@@ -498,3 +498,15 @@ test("exact NBA finals can settle a rebound split from total and complement only
      assert.equal(run([total,part],patch).result,"pending");
  }
 });
+
+test("finals and cancellations require an explicit event-time offset",()=>{
+ const at=now+7*3600000;
+ for(const status of ["final","cancelled"]){
+  const row={...offer,capturedAt:now,result:"pending"};
+  settle(row,{...box,status,commence_time:offer.eventStart.slice(0,-1)},at);
+  assert.equal(row.result,"pending");
+  const local=new Date(Date.parse(offer.eventStart)-8*3600000).toISOString().replace("Z","-08:00");
+  settle(row,{...box,status,commence_time:local},at);
+  assert.equal(row.result,status==="final"?"win":"void");
+ }
+});
