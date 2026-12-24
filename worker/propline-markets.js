@@ -73,7 +73,8 @@ export function mappedStat(sport,market) {
 }
 export const signedStat=(sport,market)=>typeof sport==="string"&&sport.startsWith("football_")&&
   // Longest rush/reception can be negative when every recorded play lost yards.
-  ["Passing yards","Rushing yards","Receiving yards","Passing + rushing yards","Rushing + receiving yards","Longest rush","Longest reception"].includes(market);
+  (["Passing yards","Rushing yards","Receiving yards","Passing + rushing yards","Rushing + receiving yards","Longest rush","Longest reception"].includes(market)||
+   (sport==="football_nfl"&&market==="Longest completion"));
 // The registered final-box markets have discrete official stat units.
 // Fractional yards, receptions, shot counts and other counting stats are
 // malformed; football sacks alone can be credited in half-sack increments.
