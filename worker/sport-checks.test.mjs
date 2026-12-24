@@ -176,3 +176,21 @@ test("exact NBA offensive and defensive splits supply historical rebound windows
   for(const patch of [{rebounds:3},{offensive_rebounds:null},{defensive_rebounds:-1},{defensive_rebounds:1.5}])
     assert.equal(count([{...games[0],stats:{...games[0].stats,...patch}},...games.slice(1)]),19);
 });
+
+test("a competing same-name roster ID cannot clear a player for that game",()=>{
+  const offer={...line,playerId:"p1"};
+  const team=roster.games[0].teams[0];
+  const player={...team.players[0],player_id:"p1"};
+  const competing={...player,player_id:"p2"};
+  const game=players=>({event_id:"game",teams:[{...team,players}]});
+  const check=(games,records=[])=>confirmed(offer,{games},{...injuries,records},now);
+  const clearance={eventId:"game",athlete:line.player,athleteId:"p1",team:"ABC",
+    status:"Active",statusCategory:"active",sourceUpdatedAt:iso(-5000)};
+  for(const players of [[player,competing],[competing,player]]){
+    assert.equal(check([game(players)]).reason,"player_id_conflict");
+    assert.equal(check([game(players)],[clearance]).reason,"player_id_conflict");
+  }
+  assert.equal(check([game([player,{...competing,status:"scratched"}])]).reason,"availability_hold");
+  assert.ok(check([game([player,{...competing,player_id:null}])]).until>now);
+  assert.ok(check([game([player]),{...game([competing]),event_id:"other"}]).until>now);
+});

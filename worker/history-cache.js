@@ -7,7 +7,7 @@ const identity=c=>JSON.stringify([c.sport,String(c.line.eventId??""),String(c.li
 const playerKey=(sport,id,name)=>id!=null&&String(id)&&normal(name)?JSON.stringify([sport,String(id),normal(name)]):null;
 const lookupKey=c=>playerKey(c.sport,c.line.playerId,c.line.player);
 const verifiedKey=log=>playerKey(log.sport_key,log.player_id,log.player_name);
-const validLog=(log,c)=>Array.isArray(log?.games)&&log.sport_key===c.sport&&
+const validLog=(log,c)=>!log?.failure&&Array.isArray(log?.games)&&log.sport_key===c.sport&&
   normal(log.player_name)===normal(c.line.player)&&(!log.player_id||!c.line.playerId||String(log.player_id)===String(c.line.playerId));
 // Keep a bounded rolling research sample in the existing cache write.
 // Never extend the six-hour eligibility of a log or use old games to qualify.
@@ -16,7 +16,7 @@ function rollingResearchWindows(samples,line,sport,log,club,now) {
      log.sport_key!==sport || normal(log.player_name)!==normal(line.player)) return;
   const stat=statFor({...line,sport});
   const k=JSON.stringify([sport,String(line.playerId),normal(line.player),clubKey(line.league,club),line.period,stat]);
-  const fresh=new Map(),dnp=new Set(),unknownClub=[];
+  const fresh=new Map(),dnp=new Set(),incomplete=[];
   for(const g of log.games) {
     if(!g||typeof g!=="object")continue;
     if(String(g.event_id)===String(line.eventId)||g.status!=="final"||
@@ -30,13 +30,14 @@ function rollingResearchWindows(samples,line,sport,log,club,now) {
     if(!(t<now && t<Date.parse(line.eventStart))||now-t>180*86400000)continue;
     const id=String(g.event_id);
     if(g.did_not_play===true||g.played===false){if(fresh.has(id))return;dnp.add(id);continue;}
-    if(!team){unknownClub.push([id,t]);continue;}
-    const v=historyValue(g,line,sport);
-    if(!Number.isFinite(v)||dnp.has(id)||fresh.has(id)&&(fresh.get(id)[0]!==t||fresh.get(id)[1]!==v))return;
+    const v=team?historyValue(g,line,sport):undefined;
+    if(!Number.isFinite(v)){incomplete.push([id,t]);continue;}
+    if(dnp.has(id)||fresh.has(id)&&(fresh.get(id)[0]!==t||fresh.get(id)[1]!==v))return;
     fresh.set(id,[t,v]);
   }
-  // Never let the rolling cache bridge a gap rejected by same-team rates.
-  if(!fresh.size||unknownClub.some(([id,t])=>fresh.get(id)?.[0]!==t))return;
+  // Only a complete duplicate for the same event and time can fill a gap
+  // in the current response. The older rolling cache cannot fill it.
+  if(!fresh.size||incomplete.some(([id,t])=>fresh.get(id)?.[0]!==t))return;
   const prior=samples.get(k)??[];
   const times=[...fresh.values()].map(([t])=>t),oldest=Math.min(...times),newest=Math.max(...times);
   const priorTimes=prior.map(([,v])=>v[0]),priorOldest=Math.min(...priorTimes),priorNewest=Math.max(...priorTimes);

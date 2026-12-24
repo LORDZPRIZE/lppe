@@ -379,3 +379,10 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 
 - Reproduced a provider response marked failed that also contained a matching final. The tracker reported the lookup unavailable but wrote one grade. It now discards the failed response before grading or caching. Existing lookup budgets and event cooldowns still apply.
 - Regression failed on the previous revision and passes after the fix. Production grading recovery still requires verified final evidence. Certification remains 6/94.
+
+## Dec 23 – Exact identity, history and collector diagnostics
+
+- Base a662135 matched the live Worker. The 19:15 PT full publication reached grading and the six sports that previously failed at cooldown read all had checked odds observations. The older failure's cause remains unverified. Classify bounded resource and storage failures per shard without exposing raw exceptions or changing quota behavior.
+- #7 game rosters with competing same-name IDs cannot confirm participation. #25 reject failed history responses and merge exact dated duplicates before checking rolling sample completeness. #42/#43 reject failure-marked records already present in the game-log cache before grading.
+- Baseline paper archive had 944 graded, 397 pending and 15 overdue. The timestamped 445 had 268 resolved, 177 pending, and zero reopened. Of 226 newly due, six settled. The original 216 remain unlinked. The 19:30 targeted publication shared zero of the 54 previous supplemental exact sides, so it cannot establish history or confirmation gains.
+- No paid provider reads, grade backfills or model promotion. Certification remains 6/94 pending production evidence.

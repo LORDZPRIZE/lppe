@@ -56,7 +56,7 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
     const failure=row.collectorFailure;
     if(kind==="odds" && row.status==="collector failed" &&
        ["readCooldown","local","remote","writeCooldown","merge"].includes(failure?.stage) &&
-       ["type","range","syntax","timeout","other"].includes(failure?.kind))
+       ["type","range","syntax","timeout","other","resource_limit","storage_limit"].includes(failure?.kind))
       byKind[kind].collectorFailure={stage:failure.stage,kind:failure.kind};
     latest.set(sport,byKind);
   }

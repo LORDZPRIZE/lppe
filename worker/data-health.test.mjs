@@ -123,6 +123,10 @@ test("health rejects untrusted collector details and clears failures on a later 
  const board={coverageChecks:[row]};
  const read=async()=> (await dataHealth({PRIZEPICKS_BOARD:new Map([["free-board/v1",board]])},[],now)).sports[0].odds;
  assert.deepEqual((await read()).collectorFailure,{stage:"remote",kind:"other"});
+ for(const kind of ["resource_limit","storage_limit"]){
+  row.collectorFailure.kind=kind;
+  assert.deepEqual((await read()).collectorFailure,{stage:"remote",kind});
+ }
  row.collectorFailure.stage="secret-url";
  assert.equal((await read()).collectorFailure,undefined);
  row.collectorFailure.stage="remote";
