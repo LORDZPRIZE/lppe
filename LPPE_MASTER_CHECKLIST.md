@@ -401,3 +401,7 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 
 - Production baseline on b51670c: 961 graded, 380 pending, 15 overdue. Of those, 11 forecasts share a retained event ID and sport but differ on start time, three have no retained final, and one exact box lacks the player.
 - Group differing starts into bounded offset bands and flag multiple candidate starts separately. A retained athlete conflict is now reported as a conflict rather than a missing player. No public identifiers, additional provider reads, workload changes or relaxed grading joins. A timing band is diagnostic only. Certification stays 6/94.
+
+### Private verification of overdue event times
+
+Use the offline audit on a private SQLite snapshot of the paper archive and a private JSON snapshot of the tracker. Run `node scripts/audit-final-starts.mjs <paper.sqlite> <tracker.json>` in a private workspace. Its output contains internal event IDs and must stay private. Match the original and retained start to authoritative event schedule history before considering any replay. The command only reads the snapshots and does not modify forecasts or settlements.
