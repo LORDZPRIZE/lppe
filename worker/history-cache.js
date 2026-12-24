@@ -11,37 +11,53 @@ const validLog=(log,c)=>!log?.failure&&Array.isArray(log?.games)&&log.sport_key=
   normal(log.player_name)===normal(c.line.player)&&(!log.player_id||!c.line.playerId||String(log.player_id)===String(c.line.playerId));
 // Keep a bounded rolling research sample in the existing cache write.
 // Never extend the six-hour eligibility of a log or use old games to qualify.
-function rollingResearchWindows(samples,line,sport,log,club,now) {
+function rollingResearchWindows(samples,line,sport,log,club,now,allowExtend=true) {
   if(!line.playerId || String(line.playerId)!==String(log.player_id) || !club ||
      log.sport_key!==sport || normal(log.player_name)!==normal(line.player)) return;
   const stat=statFor({...line,sport});
   const k=JSON.stringify([sport,String(line.playerId),normal(line.player),clubKey(line.league,club),line.period,stat]);
+  const prior=samples.get(k)??[],priorIndex=new Map(prior);
+  // Persist the withdrawal of a stale segment. Merely declining to extend
+  // on this scan leaves it available to a later shorter provider response
+  // that omits the disputed final.
+  const invalidate=()=>{samples.delete(k);};
   const fresh=new Map(),dnp=new Set(),incomplete=[];
   for(const g of log.games) {
     if(!g||typeof g!=="object")continue;
     if(String(g.event_id)===String(line.eventId)||g.status!=="final"||
        !["regular","postseason","play_in"].includes(g.season_type))continue;
     const team=clubKey(line.league,g.team_abbr);
-    if(team&&team!==clubKey(line.league,club))continue;
     const t=typeof g.commence_time==="string" && /(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time)?Date.parse(g.commence_time):NaN;
+    const id=String(g.event_id??"");
+    if(team&&team!==clubKey(line.league,club)){
+      // A different-club game is normally outside this rolling sample. An
+      // explicit contradiction of an already retained event is different.
+      if(priorIndex.has(id)&&Number.isFinite(t)&&t<Math.min(now,Date.parse(line.eventStart)))return invalidate();
+      continue;
+    }
     // An explicitly incomplete current final cannot be bridged with older
     // cached statistics. Explicit DNP is not a played game.
-    if(!g.event_id||!Number.isFinite(t))return;
+    if(!g.event_id||!Number.isFinite(t))return invalidate();
     if(!(t<now && t<Date.parse(line.eventStart))||now-t>180*86400000)continue;
-    const id=String(g.event_id);
-    if(g.did_not_play===true||g.played===false){if(fresh.has(id))return;dnp.add(id);continue;}
+    if(g.did_not_play===true||g.played===false){if(fresh.has(id))return invalidate();dnp.add(id);continue;}
     const v=team?historyValue(g,line,sport):undefined;
     if(!Number.isFinite(v)){incomplete.push([id,t]);continue;}
-    if(dnp.has(id)||fresh.has(id)&&(fresh.get(id)[0]!==t||fresh.get(id)[1]!==v))return;
+    if(dnp.has(id)||fresh.has(id)&&(fresh.get(id)[0]!==t||fresh.get(id)[1]!==v))return invalidate();
     fresh.set(id,[t,v]);
   }
   // Only a complete duplicate for the same event and time can fill a gap
   // in the current response. The older rolling cache cannot fill it.
-  if(!fresh.size||incomplete.some(([id,t])=>fresh.get(id)?.[0]!==t))return;
-  const prior=samples.get(k)??[];
+  if(incomplete.some(([id,t])=>fresh.get(id)?.[0]!==t))return invalidate();
+  const agrees=(pair,t,v)=>pair?.[0]===t&&pair[1]===v;
+  // Even an exact log with fewer than five usable games can withdraw an
+  // earlier stat, time or participation observation. It cannot seed or
+  // extend a research window until the ordinary current-sample gate passes.
+  if(!allowExtend||!fresh.size){
+    if(prior.some(([id,[t,v]])=>dnp.has(id)||fresh.has(id)&&!agrees(fresh.get(id),t,v)))invalidate();
+    return;
+  }
   const times=[...fresh.values()].map(([t])=>t),oldest=Math.min(...times),newest=Math.max(...times);
   const priorTimes=prior.map(([,v])=>v[0]),priorOldest=Math.min(...priorTimes),priorNewest=Math.max(...priorTimes);
-  const priorIndex=new Map(prior),agrees=(pair,t,v)=>pair?.[0]===t&&pair[1]===v;
   // One agreeing game is not enough if either observed sample omits a
   // known played game inside their overlapping date ranges. Do not invent
   // a consecutive extended window by jumping over that known gap.
@@ -248,23 +264,22 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     if(!canLookup(c) && (!shared || shared!==verifiedKey(item.log) || offer.books<2))continue;
     if(!seen.has(requestKey)) reused++;
     const history=historyCheck(line,item.log,sport,now,availability.club);
-    if(history.rates && history.games>=5) {
-      // A player without lineup clearance can still have unambiguous
-      // historical team evidence. Require every final to agree on one
-      // matchup club. Never assign this club to availability or the model.
-      let researchClub=availability.club;
-      if(!researchClub && availability.reason==="availability_unverified" &&
-         ["NBA","NFL"].includes(line.league) && line.team && line.opponent) {
-        const clubs=new Set(item.log.games.filter(g=>g?.status==="final").map(g=>clubKey(line.league,g.team_abbr)));
-        const [only]=clubs;
-        if(only && clubs.size===1)
-          researchClub=[line.team,line.opponent].find(team=>clubKey(line.league,team)===only);
-      }
-      const extensions=rollingResearchWindows(samples,line,sport,item.log,researchClub,now)??[];
-      // Preserve the exact current-log rates and model sample. Only fill
-      // additional research windows proven by overlapping same-club finals.
-      for(const window of extensions)if(!history.rates.some(w=>w.n===window.n))history.rates.push(window);
+    // A player without lineup clearance can still have unambiguous
+    // historical team evidence. Require every final to agree on one
+    // matchup club. Never assign this club to availability or the model.
+    let researchClub=availability.club;
+    if(!researchClub && availability.reason==="availability_unverified" &&
+       ["NBA","NFL"].includes(line.league) && line.team && line.opponent) {
+      const clubs=new Set(item.log.games.filter(g=>g?.status==="final").map(g=>clubKey(line.league,g.team_abbr)));
+      const [only]=clubs;
+      if(only && clubs.size===1)
+        researchClub=[line.team,line.opponent].find(team=>clubKey(line.league,team)===only);
     }
+    const canExtend=!!history.rates&&history.games>=5;
+    // Inspect exact newer evidence for withdrawals even when it does not
+    // have enough games to extend the rolling research sample.
+    const extensions=rollingResearchWindows(samples,line,sport,item.log,researchClub,now,canExtend)??[];
+    if(canExtend)for(const window of extensions)if(!history.rates.some(w=>w.n===window.n))history.rates.push(window);
     if(history.research) {
       Object.assign(offer,history.research);
       delete history.research;
