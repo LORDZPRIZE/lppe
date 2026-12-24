@@ -374,3 +374,8 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 - #7, #25, #42 and #43: reproduced an NHL candidate missing sides aborting shared history enrichment after collection, before grading. Validate exact row, tier and direction inside the existing per-sport rollback. All nine dispatches and grading now complete in the fixture with NHL marked merge/type. No attribution to prior live failures.
 - A coordinator reset or rejected full KV publication previously left no failure evidence in data health. The scheduler records a bounded failure stage, category and slot separately for 24 hours. One optional KV read per data-health request and one KV write per failed full attempt, zero additional provider calls. Compare lastFullFailure against the intended slot, never infer recovery from its absence.
 - 73 focused, 641 full Node and two Python tests passed locally. Check full scan, scheduled grading and exact cohort separately after deploy. 6/94 certified.
+
+## Dec 23 – Failed grading responses (#42–43)
+
+- Reproduced a provider response marked failed that also contained a matching final. The tracker reported the lookup unavailable but wrote one grade. It now discards the failed response before grading or caching. Existing lookup budgets and event cooldowns still apply.
+- Regression failed on the previous revision and passes after the fix. Production grading recovery still requires verified final evidence. Certification remains 6/94.
