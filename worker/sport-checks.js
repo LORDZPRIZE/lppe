@@ -101,11 +101,11 @@ function inMatchup(line,club) {
 // Validate the envelope before a roster can supply positive participation
 // evidence or be used by a collector. Persist only a coarse diagnostic code
 // for malformed responses, not raw invalid provider data.
-const rosterIssues=new Set(["games_missing","games_not_array","event_rows_invalid","team_rows_invalid","player_rows_invalid"]);
+const rosterIssues=new Set(["games_missing","games_not_array","event_rows_invalid","team_rows_invalid","player_rows_invalid","failed_with_games"]);
 export function rosterPayloadIssue(roster) {
   if(roster==null)return null;
   if(roster?.failure==="lineup_malformed")return rosterIssues.has(roster.malformedField)?roster.malformedField:"games_missing";
-  if(roster?.failure&&!Object.hasOwn(roster,"games"))return null;
+  if(roster?.failure)return Object.hasOwn(roster,"games")?"failed_with_games":null;
   if(!Object.hasOwn(roster,"games"))return "games_missing";
   if(!Array.isArray(roster.games))return "games_not_array";
   const row=x=>x!=null&&typeof x==="object"&&!Array.isArray(x);

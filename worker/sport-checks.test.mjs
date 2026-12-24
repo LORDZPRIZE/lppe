@@ -194,3 +194,11 @@ test("a competing same-name roster ID cannot clear a player for that game",()=>{
   assert.ok(check([game([player,{...competing,player_id:null}])]).until>now);
   assert.ok(check([game([player]),{...game([competing]),event_id:"other"}]).until>now);
 });
+
+test("a failed roster response cannot confirm players from its embedded games",()=>{
+ assert.ok(confirmed(line,roster,injuries,now).until>now);
+ const failed={...roster,failure:"provider_unavailable"};
+ assert.equal(confirmed(line,failed,injuries,now).detail,"lineup_malformed");
+ assert.equal(confirmed(line,{failure:"provider_unavailable"},injuries,now).detail,"lineup_request_failed");
+ assert.equal(confirmed(line,failed,{...injuries,records:[{athlete:line.player,statusCategory:"out"}]},now).reason,"availability_hold");
+});

@@ -405,3 +405,7 @@ Scheduled supplemental two-book Standard comparisons use exact same player/event
 ### Private verification of overdue event times
 
 Use the offline audit on a private SQLite snapshot of the paper archive and a private JSON snapshot of the tracker. Run `node scripts/audit-final-starts.mjs <paper.sqlite> <tracker.json>` in a private workspace. Its output contains internal event IDs and must stay private. Match the original and retained start to authoritative event schedule history before considering any replay. The command only reads the snapshots and does not modify forecasts or settlements.
+
+### Item #7 – Reject failed roster payloads with embedded games
+
+Reproduced a provider failure whose embedded roster still confirmed an athlete. Treat that contradictory response as malformed in collection and confirmation. Plain failed responses keep their existing handling, and an independent adverse report still blocks the player. No added provider reads. Fresh scheduled participation evidence remains required for certification.
