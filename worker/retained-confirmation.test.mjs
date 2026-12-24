@@ -74,3 +74,25 @@ test("scheduled lineup reuse preserves the athlete club and rejects a conflictin
   assert.equal(rows[1].confirmedUntil,undefined);
   assert.ok(rows[1].blockers.includes("player_id_conflict"));
 });
+
+test("scheduled retained NBA side may use fresh exact official clearance with a compatible general positive report",async t=>{
+  t.mock.method(globalThis,"fetch",()=>assert.fail("provider call"));
+  const nba={...offer,sport:"basketball_nba",league:"NBA",team:"BOS",opponent:"MIA",
+    availabilityContext:{homeName:"Boston Celtics",awayName:"Miami Heat"}};
+  const general={athlete:nba.player,athleteId:nba.playerId,team:"BOS",status:"Available",statusCategory:"available"};
+  const official={...general,official:{status:"Available",game:nba.eventStart,at:iso(-2000)}};
+  const env=(records)=>({PRIZEPICKS_BOARD:{get:async key=>key.startsWith("availability/live/v1/")?
+    {observedAt:iso(-1000),reports:{nba:{status:"ok",records}}}:null}});
+  const rows=[nba];
+  await recheckRetainedAvailability(env([general,official]),rows,now,new Set(rows));
+  assert.equal(rows[0].confirmedUntil,now+1798000);
+  assert.equal(rows[0].clearance,"NBA official available");
+  assert.ok(rows[0].blockers.includes("full_reassessment_required"));
+  assert.equal(rows[0].score,undefined);
+  const readOnly=[nba];await recheckRetainedAvailability(env([general,official]),readOnly,now);
+  assert.equal(readOnly[0].confirmedUntil,undefined);
+  for(const records of [[general],[official,{...general,team:"MIA"}],[official,{...general,status:"Out",statusCategory:"out"}]]){
+    const blocked=[nba];await recheckRetainedAvailability(env(records),blocked,now,new Set(blocked));
+    assert.equal(blocked[0].confirmedUntil,undefined);
+  }
+});

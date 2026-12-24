@@ -304,3 +304,16 @@ test("unconfirmed exact one-club history extends research only with overlapping 
   assert.deepEqual(await run([{...games[0],team_abbr:"MIA"},...games.slice(1,5)]),[5]);
   assert.deepEqual(await run([{...games[0],stats:{points:99}},...games.slice(1,5)]),[5]);
 });
+
+test("exact current official clearance is not hidden by a compatible general positive record",()=>{
+  const general={athlete:line.player,athleteId:line.playerId,team:"Boston Celtics",status:"Available",statusCategory:"available"};
+  const check=records=>confirmed(line,null,{status:"ok",observedAt:iso(-1000),records},now);
+  assert.equal(check([declaration,general]).source,"NBA official available");
+  assert.equal(check([general,declaration]).until,now+1790000);
+  assert.equal(check([general]).until,undefined);
+  for(const patch of [{athleteId:"43"},{athlete:"Other Person"},{team:"MIA"},
+    {status:"Questionable",statusCategory:"questionable"},
+    {official:{...declaration.official,game:iso(3600000)}}]){
+    assert.equal(check([declaration,{...general,...patch}]).until,undefined);
+  }
+});
