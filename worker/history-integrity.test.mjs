@@ -98,3 +98,63 @@ test("a complete duplicate fills only its exact timestamp in a last-N window",()
    assert.deepEqual(sample.rates.map(r=>r.n),[5]);
  }
 });
+
+test("older rolling windows cannot resurrect a final invalidated by a later incomplete or contradictory log",async t=>{
+ const {enrich}=await import("./history-cache.js");
+ t.mock.timers.enable({apis:["Date"],now});
+ const games=Array.from({length:30},(_,i)=>({...rows[0],event_id:String(i+1),
+   commence_time:new Date(now-(i+1)*86400000).toISOString()}));
+ const log={sport_key:sport,player_name:line.player,player_id:"42",games};
+ const cachedKey=JSON.stringify([sport,line.eventId,line.playerId,"testathlete"]);
+ const make=()=>({line:{...line,id:"offer"},sport,offer:{books:2,blockers:["history_unverified"]},
+   price:{score:.63,prices:[{more:.63},{more:.63}],spread:.01,until:now+600000},
+   availability:{club:"BKN",until:now+600000}});
+ const gap={...games[7],played:true,stats:{}};
+ const cases=[
+   ["incomplete final after seven usable games",[...games.slice(0,7),gap]],
+   ["incomplete final in short response",[...games.slice(0,3),gap]],
+   ["explicit DNP in short response",[...games.slice(0,3),{...games[7],played:false}]],
+   ["conflicting duplicate in short response",[...games.slice(0,3),{...games[1],stats:{rebounds:4}}]],
+   ["changed club for previously cached event",[...games.slice(0,3),{...games[7],team_abbr:"MIA"}]],
+   ["changed stat for a previously cached event",games.slice(0,3).map((g,i)=>i===1?{...g,stats:{rebounds:4}}:g)]
+ ];
+ for(const [name,disputed] of cases){
+   let cache=[[cachedKey,{time:now-3000,log}]];
+   const kv={get:async()=>cache,put:async(k,value)=>{assert.equal(k,"free-history/v1");cache=JSON.parse(value);}};
+   const run=async()=>{
+     const c=make(),r=await enrich([c],kv,()=>assert.fail("no provider lookup"),now,0);
+     assert.equal(r.calls,0);
+     return c.offer.history?.rates?.map(w=>w.n)??[];
+   };
+   const replace=(sample,stamp)=>{cache=[[cachedKey,{time:stamp,log:{...log,games:sample}}],...cache.filter(([k])=>k==="rolling")];};
+   assert.deepEqual(await run(),[5,10,15,20,30],name);
+   // A newer exact correction or incomplete final must revoke stale extension.
+   replace(disputed,now-2000);
+   await run();
+   // A later short response omits the disputed older game (or contains
+   // the original value again for one recent game). Neither proves a full
+   // 30-game window, so the earlier cached segment must not reappear.
+   replace(games.slice(0,5),now-1000);
+   assert.deepEqual(await run(),[5],name);
+   assert.equal(cache.find(([k])=>k===cachedKey)[1].time,now-1000,name);
+   // A genuinely complete new exact response can rebuild the window.
+   replace(games,now-500);
+   assert.deepEqual(await run(),[5,10,15,20,30],name);
+ }
+});
+
+test("invalidating one rolling athlete-market-club segment preserves independent samples",()=>{
+ const games=Array.from({length:30},(_,i)=>({...rows[0],event_id:String(i+1),
+   commence_time:new Date(now-(i+1)*86400000).toISOString()}));
+ const samples=new Map(),other={...line,player:"Other Athlete",playerId:"43"};
+ const run=(l,gs)=>rollingRates(samples,l,sport,{sport_key:sport,player_name:l.player,player_id:l.playerId,games:gs},"BKN",now);
+ assert.equal(run(line,games).n,30);
+ assert.equal(run(other,games).n,30);
+ assert.equal(samples.size,2);
+ const bad=games.map((g,i)=>i===7?{...g,stats:{}}:g);
+ assert.equal(run(line,bad),undefined);
+ assert.equal(samples.size,1);
+ assert.equal(run(other,games.slice(0,5)).n,30);
+ assert.equal(run(line,games.slice(0,5)),undefined);
+ assert.equal(run(line,games).n,30);
+});
