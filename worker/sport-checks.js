@@ -166,6 +166,10 @@ export function confirmed(line,roster,injuries,now) {
   if(entries.some(({player})=>[player.role,player.status].some(adverseDesignation)))
     return {reason:"availability_hold",detail:"roster_hold"};
   const exact=entries.filter(({player})=>line.playerId && String(line.playerId)===String(player.player_id));
+  // A same-name row with a competing ID makes this game ambiguous.
+  // ID-less duplicates do not outweigh an exact match, but their holds still apply.
+  if(exact.length && entries.some(({player})=>String(player.player_id??"").trim() &&
+     String(player.player_id)!==String(line.playerId))) return {reason:"player_id_conflict"};
   // Providers can repeat the same lineup row in a payload.
   // Collapse only identical, exact-ID declarations; disagreeing
   // clubs, roles, statuses, timestamps or other same-name IDs stay ambiguous.

@@ -283,6 +283,7 @@ test("cached game log recovery rejects stale, ambiguous, wrong-time and previous
  const log={sport_key:offer.sport,player_id:offer.playerId,player_name:offer.player,games:[game]};
  const key=JSON.stringify([offer.sport,"next",offer.playerId,"fixtureplayer"]);
  const withLog=(l=log,time=at-1)=>new Map([["free-history/v1",[[key,{time,log:l}]]]]);
+ assert.equal((await recoverFromGameLogs(d,withLog({...log,failure:"unavailable"}),[],at,settle)).saved,0);
  for(const kv of [
    withLog(log,at-6*3600000),withLog({...log,player_id:"other"}),withLog({...log,player_name:"Another Player"}),
    withLog({...log,games:[{...game,commence_time:iso(3600001)}]}),

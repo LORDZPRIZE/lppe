@@ -619,7 +619,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         offers.length=offerStart;
         candidates.length=candidateStart;
         // Never log exception text, provider payloads, URLs or arbitrary error names.
-        const kind=error instanceof TypeError?"type":error instanceof RangeError?"range":
+        const classified=classifyScanError(error);
+        const kind=classified!=="other"?classified:error instanceof TypeError?"type":error instanceof RangeError?"range":
           error instanceof SyntaxError?"syntax":error instanceof DOMException&&error.name==="TimeoutError"?"timeout":"other";
         console.log("Free board collector failure",JSON.stringify({league,slot,stage,kind}));
         collectorFailures.set(sport,{stage,kind});

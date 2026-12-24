@@ -611,7 +611,7 @@ test("failed NBA shards leave no partial odds or roster evidence and log only bo
     const get=f.storage.get.bind(f.storage),put=f.storage.put.bind(f.storage);
     let rejectRead=false;
     f.storage.get=k=>{
-      if(rejectRead&&k==="propLineResume"){rejectRead=false;throw Error("private detail");}
+      if(rejectRead&&k==="propLineResume"){rejectRead=false;throw Error("Too many subrequests: private detail");}
       return get(k);
     };
     f.storage.put=(k,v)=>{
@@ -641,6 +641,33 @@ test("failed NBA shards leave no partial odds or roster evidence and log only bo
     const failure=entries.find(([name])=>name==="Free board collector failure");
     assert.ok(failure,stage);
     assert.equal(JSON.parse(failure[1]).stage,stage==="badIndex"?"merge":stage);
+    if(stage==="readCooldown"){
+      const failed=board.coverageChecks.find(x=>x.collectorFailure?.stage==="readCooldown");
+      assert.deepEqual(failed?.collectorFailure,{stage:"readCooldown",kind:"resource_limit"});
+    }
   }
   assert.equal(network.mock.callCount(),0);
+});
+
+test("failed game logs cannot supply history from a lookup or the retained cache",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const key=JSON.stringify([sport,event,id,"fixtureplayer"]);
+ const bad={...log,failure:"provider_http_503"};
+ const candidate=()=>({offer:{books:2,blockers:["history_unverified"]},sport,
+   line:{league:"NHL",player,playerId:id,eventId:event,eventStart:start,market:quote.market,period:"Full game",
+     id:"projection",line:2.5,sides:[{side:"more",tier:"standard"}]},
+   price:{score:.64,spread:.02,until:now+60000,prices:[{more:.64},{more:.64}]},
+   availability:{club:"BOS",until:now+60000}});
+ const mem=new Map();
+ const store={get:async k=>mem.get(k),put:async(k,v)=>mem.set(k,JSON.parse(v))};
+ const fresh=candidate();
+ const result=await enrich([fresh],store,async()=>bad,now,1);
+ assert.equal(result.calls,1);
+ assert.equal(fresh.offer.history,undefined);
+ assert.ok(fresh.offer.blockers.includes("provider_http_503"));
+ assert.ok(!mem.get("free-history/v1")?.some(([id])=>id===key));
+ mem.set("free-history/v1",[[key,{time:now-1000,log:bad}]]);
+ const retained=candidate();
+ await enrich([retained],store,()=>assert.fail("unexpected provider lookup"),now,0);
+ assert.equal(retained.offer.history,undefined);
 });

@@ -127,7 +127,7 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle){
     let id;
     try{id=JSON.parse(entry[0]);}catch{continue;}
     const item=entry[1],log=item?.log;
-    if(!Array.isArray(id)||id.length!==4||!id[2]||!normal(id[3])||
+    if(log?.failure||!Array.isArray(id)||id.length!==4||!id[2]||!normal(id[3])||
        !Number.isFinite(item?.time)||item.time>now||now-item.time>=6*3600000||
        !Array.isArray(log?.games)||log.games.length>30||log.sport_key!==id[0]||
        String(log.player_id)!==String(id[2])||normal(log.player_name)!==id[3])continue;

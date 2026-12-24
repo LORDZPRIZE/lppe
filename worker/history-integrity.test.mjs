@@ -71,3 +71,19 @@ test("same-team rates cannot skip a played final whose team is unknown",()=>{
  }
  assert.equal(rolling([...games.slice(0,7),{...games[7],played:false},...games.slice(8)]).n,30);
 });
+
+test("an exact dated duplicate repairs a missing-stat rolling slot in either order",()=>{
+ const games=Array.from({length:30},(_,i)=>({...rows[0],event_id:String(i+1),
+   commence_time:new Date(now-(i+1)*86400000).toISOString()}));
+ const missing={...games[7],stats:{}};
+ const rolling=(samples,games)=>rollingRates(samples,line,sport,
+   {sport_key:sport,player_name:line.player,player_id:42,games},"BKN",now);
+ for(const repaired of [[...games,missing],[missing,...games]]){
+   const samples=new Map();
+   assert.equal(rolling(samples,repaired)?.n,30);
+   assert.equal(rolling(samples,games.slice(0,8))?.n,30);
+ }
+ const wrongTime={...missing,commence_time:new Date(Date.parse(missing.commence_time)+1000).toISOString()};
+ assert.equal(rolling(new Map(),[...games,wrongTime]),undefined);
+ assert.equal(rolling(new Map(),games.map((g,i)=>i===7?missing:g)),undefined);
+});
