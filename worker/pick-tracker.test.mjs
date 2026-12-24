@@ -510,3 +510,49 @@ test("finals and cancellations require an explicit event-time offset",()=>{
   assert.equal(row.result,status==="final"?"win":"void");
  }
 });
+
+test("a scheduled final for an exact sibling start recovers pending rolling forecasts without regrading older results",async()=>{
+ const key="prop-tracker/v1",store=kv(),after=now+6*3600000;
+ const older={...offer,kind:"lean",consensus:.56,capturedAt:now,result:"pending"};
+ const sibling={...older,eventStart:iso(660000)};
+ const settled={...sibling,market:"Shots on goal",line:1.5,result:"loss",actual:0,gradedAt:after-1000};
+ const wrongPlayer={...sibling,playerId:"another",player:"Other Skater"};
+ const wrongEvent={...sibling,eventId:"another-event"};
+ await store.put(key,JSON.stringify({rows:[older,sibling,settled,wrongPlayer,wrongEvent],
+   topTenRows:[{...sibling,kind:"top_ten"}]}));
+ const snapshot={offers:[]},returned={...box,commence_time:sibling.eventStart};
+ let calls=0;
+ await track(store,snapshot,path=>{calls++;assert.equal(path,"hockey_nhl/events/evt1/stats");return returned;},after);
+ const state=await store.get(key);
+ assert.equal(calls,1);
+ assert.equal(state.rows[0].result,"pending");
+ assert.equal(state.rows[1].result,"win");
+ assert.equal(state.rows[1].actual,3);
+ assert.equal(state.topTenRows[0].result,"win");
+ assert.equal(state.rows[2].result,"loss");
+ assert.equal(state.rows[2].actual,0);
+ assert.equal(state.rows[2].gradedAt,after-1000);
+ assert.equal(state.rows[3].result,"pending");
+ assert.equal(state.rows[4].result,"pending");
+ assert.equal(state.settledHistory?.length??0,0);
+ assert.equal(snapshot.models.gradingQueue.lookup,"event_mismatch");
+ assert.equal(snapshot.models.gradingQueue.exactSiblingTrackerRecovered,2);
+ assert.equal(state.lastGradeRun.exactSiblingTrackerRecovered,2);
+ assert.equal(state.paperChecks[JSON.stringify([offer.sport,offer.eventId,Date.parse(sibling.eventStart)])],after);
+});
+
+test("sibling rolling recovery rejects wrong provider events, unqualified clocks, and non-final responses",async()=>{
+ const key="prop-tracker/v1",after=now+6*3600000;
+ const older={...offer,kind:"lean",consensus:.56,capturedAt:now,result:"pending"};
+ const sibling={...older,eventStart:iso(660000)};
+ for(const changes of [{id:"other"},{sport_key:"football_nfl"},{status:"in_progress"},{failure:"unavailable"},
+   {commence_time:sibling.eventStart.slice(0,-1)},{commence_time:iso(720000)}]){
+   const store=kv();await store.put(key,JSON.stringify({rows:[older,sibling]}));
+   const snapshot={offers:[]};let calls=0;
+   await track(store,snapshot,()=>{calls++;return {...box,commence_time:sibling.eventStart,...changes};},after);
+   const state=await store.get(key);
+   assert.equal(calls,1);
+   assert.equal(state.rows[1].result,"pending");
+   assert.equal(snapshot.models.gradingQueue.exactSiblingTrackerRecovered??0,0);
+ }
+});
