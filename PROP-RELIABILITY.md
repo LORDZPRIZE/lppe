@@ -314,3 +314,7 @@ Three targeted fixtures reproduced missing functionality on the base; 68/68 offl
 ### December 23 · Exact evidence and collector diagnostics
 
 Availability (1–7) vetoes competing same-name roster IDs for one game. History (31–37, 46–54) permits an exact dated duplicate to fill a missing statistic in research and rejects failure-marked logs. Grading (38–41) also rejects failure-marked logs already cached for replay. Collector diagnostics report bounded resource and storage failure categories. These repairs leave the existing free quotas and promotion rules in place. Live gains require a comparable scheduled sample.
+
+### December 23 · Cached final conflicts and overdue diagnostics
+
+Grading (38–41) preserves conflict vetoes for cached event boxes and game-log replay. The paper endpoint counts missing retained events separately from rejected exact boxes and same-ID boxes with a different start. No added provider reads or grading inferred from missing data.

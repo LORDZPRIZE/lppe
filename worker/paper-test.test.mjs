@@ -230,3 +230,15 @@ test("cached log cannot supersede a grade committed after selection",async t=>{
  assert.equal(sqlite.prepare("SELECT reason FROM pp_paper_latest_results").get().reason,"official");
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM pp_paper_settlements").get().n,1);
 });
+
+test("overdue final gaps separate invalid tuples, different starts and absent retained events",()=>{
+ const hour=3600000,time=start+100*hour,old=Date.parse(row.event_start);
+ const retained=(id,at,values)=>({key:JSON.stringify([row.sport,id,at]),sport:row.sport,eventId:id,start:at,observed:time-1,values});
+ const good=[["nhl:1","Example Player","shots_on_goal",5]];
+ const pending=["wrong-start","broken","absent","absent"].map((event_id,i)=>({...row,event_id,line:i+.5,result:null}));
+ const {grading}=report(pending,time,[retained("wrong-start",old+hour,good),retained("broken",old,[null])]);
+ assert.equal(grading.overdueCachedFinals.noFinal,4);
+ assert.deepEqual(grading.overdueFinalGaps,{
+   invalidExact:{events:1,forecasts:1},differentStart:{events:1,forecasts:1},notRetained:{events:1,forecasts:2}
+ });
+});

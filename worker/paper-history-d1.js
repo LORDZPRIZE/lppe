@@ -156,6 +156,7 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle){
     if(!events.has(box?.key)||!Array.isArray(box.values))continue;
     let valid=false;
     try {valid=!!cachedFinal(box,now);} catch { /* malformed retained tuple */ }
+    if(valid)for(const id of box.blockedPlayers??[])logs.set(playerKey(box.key,id),null);
     for(const tuple of box.values){
       if(!Array.isArray(tuple))continue;
       const [id,name,stat,value]=tuple,k=playerKey(box.key,id),item=logs.get(k);

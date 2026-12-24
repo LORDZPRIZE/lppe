@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {track} from "./pick-tracker.js";
-import {retainFinal,attachSettledHistory} from "./settled-history.js";
+import {settle,track} from "./pick-tracker.js";
+import {retainFinal,attachSettledHistory,cachedFinal} from "./settled-history.js";
 import {evidenceLines} from "../prop-panels.js";
 const hour=3600000,now=Date.parse("2026-12-17T21:00:00Z"),iso=t=>new Date(t).toISOString();
 const row=(eventId="g",extra={})=>({kind:"top_ten",sport:"basketball_nba",league:"NBA",eventId,playerId:"nba:123",player:"Player",
@@ -105,4 +105,23 @@ test("retained exact boxes repair pending rolling and confidence grades, never r
  assert.equal(s.confidenceStudy.events[0].baseline.result,"win");
  assert.equal(s.confidenceStudy.events[0].challenger.result,"loss");
  assert.equal(snapshot.models.gradingQueue.cachedTrackerRecovered,3);
+});
+
+test("cached replay preserves the veto from contradictory direct totals",()=>{
+ const r=row("g",{market:"Points + Rebounds + Assists",line:28.5});
+ const other=row("g",{playerId:"nba:456",player:"Teammate"});
+ const stats=[
+  stat({stat_value:22}),stat({stat_type:"rebounds",stat_value:6}),stat({stat_type:"assists",stat_value:7}),
+  stat({stat_type:"points_rebounds_assists",stat_value:32}),stat({stat_type:"points_rebounds_assists",stat_value:38}),
+  stat({player_id:other.playerId,player_name:other.player})
+ ];
+ const final=box(r,stats),state={};
+ settle(r,final,now);
+ assert.equal(r.result,"pending");
+ assert.equal(retainFinal(state,final,r,now),true);
+ const cached=cachedFinal(state.settledHistory[0],now);
+ settle(r,cached,now);
+ settle(other,cached,now);
+ assert.equal(r.result,"pending");
+ assert.equal(other.result,"win");
 });

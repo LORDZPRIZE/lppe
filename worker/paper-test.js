@@ -294,7 +294,9 @@ export function report(rows,now,settledHistory=null){
    coverage:due.length?1-pending.length/due.length:null};
  if(Array.isArray(settledHistory)){
    grading.cachedFinals=recoveryEvidence(pending,settledHistory,now,now,null,5*3600000);
-   grading.overdueCachedFinals=recoveryEvidence(pending,settledHistory,now,now,null);
+   grading.overdueFinalGaps=Object.fromEntries(["invalidExact","differentStart","notRetained"]
+     .map(reason=>[reason,{events:0,forecasts:0}]));
+   grading.overdueCachedFinals=recoveryEvidence(pending,settledHistory,now,now,null,undefined,grading.overdueFinalGaps);
  }
  return {grading,calibrationStudy:calibrationStudy(valid,now),model:propModelVersion,start,asOf:now,lastCapture:valid.at(-1)?.captured_at??null,rejected,disputed,tiers};
 }
