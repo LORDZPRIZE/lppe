@@ -239,6 +239,27 @@ test("overdue final gaps separate invalid tuples, different starts and absent re
  const {grading}=report(pending,time,[retained("wrong-start",old+hour,good),retained("broken",old,[null])]);
  assert.equal(grading.overdueCachedFinals.noFinal,4);
  assert.deepEqual(grading.overdueFinalGaps,{
-   invalidExact:{events:1,forecasts:1},differentStart:{events:1,forecasts:1},notRetained:{events:1,forecasts:2}
+   invalidExact:{events:1,forecasts:1},differentStart:{events:1,forecasts:1,byOffset:{
+     within15Minutes:{events:0,forecasts:0},within3Hours:{events:1,forecasts:1},
+     over3Hours:{events:0,forecasts:0},multipleStarts:{events:0,forecasts:0}
+   }},notRetained:{events:1,forecasts:2}
  });
+});
+
+test("overdue audit keeps ambiguous starts separate and recognizes retained player conflicts",()=>{
+ const hour=3600000,time=start+100*hour,old=Date.parse(row.event_start);
+ const make=(eventId,at,more={})=>({key:JSON.stringify([row.sport,eventId,at]),sport:row.sport,eventId,
+   start:at,observed:time-1,values:[["p2","Other Player","shots_on_goal",5]],...more});
+ const rows=["ambiguous","near","far","conflict"].map(event_id=>({...row,event_id,player_id:"p1",player:"Fixture Player",result:null}));
+ const {grading}=report(rows,time,[
+   make("ambiguous",old+hour),make("ambiguous",old+2*hour),make("near",old+60000),make("far",old+4*hour),
+   make("conflict",old,{blockedPlayers:["p1"]})
+ ]);
+ assert.deepEqual(grading.overdueFinalGaps.differentStart.byOffset,{
+   within15Minutes:{events:1,forecasts:1},within3Hours:{events:0,forecasts:0},
+   over3Hours:{events:1,forecasts:1},multipleStarts:{events:1,forecasts:1}
+ });
+ assert.equal(grading.overdueCachedFinals.otherConflict,1);
+ assert.equal(grading.overdueCachedFinals.noPlayer,0);
+ assert.equal(grading.overdueCachedFinals.ready,0);
 });
