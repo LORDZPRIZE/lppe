@@ -92,3 +92,24 @@ test("signed longest rush and reception preserve exact direct, retained and repl
  assert.equal(report(paper,clock).disputed,0);
  assert.equal(report(paper,clock).tiers.standard.forward.primary.losses,2);
 });
+
+test("NFL negative longest completion preserves a valid one-completion passing line while rejecting fractional yards",()=>{
+ const row={...past,market:"Longest completion",line:.5};
+ const stats=[s(row.playerId,row.player,"longest_completion",-1),s(row.playerId,row.player,"passing_yards",-1),
+  s(row.playerId,row.player,"passing_completions",1),s("espn:43","Teammate","receptions",3)];
+ assert.equal(historyValue({stats:{longest_completion:-1}},row,row.sport),-1);
+ assert.equal(historyValue({stats:{longest_completion:-1.5}},row,row.sport),undefined);
+ settle(row,final(row,stats),now);assert.equal(row.actual,-1);assert.equal(row.result,"loss");
+ const state={};assert.equal(retainFinal(state,final(row,stats),row,now-1000),true);
+ const archived=state.settledHistory[0];
+ assert.equal(cachedFinal(archived,now).stats.length,4);
+ const bad={...archived,values:archived.values.map(v=>v[2]==="longest_completion"?[...v.slice(0,3),-1.5]:v)};
+ assert.equal(cachedFinal(bad,now).stats.length,1);
+ const clock=start+20*hour;
+ const p={sport:row.sport,event_id:"longcompletion",market:row.market,tier:"standard",captured_at:start,
+  observed_at:iso(start-1),event_start:iso(start+1000),p:.6,side:"MORE",line:.5,books:3,rank:1,verified:0,actual:-1,result:"loss",graded_at:clock-1};
+ assert.equal(report([p],clock).disputed,0);
+ assert.equal(report([p],clock).tiers.standard.forward.primary.losses,1);
+ // No claim about unsigned CFB provider representation.
+ assert.equal(historyValue({stats:{longest_completion:-1}}, {...row,sport:"football_ncaaf",league:"CFB"},"football_ncaaf"),undefined);
+});
