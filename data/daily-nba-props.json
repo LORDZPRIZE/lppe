@@ -1,4 +1,236 @@
 {
-  "researchedAt": "2026-12-24T08:56:51-08:00",
-  "props": []
+  "researchedAt": "2026-12-25T11:51:10-08:00",
+  "props": [
+    {
+      "player": "Austin Reaves",
+      "market": "points",
+      "side": "PASS",
+      "line": 28.5,
+      "startAt": "2026-12-25T14:00:00-08:00",
+      "verification": "public",
+      "reason": "Doncic out; check redistributed shots and confirmed role. Selectable offer and probability unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "NBA injury report 01:15 ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Tyrese Maxey",
+      "market": "points",
+      "side": "PASS",
+      "line": 25.5,
+      "startAt": "2026-12-25T14:00:00-08:00",
+      "verification": "public",
+      "reason": "Embiid out; James probable; role uncertainty. Selectable offer and probability unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "NBA injury report 01:15 ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Jared McCain",
+      "market": "points + assists",
+      "side": "PASS",
+      "line": 17.5,
+      "startAt": "2026-12-25T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Thunder absences; editorial threshold may be stale; confirm minutes. Selectable offer and probability unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks editorial",
+          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-on-christmas-day-friday-december-25"
+        },
+        {
+          "label": "NBA injury report 01:15 ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Jamal Murray",
+      "market": "points + assists",
+      "side": "PASS",
+      "line": 30.5,
+      "startAt": "2026-12-25T19:30:00-08:00",
+      "verification": "public",
+      "reason": "Editorial threshold; verify current role and line. Selectable offer and probability unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks editorial",
+          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-on-christmas-day-friday-december-25"
+        },
+        {
+          "label": "NBA injury report 01:15 ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Shai Gilgeous-Alexander",
+      "market": "points",
+      "side": "PASS",
+      "line": 32.5,
+      "startAt": "2026-12-25T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Check usage redistribution and confirmed starters. Selectable offer and probability unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "NBA injury report 01:15 ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Isaiah Hartenstein",
+      "market": "rebounds",
+      "side": "PASS",
+      "line": 11.5,
+      "startAt": "2026-12-25T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Check frontcourt rotation and rebound chances. Selectable offer and probability unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "NBA injury report 01:15 ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Austin Reaves",
+      "market": "assists",
+      "side": "PASS",
+      "line": 6.5,
+      "startAt": "2026-12-25T14:00:00-08:00",
+      "verification": "public",
+      "reason": "Check potential assists without Doncic. Selectable offer and probability unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "NBA injury report 01:15 ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Nikola Jokić",
+      "market": "points",
+      "side": "PASS",
+      "line": 24.5,
+      "startAt": "2026-12-25T19:30:00-08:00",
+      "verification": "public",
+      "reason": "Check matchup and current minutes. Selectable offer and probability unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "NBA injury report 01:15 ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Jamal Murray",
+      "market": "assists",
+      "side": "PASS",
+      "line": 6.5,
+      "startAt": "2026-12-25T19:30:00-08:00",
+      "verification": "public",
+      "reason": "Check potential assists and teammate roles. Selectable offer and probability unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "NBA injury report 01:15 ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Stephen Curry",
+      "market": "points",
+      "side": "PASS",
+      "line": 27.5,
+      "startAt": "2026-12-25T19:30:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold: reported questionable elbow. Selectable offer and probability unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba"
+        },
+        {
+          "label": "NBA injury report 01:15 ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "LeBron James",
+      "market": "three-pointers made",
+      "side": "PASS",
+      "line": 1.5,
+      "startAt": "2026-12-25T14:00:00-08:00",
+      "verification": "public",
+      "reason": "Availability hold: probable back/sciatica; editorial threshold. Selectable offer and probability unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks editorial",
+          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-on-christmas-day-friday-december-25"
+        },
+        {
+          "label": "NBA injury report 01:15 ET",
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    }
+  ]
 }
