@@ -71,7 +71,8 @@ test("same-line movement uses a later pregame observation, not a different thres
 });
 test("entry estimates detect alias games, duplicated players and expired evidence",()=>{
  const b={...a,player:"Second",playerId:"2",team:"PHX",opponent:"SAC",eventId:"b"};
- const result=patch=>entryPayoutEstimate([a,{...b,...patch}],3,now);
+ const quotes=["fanduel","draftkings"].map(book=>({book,over:-150,under:150,at:iso(-1000)}));
+ const result=patch=>entryPayoutEstimate([{...a,quotes},{...b,quotes,...patch}],3,now);
  assert.equal(result({}).required,1/3);assert.ok(Math.abs(result({}).net-.08)<1e-9);
  assert.equal(result({confirmedUntil:now}).research,true);
  for(const patch of [{playerId:"1"},{player:"TEST ONE"},{team:"NYK"},{blockers:["availability_hold"]}])assert.ok(result(patch).error);

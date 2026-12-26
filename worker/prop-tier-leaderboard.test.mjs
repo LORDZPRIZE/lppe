@@ -94,7 +94,8 @@ test("UI renders each tier separately and filters old mixed payloads during depl
     assert.ok(html.includes('id="'+id+'"'));
 });
 test("manual payout analysis distinguishes hit rate from return and rejects stale, same-event or push lines",()=>{
-  const a=make("standard",0,.6),b=make("goblin",1,.8);
+  const price=(over,under)=>({quotes:["fanduel","draftkings"].map(book=>({book,over,under,at:iso(-1000)}))});
+  const a=make("standard",0,.6,price(-150,150)),b=make("goblin",1,.8,price(400,-400));
   const r=entryPayoutEstimate([a,b],2,now);
   assert.ok(Math.abs(r.probability-.48)<1e-12);
   assert.ok(Math.abs(r.breakEven-1/.48)<1e-12);
