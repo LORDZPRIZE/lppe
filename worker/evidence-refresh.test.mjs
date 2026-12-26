@@ -153,3 +153,46 @@ test("NFL alternation requires an actual recent same-sport roster turn",async()=
    assert.equal(targetedEvidence(prior,sport,slot,ledger),"roster");
  assert.equal(targetedEvidence({...prior,offers:[ready]},sport,slot,{[sport]:{kind:"roster",slot:slot-1800000}}),"roster");
 });
+
+
+test("a lone scheduled timeout revokes only the failed sport without renewing the board clock",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const f=setup("history",true,false),prior=f.mem.get("free-board/v1");
+ Object.assign(prior.offers[0],{score:.68,confirmedUntil:now+50000,clearance:"Confirmed starter",clearanceEvidenceAt:now-1000,expiresAt:now+50000,blockers:[]});
+ Object.assign(prior.offers[1],{score:.66,confirmedUntil:now+50000,expiresAt:now+50000});
+ const calls=[];
+ t.mock.method(globalThis,"fetch",()=>assert.fail("no additional provider requests"));
+ await collectFreeBoard(f.env,slot,()=>assert.fail(),f.db,"coverage",{collectSport:async({league})=>{
+   calls.push(league);return {report:"request timeout",offers:[],candidates:[],headroom:false};
+ }});
+ assert.deepEqual(calls,["nfl"]);
+ const board=f.mem.get("free-board/v1"),[failed,other]=board.offers;
+ assert.equal(board.checkedAt,prior.checkedAt);
+ assert.equal(board.slot,prior.slot);
+ assert.equal(f.db.get("freeBoardPublishedSlot"),undefined);
+ assert.equal(failed.observedAt,prior.offers[0].observedAt);
+ assert.equal(failed.quoteExpiry,prior.offers[0].quoteExpiry);
+ assert.equal(failed.score,undefined);
+ assert.equal(failed.confirmedUntil,undefined);
+ assert.equal(failed.clearance,undefined);
+ assert.equal(failed.clearanceEvidenceAt,undefined);
+ assert.equal(failed.expiresAt,undefined);
+ assert.ok(failed.blockers.includes("refresh_failed"));
+ assert.deepEqual(other,prior.offers[1]);
+ assert.equal(board.reports.nfl,"request timeout");
+ assert.equal(f.mem.get("target-checks/v1").ledger[sport+":odds"].latest.status,"request timeout");
+});
+
+test("a timed out isolated odds read cannot inherit free quota headroom",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const f=setup("roster",true),calls=[];
+ t.mock.method(globalThis,"fetch",async url=>{
+   calls.push(new URL(url).pathname);
+   throw new DOMException("fixture","TimeoutError");
+ });
+ const result=await collectFreeBoard(f.env,slot,()=>assert.fail(),f.db,null,{only:"nfl",initialHeadroom:true,oddsOnly:true,rosterRefresh:true});
+ assert.deepEqual(calls,[`/v1/sports/${sport}/odds`]);
+ assert.equal(result.report,"request timeout");
+ assert.equal(result.headroom,false);
+ assert.equal(result.evidenceRead,false);
+});
