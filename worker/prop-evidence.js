@@ -282,12 +282,18 @@ export function assessOffers(lines,context,now) {
     const injuryStatus=injury?.status ?? "";
     // Game reports carry their own source timestamps. Keep them separate so a
     // positive roster listing cannot supersede a conflicting injury report.
-    const gameReports=(context.gameReports??[]).filter(report=>report?.id && String(report.id)===row.playerId &&
-      team(report.team)===club && name(report.player)===name(offer.player) &&
+    // Check all fresh same-game evidence tied to this name OR athlete ID
+    // before narrowing to exact positive reports. Otherwise the narrowing
+    // discards conflicting identities and can leave a false clearance.
+    const relatedReports=(context.gameReports??[]).filter(report=>report &&
+      (String(report.id??"")===row.playerId || name(report.player)===name(offer.player)) &&
       Date.parse(report.eventStart)===row.start && fresh(report.updatedAt,now));
+    const gameReports=relatedReports.filter(report=>String(report.id??"")===row.playerId &&
+      team(report.team)===club && name(report.player)===name(offer.player));
+    const reportIdentityConflict=relatedReports.length!==gameReports.length;
     const injuryHold=riskyAvailabilityStatus(injuryStatus) &&
       (injuryAge<=36*3600000 || (outAvailabilityStatus(injuryStatus) && Date.parse(injury.returnDate)>row.start && injuryAge<30*day));
-    const held=injuryHold || injuries.some(r=>Date.parse(r.eventStart)===row.start &&
+    const held=reportIdentityConflict || injuryHold || injuries.some(r=>Date.parse(r.eventStart)===row.start &&
       fresh(r.updatedAt,now) && riskyAvailabilityStatus(r.status)) || gameReports.some(report=>riskyAvailabilityStatus(report.status));
     const clearanceTimes=gameReports.filter(report=>confirmsAvailability(report.status))
       .map(report=>Date.parse(report.updatedAt)+ageLimit);
