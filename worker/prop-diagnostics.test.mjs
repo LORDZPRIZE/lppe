@@ -5,7 +5,8 @@ import {diagnose} from "./board-review.js";
 import {matchup} from "./prop-matchups.js";
 import {measurements} from "./prop-performance.js";
 import {settle,capture,track} from "./pick-tracker.js";
-import {evidenceLines} from "../prop-panels.js";
+import {blockerLabel,evidenceLines} from "../prop-panels.js";
+import {renderTopTen} from "../verified-picks.js";
 const now=Date.parse("2026-12-14T21:00Z"),iso=t=>new Date(now+t).toISOString();
 const o={sport:"basketball_nba",league:"NBA",eventId:"123",player:"A Player",playerId:"p",line:10.5,
   side:"MORE",market:"Points",period:"Full game",tier:"standard",observedAt:iso(-500),eventStart:iso(1000000),
@@ -123,4 +124,26 @@ test("exact player lookup carries a current availability veto across markets and
   for(const mismatch of [{eventStart:iso(1200000)},{observedAt:iso(-1800000)},{observedAt:iso(1)}]){
     assert.equal(check([positive,{...hold,...mismatch}]).find(r=>r.market==="Assists").clearance,"Confirmed starter");
   }
+});
+
+test("dashboard explanations prefer availability vetoes to superseded clearance",()=>{
+  const held={...o,verified:true,confirmedUntil:now+5000,expiresAt:now+5000,
+    clearance:"Confirmed starter",rosterIssue:"lineup_expected",blockers:["availability_hold","conflicting_history"]};
+  assert.match(evidenceLines(held,now)[0],/An availability report flags this player/);
+  assert.doesNotMatch(evidenceLines(held,now)[0],/Confirmed starter|lineup is projected/);
+  assert.match(evidenceLines({...held,rosterIssue:"nba_official_hold"},now)[0],/The official NBA report flags/);
+  assert.match(evidenceLines({...held,blockers:[],rosterIssue:undefined},now)[0],/Confirmed starter/);
+  assert.equal(blockerLabel("full_reassessment_required"),"New availability evidence needs a full prop check");
+  assert.equal(blockerLabel("evidence_expired"),"The previous evidence has expired");
+  const node=()=>({children:[],append(child){this.children.push(child);},replaceChildren(){this.children=[];}});
+  const nodes=new Map();
+  const doc={createElement:node,getElementById:id=>{
+    if(!nodes.has(id))nodes.set(id,node());
+    return nodes.get(id);
+  }};
+  renderTopTen(doc,{topTenByTier:{standard:[held]}},now,true);
+  const output=JSON.stringify(nodes.get("probabilityTopTen"));
+  assert.match(output,/Unverified · Research only/);
+  assert.match(output,/Saved game logs disagree on a final statistic/);
+  assert.doesNotMatch(output,/Verified · Passed LPPE checks/);
 });

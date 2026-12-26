@@ -541,3 +541,9 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 - Reproduced two exact player lookups sharing a pending KV read while the publication coordinator invalidated it. Both could return the superseded snapshot and its earlier clearance even though the replacement board held the player.
 - Readers now join the replacement read after invalidation. A board that changes during every permitted attempt is reported unavailable. The current generation remains the only cache writer, and lookups share one read per generation. No additional provider requests or changes to availability rules.
 - The diagnostic reproduces the old and corrected behavior with two concurrent readers. The Worker regression also verifies the actual lookup and invalidation routes. Scheduled live acceptance still pending. Original certification remains 6/94.
+
+## Dec 25 - Dashboard reasons for held and unverified props (#9)
+
+- Reproduced a contradictory lookup or cached display row showing a prior “Confirmed starter” label despite carrying a current availability hold. The dashboard also rendered internal reason codes as generic text in several ranked and research views.
+- The player details, ranked board, and research panels now use the same descriptions for availability, identity, history, market and expiry blockers. The display gives a reported hold precedence over an earlier clearance and requires no blockers for a verified badge. This is presentation only and changes no eligibility, probability or provider call.
+- The display regression exercises a previously confirmed row with a hold, an official NBA hold, a clear row, and the unverified badge and history description in the actual ranked renderer. Checklist #9 remains partial pending scheduled production evidence. Original certification remains 6/94.
