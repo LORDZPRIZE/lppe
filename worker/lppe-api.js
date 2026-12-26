@@ -946,8 +946,12 @@ export default {
       // only free ESPN evidence and the public NBA report. No odds refresh.
       const origin=env.LPPE_EVIDENCE_ORIGIN ?? ORIGIN;
       const latePublished=await recheckLateSupplementalNBA(env,async()=>{
-        const [lineups,availability,officialReport]=await Promise.all([nbaEvidence("starters=1",origin),nbaEvidence("availability=1",origin),loadOfficialNBAReport()]);
-        return {starters:lineups.teams,gameReports:lineups.reports,availability,officialReport};
+        let officialReportDiagnostic;
+        const [lineups,availability,officialReport]=await Promise.allSettled([nbaEvidence("starters=1",origin),nbaEvidence("availability=1",origin),loadOfficialNBAReport(Date.now(),{onDiagnostic:d=>{officialReportDiagnostic=d;}})]);
+        // Preserve independent acquisition diagnostics even when one free
+        // source fails. The downstream proof still requires every existing gate.
+        return {starters:lineups.value?.teams,gameReports:lineups.value?.reports,availability:availability.value,officialReport:officialReport.value,
+          lineupReadStatus:lineups.status,availabilityReadStatus:availability.status,officialReportDiagnostic};
       }).catch(()=>{console.log("Late supplemental NBA evidence unavailable");return false;});
       if(latePublished&&env.PRIZEPICKS_REFRESH) {
         try {await publicationCoordinator(env).fetch("https://refresh.internal/invalidate",{method:"POST"});}

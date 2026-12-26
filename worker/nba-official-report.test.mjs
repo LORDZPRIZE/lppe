@@ -46,3 +46,31 @@ test("pinned parser decodes a synthetic PDF offline; public fetch fails closed o
  let n=0;assert.equal(await loadOfficialNBAReport(now,{read:async()=>{n++;return new Response("invalid",{headers:{"content-type":"text/html"}});}}),null);assert.equal(n,1);
  n=0;assert.equal(await loadOfficialNBAReport(now,{read:async()=>{n++;return new Response("",{status:404});}}),null);assert.equal(n,2);
 });
+
+test("official acquisition retains distinct bounded failure stages without granting any proof",async()=>{
+ const valid=()=>new Response(pdf(),{headers:{"content-type":"application/pdf"}});
+ const cases=[
+  ["fetch_error",async()=>{throw new Error("private failure details");}],
+  ["http_error",async()=>new Response("",{status:403})],
+  ["invalid_content_type",async()=>new Response("invalid",{headers:{"content-type":"text/html"}})],
+  ["too_large",async()=>new Response(pdf(),{headers:{"content-type":"application/pdf","content-length":String(1024*1024+1)}})],
+  ["missing_body",async()=>new Response(null,{headers:{"content-type":"application/pdf"}})],
+  ["invalid_signature",async()=>new Response("not pdf",{headers:{"content-type":"application/pdf"}})],
+  ["body_read_error",async()=>new Response(new ReadableStream({start(c){c.error(new Error("private body failure"));}}),{headers:{"content-type":"application/pdf"}})],
+  ["decode_error",valid,async()=>{throw new Error("private decoder failure");}],
+  ["invalid_report",valid,async()=>null]
+ ];
+ for(const [status,read,decode] of cases){
+  let diagnostic,calls=0;
+  const report=await loadOfficialNBAReport(now,{read:async(...args)=>{calls++;return read(...args);},...(decode?{decode}:{}),onDiagnostic:d=>{diagnostic=d;}});
+  assert.equal(report,null,status);assert.equal(calls,1,status);
+  assert.equal(diagnostic.status,status);assert.equal(diagnostic.attempts[0].status,status);
+  assert.equal(diagnostic.attempts[0].reportAt,new Date(at).toISOString());
+  assert.doesNotMatch(JSON.stringify(diagnostic),/private|https|not pdf/);
+ }
+ let diagnostic,calls=0;
+ const report=await loadOfficialNBAReport(now,{read:async()=>{calls++;return calls===1?new Response(null,{status:404}):valid();},
+  decode:async(_,t)=>({publishedAt:new Date(t).toISOString(),rows:[]}),onDiagnostic:d=>{diagnostic=d;}});
+ assert.ok(report);assert.equal(calls,2);assert.deepEqual(diagnostic.attempts.map(a=>a.status),["not_found","observed"]);
+ assert.equal(report.publishedAt,new Date(at-900000).toISOString());
+});
