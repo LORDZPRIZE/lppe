@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {assessOffers} from "./prop-evidence.js";
 import {confirmed} from "./sport-checks.js";
-import {collectFreeBoard,recheckRetainedAvailability} from "./free-board.js";
+import worker from "./lppe-api.js";
+import {collectFreeBoard,recheckRetainedAvailability,recheckLateSupplementalNBA,applyLateSupplementalNBA,combinedFeed} from "./free-board.js";
 const now=Date.parse("2026-12-26T02:45:05Z"),iso=d=>new Date(now+d).toISOString(),slot=Math.floor(now/900000)*900000;
 const providerStart=iso(55*60000),scheduledStart=iso(45*60000);
 const pid="nba:123",eid="provider-event",athlete="Fixture Player";
@@ -43,7 +44,7 @@ function nbaFixture(records=[],rosterStatus="confirmed"){
  kv.set("free-roster/v1/"+sport,roster);
  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>kv.get(k),put:async(k,v)=>kv.set(k,JSON.parse(v))}};
  const fetch=async url=>{const path=new URL(url).pathname;calls.push(path);assert.equal(path,"/v1/sports/"+sport+"/odds");return Response.json(odds)};
- return {env,storage,fetch,calls};
+ return {env,storage,fetch,calls,kv};
 }
 test("scheduled NBA collector keeps a direct positive result and respects canonical-game negative evidence across all markets",async t=>{
  t.mock.timers.enable({apis:["Date"],now});
@@ -161,4 +162,98 @@ test("confirmed five with independent athlete IDs qualifies both NBA market type
  const held=await read([starters],[{id:player.id,player:athlete,team:"DEN",eventStart:scheduledStart,status:"Out",updatedAt:iso(-2000)}]);
  assert.ok(held.every(o=>!o.confirmedUntil&&o.blockers.includes("availability_hold")));
  assert.ok((await read([starters],[],[],"out")).every(o=>!o.confirmedUntil));
+});
+
+test("late scheduled supplemental NBA confirmation reuses the exact cached side only, with no odds fetch or verified-score promotion",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const f=nbaFixture([],"expected");t.mock.method(globalThis,"fetch",f.fetch);
+ const result=await collectFreeBoard(f.env,slot,async()=>base,f.storage,null,{only:"nba",oddsOnly:true});
+ const points=result.offers.filter(o=>o.market==="Points");
+ assert.ok(points.length>=2);
+ assert.ok(points.every(o=>o.availabilityContext.nbaIdentity.eventId===game.id&&o.availabilityContext.nbaIdentity.athleteId===player.id));
+ const snapshot={slot,checkedAt:iso(-1000),evidenceMeasuredAt:now-500,offers:points};
+ f.kv.set("free-board/v1",snapshot);
+ const report={id:player.id,player:athlete,team:"DEN",eventStart:scheduledStart,status:"Active",updatedAt:iso(-2000)};
+ let calls=0;
+ const load=async()=>{calls++;return {...base,starters:[],gameReports:[report]};};
+ await recheckLateSupplementalNBA(f.env,load,now);
+ assert.equal(calls,1);
+ assert.equal(f.calls.length,1); // only original fixture collection odds call; late pass no external fetch.
+ const rows=structuredClone(points);
+ const receipt=await applyLateSupplementalNBA(f.env,snapshot,rows,now);
+ assert.equal(receipt.applied.size,points.length);
+ assert.ok(rows.every(o=>o.confirmedUntil===now+1798000&&o.clearance==="Game report available"&&
+  !o.blockers.includes("availability_unverified")&&o.blockers.includes("full_reassessment_required")&&!o.score));
+ assert.deepEqual(f.kv.get("free-board/v1"),snapshot);
+ for(const patch of [{line:25.5},{side:"OTHER"},{playerId:"other"},{observedAt:iso(-2000)},{eventId:"other"},
+   {quoteExpiry:now-1},{team:"GSW"},{blockers:["availability_hold"]}]){
+  const changed=[{...points[0],...patch}];
+  await applyLateSupplementalNBA(f.env,snapshot,changed,now);
+  assert.ok(!changed[0].confirmedUntil);
+ }
+ const superseded=structuredClone(points);
+ await applyLateSupplementalNBA(f.env,{...snapshot,evidenceMeasuredAt:now},superseded,now);
+ assert.ok(superseded.every(o=>!o.confirmedUntil));
+ const served=await combinedFeed(f.env,()=>assert.fail("no native read"),now);
+ assert.equal(served.historyStats.lateNBA.confirmed,points.length);
+ assert.ok(served.offers.every(o=>!o.score));
+ // A subsequent fresh adverse report must revoke the overlay in public reads.
+ f.kv.set("availability/live/v1/"+Math.floor(now/900000),{observedAt:iso(0),reports:{nba:{status:"ok",records:[{athlete,athleteId:pid,team:"DEN",status:"Out",statusCategory:"out",eventId:eid}]}}});
+ const held=await combinedFeed(f.env,()=>assert.fail(),now);
+ assert.equal(held.historyStats.lateNBA.confirmed,0);
+ assert.ok(held.offers.every(o=>!o.confirmedUntil&&o.blockers.includes("availability_hold")));
+});
+
+test("late supplemental NBA confirmation refuses stale or conflicting source observations and holds",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const report={id:player.id,player:athlete,team:"DEN",eventStart:scheduledStart,status:"Active",updatedAt:iso(-2000)};
+ const scenarios=[
+  {ctx:{...base,starters:[],gameReports:[]}},
+  {ctx:{...base,starters:[],gameReports:[report],availability:{...base.availability,checkedAt:iso(-1800001)}}},
+  {ctx:{...base,starters:[],gameReports:[{...report,id:"wrong"}]}},
+  {ctx:{...base,starters:[],gameReports:[report,{...report,status:"Out"}]}},
+  {ctx:{...base,starters:[],gameReports:[report]},wrongClub:true},
+  {ctx:{...base,starters:[],gameReports:[report]},staleInjuries:true}
+ ];
+ for(const {ctx,wrongClub,staleInjuries} of scenarios){
+  const f=nbaFixture([],"expected");t.mock.method(globalThis,"fetch",f.fetch);
+  const result=await collectFreeBoard(f.env,slot,async()=>base,f.storage,null,{only:"nba",oddsOnly:true});
+  const snapshot={slot,checkedAt:iso(-1000),evidenceMeasuredAt:now-500,offers:result.offers};
+  f.kv.set("free-board/v1",snapshot);
+  if(wrongClub)f.kv.get("free-roster/v1/basketball_nba").games[0].teams[0].team_abbr="GSW";
+  if(staleInjuries)f.kv.get("availability/live/v1/"+Math.floor(now/900000)).observedAt=iso(-1800001);
+  await recheckLateSupplementalNBA(f.env,async()=>ctx,now);
+  const rows=structuredClone(snapshot.offers);
+  await applyLateSupplementalNBA(f.env,snapshot,rows,now);
+  assert.ok(rows.every(o=>!o.confirmedUntil));
+  assert.equal(f.calls.length,1);
+ }
+});
+
+test("existing late cron reads only free ESPN evidence for unresolved supplemental NBA sides",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const f=nbaFixture([],"expected");t.mock.method(globalThis,"fetch",f.fetch);
+ const result=await collectFreeBoard(f.env,slot,async()=>base,f.storage,null,{only:"nba",oddsOnly:true});
+ const snapshot={slot,checkedAt:iso(-1000),evidenceMeasuredAt:now-500,offers:result.offers};
+ f.kv.set("free-board/v1",snapshot);
+ f.env.PRIZEPICKS_BOARD.getWithMetadata=async()=>({value:null,metadata:null});
+ const names=[athlete,"Two","Three","Four","Five"];
+ const starters={team:"DEN",eventId:game.id,start:scheduledStart,checkedAt:iso(-3000),starters:names,
+  starterIds:names.map((player,i)=>({player,id:i?String(i):"espn-123"}))};
+ const requests=[];
+ t.mock.method(globalThis,"fetch",async raw=>{
+  const url=new URL(raw);
+  assert.equal(url.origin,"https://lppe.pages.dev");
+  assert.equal(url.pathname,"/api/nba/model");
+  requests.push(url.search);
+  if(url.search==="?starters=1")return Response.json({teams:[starters],reports:[]});
+  if(url.search==="?availability=1")return Response.json(base.availability);
+  assert.fail("unexpected provider call");
+ });
+ await worker.scheduled({cron:"10,25,40,55 * * * *",scheduledTime:now},f.env);
+ assert.deepEqual(requests.sort(),["?availability=1","?starters=1"]);
+ const rows=structuredClone(snapshot.offers);
+ const receipt=await applyLateSupplementalNBA(f.env,snapshot,rows,now);
+ assert.ok(receipt.applied.size>0);
+ assert.ok(rows.filter(o=>o.confirmedUntil).every(o=>o.clearance==="Confirmed starter"&&!o.score));
 });

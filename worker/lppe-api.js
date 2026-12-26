@@ -8,7 +8,7 @@ import {historicalCoverage} from "./historical-prop-study.js";
 import {firstPublications} from "./prop-performance.js";
 import {planRotations,reconcileRotations} from "./rotation-history.js";
 import {diagnose} from "./board-review.js";
-import {combinedFeed,collectFreeBoard} from "./free-board.js";
+import {combinedFeed,collectFreeBoard,recheckLateSupplementalNBA} from "./free-board.js";
 import {archivedNBAProjections,captureNBAPrelock,validArchiveDate} from "./nba-prelock.js";
 import {handleAvailabilityRequest,syncPlayerAvailability,PROPLINE_SPORTS} from "./player-availability.js";
 import {captureOffers,mergePropHistory,updateScorecard,market as nbaPropMarket,team as nbaTeamCode} from "./prop-evidence.js";
@@ -940,6 +940,13 @@ export default {
         try{console.log("All-sport cached catch-up",await replayCachedFinals(env.PRIZEPICKS_HISTORY_DB,env.PRIZEPICKS_BOARD,Date.now()));}
         catch{console.log("All-sport cached catch-up unavailable");}
       }
+      // Supplemental board uses the same scheduled late clock, but needs
+      // only the two existing free ESPN evidence endpoints. No odds refresh.
+      const origin=env.LPPE_EVIDENCE_ORIGIN ?? ORIGIN;
+      await recheckLateSupplementalNBA(env,async()=>{
+        const [lineups,availability]=await Promise.all([nbaEvidence("starters=1",origin),nbaEvidence("availability=1",origin)]);
+        return {starters:lineups.teams,gameReports:lineups.reports,availability};
+      }).catch(()=>console.log("Late supplemental NBA evidence unavailable"));
       await recheckLatePropEvidence(env,controller.scheduledTime);
       return;
     }
