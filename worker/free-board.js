@@ -656,6 +656,9 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       const url=new URL("https://api.prop-line.com/v1/sports/"+sport+"/odds");
       url.search=new URLSearchParams({markets:Object.keys(map).join(","),max_age:"1500",includeBookIds:"true",
         ...(league==="esports"?{period:"map1"}:{}),bookmakers:["prizepicks",...propLineBooksFor(sport)].join(",")}).toString();
+      // A timed-out request has no quota response. Do not inherit another
+      // sport's headroom as permission for optional follow-up provider reads.
+      headroom=false;
       const response=await fetch(url.href,{headers:{Accept:"application/json","X-API-Key":env.PROPLINE_API_KEY},redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(12000)});
       headroom=freeHeadroom(response.headers);
       if(response.status===429 || response.status===503) {
@@ -1067,7 +1070,25 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   candidates.length=0;
   if(focus) {
     const updated=idle?new Set(targets):new Set((targets??[focus]).filter(s=>["current","no events","no fresh matching lines"].includes(reports[Object.keys(feeds).find(k=>feeds[k]===s)])));
-    if(!updated.size)return;
+    if(!updated.size){
+      // A failed-only coverage turn must not renew the old board or grade
+      // new forecasts, but must withdraw its affected recommendations just
+      // like a failed shard in a mixed turn. Keep all source clocks intact.
+      if(targets&&fresh(previous?.checkedAt,Date.now())){
+        const failed=new Set(attempted),at=Date.now();
+        let changed=false;
+        const rows=previous.offers.map(o=>{
+          if(!failed.has(o.sport)||!fresh(o.observedAt,at)||!(Date.parse(o.eventStart)>at))return o;
+          changed=true;
+          return failedObservation(o);
+        });
+        if(changed){
+          await env.PRIZEPICKS_BOARD.put(key,JSON.stringify({...previous,offers:rows,
+            reports:{...previous.reports,...reports},quota:{freeHeadroom:headroom===true}}),{expirationTtl:7200});
+        }
+      }
+      return;
+    }
     for(const sport of updated)if(reports[Object.keys(feeds).find(k=>feeds[k]===sport)]==="no events")delete priorToday[sport];
     // Keep expired targets out of rotation when all of their games have ended.
     if(rotation&&targets)rotation=rotation.filter(s=>!updated.has(s)||offers.some(o=>o.sport===s&&Date.parse(o.eventStart)>slot))
@@ -1388,3 +1409,4 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
     checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?{...snapshot.historyStats,...(lateNBA?{lateNBA:{observedAt:lateNBA.observedAt,historical:lateNBA.historical,candidates:lateNBA.candidates,alreadyConfirmed:lateNBA.alreadyConfirmed,officialHeld:lateNBA.officialHeld,exclusions:lateNBA.exclusions,sourceStatus:lateNBA.sourceStatus,starterTeams:lateNBA.starterTeams,gameReports:lateNBA.gameReports,officialReportAt:lateNBA.officialReportAt,officialReportRows:lateNBA.officialReportRows,officialReportDiagnostic:lateNBA.officialReportDiagnostic,lineupStatus:lateNBA.lineupStatus,availabilityStatus:lateNBA.availabilityStatus,availabilityCheckedAt:lateNBA.availabilityCheckedAt,officialConfirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now&&o.clearance==="NBA official available").length,injuryCache:lateNBA.injuryCache,rosterCache:lateNBA.rosterCache,confirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now).length}}:{})}:null,evidenceComparison:live?snapshot.evidenceComparison:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
+
