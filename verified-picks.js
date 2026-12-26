@@ -122,7 +122,7 @@ function renderTier(doc,data,now,current,tier,listId,statusId) {
   if(current) for(const row of tierRows(data,tier)){
     if(sideEstimate(row,now)==="Market estimate unavailable") continue;
     const end=Date.parse(row.eventStart),seen=Date.parse(row.observedAt);
-    next=Math.min(next,end,seen+1800000,row.quoteExpiry);
+    next=Math.min(next,end,seen+1800000,row.quoteExpiry,...(currentExactBooks(row,now)?.times??[]));
     const isVerified=row.verified===true&&!row.blockers?.length&&[row.expiresAt,row.confirmedUntil].every(t=>t===undefined||t>now);
     if(isVerified) {
       verified++;
@@ -157,6 +157,20 @@ export function renderTopTen(doc,data,now,current) {
   return Math.min(...tierPanels.map(([tier,list,status])=>renderTier(doc,data,now,current,tier,list,status)));
 }
 
+const normalizedBook=value=>String(value??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+function currentExactBooks(row,now) {
+  if(!Array.isArray(row.quotes)||row.quotes.length!==row.consensus?.n)return;
+  const books=new Set(),times=[];
+  for(const q of row.quotes) {
+    const at=Date.parse(q?.at),book=normalizedBook(q?.book);
+    if(!book||book==="prizepicks"||!(at<=now&&at+1800000>now)||
+      ![q.over,q.under].every(x=>Number.isFinite(x)&&Math.abs(x)>=100))return;
+    books.add(["unibet","ballybet","betparx"].includes(book)?"kambi":book);
+    times.push(at+1800000);
+  }
+  if(books.size===row.consensus.n)return {books,times};
+}
+
 // All-hit entry math, not individual PrizePicks payout odds. Never invent a payout.
 export function entryPayoutEstimate(rows,multiplier,now) {
   if(!Array.isArray(rows)||rows.length<2||rows.length>6) return {error:"Select 2–6 current lines."};
@@ -178,6 +192,8 @@ export function entryPayoutEstimate(rows,multiplier,now) {
     }
     if(!row.eventId||Math.abs(row.line%1)!==.5||sideEstimate(row,now)==="Market estimate unavailable")
       return {error:"A selection is expired or is missing an exact event or half-point line."};
+    if(!currentExactBooks(row,now))
+      return {error:"Each selection needs a current independent sportsbook comparison at its exact line."};
     const key=JSON.stringify([row.league,String(row.eventId)]);
     if(events.has(key)) return {error:"Select different events; same-event probabilities cannot be multiplied."};
     events.add(key);
@@ -221,18 +237,10 @@ export function standardEntries(data,now,verifiedOnly=false,bookFirst=false,pinn
         Math.abs(row.line%1)!==.5||(row.confirmedUntil!=null&&!(row.confirmedUntil>now))||
         (row.expiresAt!=null&&!(row.expiresAt>now))||sideEstimate(row,now)==="Market estimate unavailable"||
         c.n<1||c.probability<=.5||!(c.agree>c.n/2)||!(c.spread>=0&&c.spread<=.10)||
-        row.blockers?.some(b=>["availability_hold","player_id_conflict","ambiguous_player","books_disagree","ambiguous_matchup","history_opposes","stats_opposes","models_disagree","evidence_expired"].includes(b))||
-        !Array.isArray(row.quotes)||row.quotes.length!==c.n) continue;
-    const books=new Set(),times=[];
-    for(const q of row.quotes) {
-      const at=Date.parse(q.at),book=norm(q.book);
-      if(book&&book!=="prizepicks"&&at<=now&&at+1800000>now&&
-          [q.over,q.under].every(x=>Number.isFinite(x)&&Math.abs(x)>=100)) {
-        books.add(["unibet","ballybet","betparx"].includes(book)?"kambi":book);
-        times.push(at+1800000);
-      }
-    }
-    if(books.size!==c.n) continue;
+        row.blockers?.some(b=>["availability_hold","player_id_conflict","ambiguous_player","books_disagree","ambiguous_matchup","history_opposes","stats_opposes","models_disagree","evidence_expired"].includes(b))) continue;
+    const exact=currentExactBooks(row,now);
+    if(!exact)continue;
+    const {books,times}=exact;
     if(supported && (!Number.isInteger(c.agree)||c.agree<2||c.agree>c.n)) continue;
     if(balanced && (books.size<2 || c.agree>c.n || !row.playerId || !row.sport ||
       row.period!=="Full game" || c.spread>.06))continue;
@@ -610,7 +618,7 @@ if (typeof document!=="undefined") {
     if(!payoutChoices||!payoutInput||!payoutOutput) return;
     const stamp=Date.parse(data.checkedAt),current=data.status==="current"&&stamp<=now&&stamp+1800000>now;
     const rows=current?tierPanels.flatMap(([tier])=>tierRows(data,tier)).filter(row=>
-      row.eventId&&Math.abs(row.line%1)===.5&&sideEstimate(row,now)!=="Market estimate unavailable"):[];
+      row.eventId&&Math.abs(row.line%1)===.5&&sideEstimate(row,now)!=="Market estimate unavailable"&&currentExactBooks(row,now)):[];
     const signature=JSON.stringify(rows.map(r=>[r.league,r.eventId,r.eventStart,r.playerId??r.player,r.market,r.side,r.line,r.period,r.tier,r.consensus.probability,r.quoteExpiry,r.observedAt]));
     // Even unchanged prices can acquire an injury hold or lose clearance.
     payoutRows=rows;
