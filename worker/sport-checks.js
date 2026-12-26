@@ -136,7 +136,15 @@ export function rosterPayloadIssue(roster) {
   if(roster.games.some(g=>(g.teams??[]).some(t=>!Array.isArray(t.players)||t.players.some(p=>!row(p)))))return "player_rows_invalid";
   return null;
 }
-export function confirmed(line,roster,injuries,now) {
+// Only the collector's independently matched NBA schedule may supply an
+// alternate advertised tip. Roster and odds event times remain exact.
+export function officialTipMatches(line,game,officialGameStart,now) {
+  const start=when(line.eventStart),officialStart=when(officialGameStart);
+  return when(game)===start||line.league==="NBA"&&officialStart>now&&start>now&&
+    Math.abs(officialStart-start)<=15*60000&&when(game)===officialStart;
+}
+export function confirmed(line,roster,injuries,now,{officialGameStart=null}={}) {
+  const officialTip=game=>officialTipMatches(line,game,officialGameStart,now);
   const malformed=Array.isArray(injuries?.records)&&injuries.records.some(r=>!r||typeof r!=="object");
   const reports=injuries?.status==="ok" && Array.isArray(injuries.records)?
     injuries.records.filter(r=>r&&typeof r==="object"&&eventApplies(r,line)).filter(r=>normal(r.athlete)===normal(line.player) ||
@@ -147,7 +155,7 @@ export function confirmed(line,roster,injuries,now) {
   if(reports.some(r=>reportIdMatches(r,line)&&normal(r.athlete)!==normal(line.player)))
     return {reason:"player_id_conflict",detail:"report_name_conflict"};
   const official=reports.filter(r=>line.league==="NBA" && r.official &&
-    when(r.official.game)===when(line.eventStart));
+    officialTip(r.official.game));
   const risk=official.find(r=>!/^available$/i.test(r.official.status));
   if(risk) return {reason:"availability_hold",detail:"nba_official_"+String(risk.official.status).toLowerCase()};
   // Scope positive identity conflicts to this event. General injury lists
@@ -247,7 +255,7 @@ export function confirmed(line,roster,injuries,now) {
         (!entry || sameClub(line.league,entry.team.team_abbr,r.team)) &&
         normal(r.athlete)===normal(line.player) && String(r.athleteId)===String(line.playerId) &&
         (r.eventId==null||String(r.eventId)===String(line.eventId)) &&
-        (r.official?when(r.official.game)===when(line.eventStart):
+        (r.official?officialTip(r.official.game):
           ["available","active"].includes(r.statusCategory)&&/^(available|active)$/i.test(r.status)))) {
       const checked=when(injuries.observedAt);
       const row=official.filter(r=>{

@@ -178,6 +178,31 @@ function consensus(quotes,offer,game,now) {
     expiresAt:Math.min(...validEstimates.map(item=>item.time+ageLimit))}};
 }
 
+// Independent schedule time may be the advertised tip while the odds
+// provider uses an estimated start. Match one game by both clubs within
+// the existing 15-minute window, without changing the provider identity.
+export function matchingNBAEvent(offer,schedule,now) {
+  const start=Date.parse(offer.eventStart),club=team(offer.team),opponent=team(offer.opponent);
+  if(!club||!opponent||club===opponent||!(start>now))return null;
+  const games=(Array.isArray(schedule)?schedule:[]).filter(game=>game?.id&&Array.isArray(game.teams)&&
+    typeof game.start==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(game.start)&&
+    Math.abs(Date.parse(game.start)-start)<=15*60000&&Date.parse(game.start)>now&&game.teams.map(team).includes(club));
+  if(games.length!==1||new Set(games[0].teams.map(team)).size!==2||!games[0].teams.map(team).includes(opponent))return null;
+  return games[0];
+}
+
+// Direct clearance is already qualified by confirmed() against the exact
+// odds event and athlete. Keep its original clock when the independently
+// matched NBA schedule differs by a few minutes; a general injury list or
+// expected lineup cannot be passed as this evidence.
+function directAvailabilityExpiry(offer,proof,club,now) {
+  if(!proof||proof.reason||!offer.eventId||!offer.playerId||String(proof.eventId)!==String(offer.eventId)||
+     String(proof.playerId)!==String(offer.playerId)||proof.eventStart!==offer.eventStart||team(proof.club)!==club||
+     !Number.isFinite(proof.until)||!(proof.until>now&&proof.until<=now+ageLimit)||
+     !/^(?:Confirmed (?:active|starter|starting_goalie|goalie_starter|bench)|Game report available|NBA official available)$/.test(proof.source??""))return 0;
+  return proof.until;
+}
+
 export function assessOffers(lines,context,now) {
   const {schedule=[],players=[],availability,starters=[],quotes=[]} = context;
   return lines.map(offer=>{
@@ -188,10 +213,8 @@ export function assessOffers(lines,context,now) {
     if (!markets.has(stat) || offer.period.toLowerCase()!=="full game") return pass("unsupported_market");
     if (!(start>now) || !fresh(offer.observedAt,now)) return pass("stale_or_started");
     const club = team(offer.team), opponent = team(offer.opponent);
-    const games = schedule.filter(game=>game.id && Math.abs(Date.parse(game.start)-start)<=15*60000 &&
-      Date.parse(game.start)>now && game.teams.map(team).includes(club));
-    if (games.length!==1 || !opponent || !games[0].teams.map(team).some(code=>code===opponent && code!==club)) return pass("ambiguous_matchup");
-    const game = games[0];
+    const game=matchingNBAEvent(offer,schedule,now);
+    if(!game)return pass("ambiguous_matchup");
     row.eventId=String(game.id);
     row.start=Date.parse(game.start);
     const known = players.filter(player=>player.id && team(player.team)===club && name(player.player)===name(offer.player));
@@ -238,8 +261,10 @@ export function assessOffers(lines,context,now) {
       Math.abs(average(current.map(item=>item.minutes))-average(prior.map(item=>item.minutes)))>=7 ||
       (starter!==undefined && current.some(item=>item.starter!==starter)) ||
       (starter===undefined && new Set(gamesBefore.map(item=>item.starter)).size>1);
+    const directUntil=injuries.some(r=>riskyAvailabilityStatus(r.status))?0:
+      directAvailabilityExpiry(offer,context.directAvailability,club,now);
     const availableUntil=Math.max(propAvailabilityExpiry(availability,offer.player,club,row.start,now),
-      ...clearanceTimes,
+      directUntil,...clearanceTimes,
       starter===true ? Date.parse(lineup.checkedAt)+ageLimit : 0);
     const sharedBlockers = [held ? "availability_hold" : !availableUntil ? "availability_unverified" : null,
       !model ? "insufficient_games" : roleUncertain ? "role_uncertain" : null, marketIssue].filter(Boolean);
