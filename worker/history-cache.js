@@ -196,6 +196,19 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
   };
   const pool=candidates.filter(c=>Date.parse(c.line.eventStart)>now && day.format(Date.parse(c.line.eventStart))===day.format(now) && c.price.until>now && c.price.spread<=.1 &&
     !["availability_hold","player_id_conflict","ambiguous_player"].includes(c.availability.reason));
+  // A disagreement can appear only after deriving a different market
+  // (e.g. direct NHL assists versus points minus goals). Compare exact
+  // copies across the athlete's distinct current markets, not only the
+  // first candidate in priority order. The same check covers short retries.
+  const siblingLines=new Map();
+  for(const c of pool) {
+    const k=lookupKey(c),l=c.line;
+    if(!k)continue;
+    if(!siblingLines.has(k))siblingLines.set(k,new Map());
+    siblingLines.get(k).set(JSON.stringify([l.market,l.period,!!l.expanded,String(l.eventId),l.eventStart]),l);
+  }
+  const conflictingCopies=(logs,k,line,sport)=>[...(siblingLines.get(k)?.values()??[line])]
+    .some(l=>contradictoryFinals(logs,l,sport,now));
   // Spend scarce lookups on comparable standard lines first. A single
   // player log is still applied to every eligible market for that player.
   const comparable=c=>c.offer.books>=2 && !c.line.expanded && c.line.id &&
@@ -300,7 +313,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     if(shared&&!checkedCopies.has(shared)){
       checkedCopies.add(shared);
       const copies=exactCopies.get(shared);
-      if(copies?.length>1&&contradictoryFinals(copies,line,sport,now)){
+      if(copies?.length>1&&conflictingCopies(copies,shared,line,sport)){
         withdrawHistory(shared);
         rejected.set(shared,"conflicting_history");
         misses.set("conflicting_history",(misses.get("conflicting_history")??0)+1);
@@ -342,7 +355,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
           continue;
         }
       } else if(retrying && shared===verifiedKey(log) &&
-        [...saved.values()].some(v=>verifiedKey(v.log)===shared&&contradictoryFinals([v.log,log],line,sport,now))) {
+        [...saved.values()].some(v=>verifiedKey(v.log)===shared&&conflictingCopies([v.log,log],shared,line,sport))) {
         // Withdraw the exact athlete and undo siblings evaluated earlier
         // in this scan before the conflicting retry arrived.
         rejectAthlete(shared,"conflicting_history");
