@@ -2,7 +2,7 @@ import {confidenceResearch,confidenceVersion} from "./confidence-study.js";
 import {marketBySport,compactSportRow,retainedPairs} from "./sport-views.js";
 import {sourceCoverage} from "./research-quality.js";
 import {funnel,leaders} from "./prop-audit.js";
-import {relationships} from "./board-review.js";
+import {applyAvailabilityVetoes,hasAvailabilityVeto,relationships} from "./board-review.js";
 import {coverageInventory} from "./prop-coverage-inventory.js";
 import {prizePicksLeague,commonPrizePicksLeagues} from "../prizepicks-leagues.js";
 
@@ -110,7 +110,7 @@ export function publishPicks(feed,now=Date.now()) {
   const today=day.format(now),eventDays=new Map();
   const upcoming=new Map();
   let later=0,nextEvent=null;
-  const offers=feed.status==="current" ? feed.offers.filter(o=>{
+  const offers=applyAvailabilityVetoes(feed.status==="current" ? feed.offers.filter(o=>{
     if(!fresh(o,now)) return false;
     if(!eventDays.has(o.eventStart)) eventDays.set(o.eventStart,day.format(time(o.eventStart)));
     if(eventDays.get(o.eventStart)===today) return true;
@@ -121,19 +121,7 @@ export function publishPicks(feed,now=Date.now()) {
     upcoming.set(o.league,group);
     if(!nextEvent||time(o.eventStart)<time(nextEvent)) nextEvent=o.eventStart;
     return false;
-  }) : [];
-  const hardHolds=new Set(["availability_hold","player_id_conflict","ambiguous_player"]);
-  const personKeys=o=>[JSON.stringify([prizePicksLeague(o.league),time(o.eventStart),String(o.player).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"")]),
-    ...(o.playerId==null?[]:[JSON.stringify([prizePicksLeague(o.league),time(o.eventStart),"id:"+o.playerId])])];
-  const hardKeys=new Set(offers.filter(o=>o.blockers?.some(b=>hardHolds.has(b))).flatMap(personKeys));
-  // A conflicting source must also suppress verified-first picks, research,
-  // and downstream leader lists. Preserve the original stored snapshot.
-  if(hardKeys.size)for(let i=0;i<offers.length;i++){
-    const o=offers[i];
-    if(!o.blockers?.some(b=>hardHolds.has(b)) && personKeys(o).some(key=>hardKeys.has(key))){
-      offers[i]={...o,score:undefined,confirmedUntil:undefined,blockers:[...(o.blockers??[]),"availability_hold"]};
-    }
-  }
+  }) : []);
   const blocked=new Set(["availability_hold","player_id_conflict","ambiguous_player","books_disagree","evidence_expired"]);
   const eligible=o=>Number.isFinite(o.score)&& !o.blockers?.length &&
     [o.expiresAt,o.confirmedUntil,o.quoteExpiry].every(t=>t===undefined||t>now);
@@ -193,7 +181,7 @@ export function publishPicks(feed,now=Date.now()) {
       Number.isFinite(o.line)&&["MORE","LESS"].includes(o.side)&&
       (o.tier!=="standard" || (p>.5 && !o.blockers?.includes("books_disagree") &&
         !(o.consensus.spread>.10) && !(n>=2 && o.consensus.agree*2<=n))) &&
-      !personKeys(o).some(key=>hardKeys.has(key));
+      !hasAvailabilityVeto(o);
   }).sort((a,b)=>evidenceBand(b)-evidenceBand(a)||b.consensus.probability-a.consensus.probability||
     Number(b.confirmedUntil>now)-Number(a.confirmedUntil>now)||
     Number(b.history?.games>=4)-Number(a.history?.games>=4)||

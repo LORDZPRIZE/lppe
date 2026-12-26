@@ -105,3 +105,22 @@ test("paired simulation scoring rejects future grades, pushes and repeated games
   assert.equal(g.n,1);
   assert.ok(Math.abs(g.market-.16)<1e-9&&Math.abs(g.scenario-.04)<1e-9);
 });
+
+test("exact player lookup carries a current availability veto across markets and retires expired clearance",()=>{
+  const positive={...o,market:"Assists",score:.64,blockers:[],rosterIssue:undefined,
+    clearance:"Confirmed starter",confirmedUntil:now+5000,expiresAt:now+5000};
+  const hold={...o,market:"Points",blockers:["availability_hold"],rosterIssue:"nba_official_hold"};
+  const check=(offers,at=now)=>diagnose({status:"current",offers},"A Player",at);
+  const held=check([positive,hold]).find(r=>r.market==="Assists");
+  assert.ok(held.reasons.includes("availability_hold"));
+  assert.equal(held.clearance,undefined);
+  assert.equal(held.confirmedUntil,undefined);
+  assert.equal(positive.clearance,"Confirmed starter");
+  const expired=check([positive],now+5000)[0];
+  assert.ok(expired.reasons.includes("evidence_expired"));
+  assert.equal(expired.clearance,undefined);
+  assert.equal(expired.confirmedUntil,undefined);
+  for(const mismatch of [{eventStart:iso(1200000)},{observedAt:iso(-1800000)},{observedAt:iso(1)}]){
+    assert.equal(check([positive,{...hold,...mismatch}]).find(r=>r.market==="Assists").clearance,"Confirmed starter");
+  }
+});

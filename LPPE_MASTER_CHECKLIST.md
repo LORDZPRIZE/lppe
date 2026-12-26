@@ -523,3 +523,9 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 - Reproduced two fresh, exact athlete logs under separate event/cache keys with conflicting values for the same final. The newer cached copy was previously applied to both sides and could change the historical windows without a new provider observation.
 - Detect conflicts before canonical cache selection or per-market enrichment. Withdraw the affected athlete's conflicting log copies and derived research windows, preserving other athletes. The existing newly fetched short-log retry uses the same conflict check. No extra provider calls or changes to verification thresholds.
 - Regression checks both sides and the persisted cache. A live scheduled observation is still needed to measure coverage. #25 remains partial, 6/94 certified.
+
+## Dec 25 - Consistent availability explanations and expiry (#7, #9 and #10)
+
+- Reproduced a disagreement between the ranked board and exact player lookup. A fresh injury hold on one market removed the player's other markets from ranked picks, while the lookup could still display their earlier clearance. The lookup could also return a clearance label after its original expiry.
+- Ranked publication and player lookup now apply the same player/game veto to fresh rows and omit superseded clearance and score metadata. An expired clearance is no longer returned as current in player lookup. The original state is preserved. A different game or stale/future observation cannot veto the current lookup.
+- Regression coverage includes an exact same-game hold, a different game, old and future observations, and expiry at the exact time boundary. Certification remains 6/94 pending a real pregame publication showing this behavior. No provider calls, thresholds or models changed.
