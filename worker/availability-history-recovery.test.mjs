@@ -350,3 +350,12 @@ test("contradictory exact short retries withdraw older cached stats and already 
     assert.ok(!rows.find(([k])=>k==="rolling")?.[1].samples.some(([k])=>k===rollingKey));
   }
 });
+
+test("an official declaration for a different tip cannot fall back to generic event clearance",()=>{
+  const check=records=>confirmed(line,null,{status:"ok",observedAt:iso(-1000),records},now);
+  const report={...declaration,eventId:line.eventId,sourceUpdatedAt:iso(-5000)};
+  assert.ok(check([report]).until>now);
+  assert.equal(check([{...report,official:{...report.official,game:iso(10800000)}}]).until,undefined);
+  assert.equal(check([{...report,official:{...report.official,game:"invalid"}}]).until,undefined);
+  assert.equal(check([{...report,official:{...report.official,status:"Questionable",game:iso(10800000)}}]).until,undefined);
+});

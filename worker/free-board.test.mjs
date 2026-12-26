@@ -73,7 +73,7 @@ test("SQLite unchanged hourly report only writes sync metadata, updates and remo
 test("total transport failure recovery is bounded and accepts nested events",async t=>{
   t.mock.method(Date,"now",()=>now+120000);
   const storage=new Map([["researchSlot",now]]);
-  storage.put=storage.set;
+  storage.put=storage.set;storage.transaction=fn=>fn(storage);
   let saved;
   const fetch=t.mock.method(globalThis,"fetch",async(url,options)=>{
     if(options.redirect!=="manual" || typeof url!=="string") throw new Error("unexpected request");

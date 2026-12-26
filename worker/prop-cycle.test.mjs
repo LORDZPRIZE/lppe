@@ -162,7 +162,7 @@ test("compacted live quotes preserve exact pairs, conflicts and standard line co
 
 test("quarter-hour recovery is limited to the existing shared free allowance",async t=>{
   t.mock.timers.enable({apis:["Date"],now:now+900000});
-  const storage=new Map([["researchSlot",now]]);storage.put=storage.set;
+  const storage=new Map([["researchSlot",now]]);storage.put=storage.set;storage.transaction=fn=>fn(storage);
   const mem=new Map(),env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>mem.get(k),put:async(k,v)=>mem.set(k,JSON.parse(v))}};
   const provider=t.mock.method(globalThis,"fetch",async()=>Response.json([]));
   const writer=new PrizePicksRefresh({storage},env);
@@ -251,4 +251,33 @@ test("independent NBA starter evidence cannot erase a roster veto",async t=>{
    assert.equal(row.clearance,undefined);
    assert.ok(row.blockers.includes(reason));
  }
+});
+
+test("overlapping recovery requests claim the shared allowance only once and cannot retry after newer publication",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:now+900000});
+  const storage=new Map([["researchSlot",now]]);
+  storage.put=storage.set;
+  let tail=Promise.resolve();
+  storage.transaction=fn=>{
+    const next=tail.then(()=>fn(storage));
+    tail=next.catch(()=>{});
+    return next;
+  };
+  const coord=new PrizePicksRefresh({storage},{PROPLINE_API_KEY:"fixture"});
+  let calls=0;
+  coord.refreshFreeBoard=async()=>{calls++;};
+  const results=await Promise.all(Array.from({length:5},()=>coord.retryFreeBoard(now,now+900000)));
+  assert.equal(results.filter(Boolean).length,1);
+  assert.equal(calls,1);
+  assert.equal(storage.get("boardRecovery").count,1);
+  storage.delete("boardRecovery");
+  storage.set("freeBoardPublishedSlot",now+900000);
+  assert.equal(await coord.retryFreeBoard(now,now+900000),false);
+  assert.equal(calls,1);
+  storage.delete("freeBoardPublishedSlot");
+  storage.transaction=async()=>{throw Error("storage unavailable")};
+  assert.equal(await coord.retryFreeBoard(now,now+900000),false);
+  delete storage.transaction;
+  assert.equal(await coord.retryFreeBoard(now,now+900000),false);
+  assert.equal(calls,1);
 });
