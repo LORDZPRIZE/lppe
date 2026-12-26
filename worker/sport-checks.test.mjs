@@ -202,3 +202,22 @@ test("a failed roster response cannot confirm players from its embedded games",(
  assert.equal(confirmed(line,{failure:"provider_unavailable"},injuries,now).detail,"lineup_request_failed");
  assert.equal(confirmed(line,failed,{...injuries,records:[{athlete:line.player,statusCategory:"out"}]},now).reason,"availability_hold");
 });
+
+
+test("explicit roster injury flags override otherwise confirmed same-game participation",()=>{
+  const offer={...line,playerId:"p1"};
+  const club=roster.games[0].teams[0];
+  const player={...club.players[0],player_id:"p1"};
+  const check=patch=>confirmed(offer,{games:[{event_id:offer.eventId,commence_time:offer.eventStart,
+    teams:[{...club,players:[{...player,...patch}]}]}]},injuries,now);
+  assert.ok(check({active:true,is_active:true}).until>now);
+  for(const patch of [
+    {active:false},{is_active:false},{isActive:"false"},{status_category:"out"},
+    {statusCategory:"injured_reserve"},{injury_status:"IR"},{injuryStatus:"Not playing"},
+    {roster_status:"not dressing"},{status:"not_active"},{role:"not in lineup"}
+  ]) {
+    const result=check(patch);
+    assert.equal(result.reason,"availability_hold",JSON.stringify(patch));
+    assert.equal(result.until,undefined);
+  }
+});

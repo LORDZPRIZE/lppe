@@ -9,6 +9,30 @@ const lookupKey=c=>playerKey(c.sport,c.line.playerId,c.line.player);
 const verifiedKey=log=>playerKey(log.sport_key,log.player_id,log.player_name);
 const validLog=(log,c)=>!log?.failure&&Array.isArray(log?.games)&&log.sport_key===c.sport&&
   normal(log.player_name)===normal(c.line.player)&&(!log.player_id||!c.line.playerId||String(log.player_id)===String(c.line.playerId));
+// A non-improving exact retry may still contradict a retained final.
+// Do not keep the older result or use a disputed correction as new evidence.
+function contradictoryFinals(prior,next,line,sport,now) {
+  const indexed=new Map();
+  const start=Math.min(now,Date.parse(line.eventStart));
+  const dnp=g=>g.did_not_play===true||g.played===false;
+  const played=g=>!dnp(g)&&(g.played===true||Object.values(g.stats??{}).some(Number.isFinite));
+  const value=g=>historyValue(g,line,sport);
+  for(const g of [...prior.games,...next.games]){
+    if(!g||!g.event_id||g.status!=="final"||!["regular","postseason","play_in"].includes(g.season_type)||
+      typeof g.commence_time!=="string"||!/(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time))continue;
+    const at=Date.parse(g.commence_time),id=String(g.event_id);
+    if(!(at<start)||id===String(line.eventId))continue;
+    for(const previous of indexed.get(id)??[]){
+      const a=clubKey(line.league,previous.team_abbr),b=clubKey(line.league,g.team_abbr);
+      if(Date.parse(previous.commence_time)!==at||a&&b&&a!==b||dnp(previous)&&played(g)||dnp(g)&&played(previous))return true;
+      if(Number.isFinite(value(previous))&&Number.isFinite(value(g))&&value(previous)!==value(g))return true;
+      if(Object.entries(previous.stats??{}).some(([k,v])=>Number.isFinite(v)&&Number.isFinite(g.stats?.[k])&&v!==g.stats[k]))return true;
+    }
+    if(!indexed.has(id))indexed.set(id,[]);
+    indexed.get(id).push(g);
+  }
+  return false;
+}
 // Keep a bounded rolling research sample in the existing cache write.
 // Never extend the six-hour eligibility of a log or use old games to qualify.
 function rollingResearchWindows(samples,line,sport,log,club,now,allowExtend=true) {
@@ -195,7 +219,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
   leading.unshift(...ready);
   const front=new Set(leading);
   const seen=new Set();
-  const rejected=new Map();
+  const rejected=new Map(),processed=new Map();
   const misses=new Map(),deferredHistory=new Map(),deferredSides=new Set();
   // Report aggregate same-refresh deferral reasons only. This is not a
   // historical log or player clearance, and exposes no player identities.
@@ -271,6 +295,31 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
           block(reason);
           continue;
         }
+      } else if(retrying && shared===verifiedKey(log) &&
+        [...saved.values()].some(v=>verifiedKey(v.log)===shared&&contradictoryFinals(v.log,log,line,sport,now))) {
+        // Withdraw every cached copy and rolling research segment for this
+        // exact athlete, and undo siblings evaluated earlier in this scan.
+        for(const [key] of saved) {
+          const p=JSON.parse(key);
+          if(playerKey(p[0],p[2],p[3])===shared)saved.delete(key);
+        }
+        players.delete(shared);
+        for(const [key] of samples) {
+          let p;try{p=JSON.parse(key);}catch{continue;}
+          if(Array.isArray(p)&&playerKey(p[0],p[1],p[2])===shared)samples.delete(key);
+        }
+        for(const {offer:previous,original,assessed:counted} of processed.get(shared)??[]) {
+          for(const k of Object.keys(previous))delete previous[k];
+          Object.assign(previous,original);
+          previous.blockers=[...new Set([...(previous.blockers??[]).filter(b=>b!=="history_unverified"),"conflicting_history"])];
+          delete previous.score;delete previous.expiresAt;
+          if(counted)assessed--;
+        }
+        processed.delete(shared);
+        rejected.set(shared,"conflicting_history");
+        misses.set("conflicting_history",(misses.get("conflicting_history")??0)+1);
+        block("conflicting_history");
+        continue;
       } else if(!retrying || shared===verifiedKey(log)&&
          (historyCheck(line,log,sport,now,availability.club).games??0)>
          priorHistory.games) {
@@ -308,6 +357,10 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     // have enough games to extend the rolling research sample.
     const extensions=rollingResearchWindows(samples,line,sport,item.log,researchClub,now,canExtend)??[];
     if(canExtend)for(const window of extensions)if(!history.rates.some(w=>w.n===window.n))history.rates.push(window);
+    if(retryShort&&shared) {
+      if(!processed.has(shared))processed.set(shared,[]);
+      processed.get(shared).push({offer,original:{...offer},assessed:!!history.windows});
+    }
     if(history.research) {
       Object.assign(offer,history.research);
       delete history.research;

@@ -485,7 +485,7 @@ test("an NHL targeted history reservation repairs a stale short exact log only w
   for(const [reserved,headroom] of [[true,true],[true,false],[false,true]])for(const games of [
     log.games.slice(0,5),
     // Twenty rows is not twenty playable, unique, stat-bearing finals.
-    [...log.games.slice(0,5),...log.games.slice(5,10).map(g=>({...g,did_not_play:true})),
+    [...log.games.slice(0,5),...log.games.slice(5,10).map(g=>({...g,event_id:"dnp-"+g.event_id,did_not_play:true,stats:{}})),
       ...log.games.slice(10,15).map(g=>({...g,stats:{}})),...log.games.slice(0,5)]
   ]){
     const prior={...quote,history:{games:5},rosterIssue:"game_not_listed",blockers:["availability_unverified","insufficient_games"]};
@@ -670,4 +670,34 @@ test("failed game logs cannot supply history from a lookup or the retained cache
  const retained=candidate();
  await enrich([retained],store,()=>assert.fail("unexpected provider lookup"),now,0);
  assert.equal(retained.offer.history,undefined);
+});
+
+
+test("scheduled roster supplement forwards definitive status holds to DFS only for the matching game",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const headers={"X-Daily-Limit":"1000","X-Daily-Remaining":"100"};
+  for(const [patch,offset,expected] of [
+    [{status:"out"},0,true],[{active:false},0,true],[{injury_status:"not playing"},0,true],
+    [{status:"questionable"},0,false],[{role:"inactive"},60000,false],[{status:"confirmed"},0,false]
+  ]) {
+    const f=fixture({records:[]});
+    const roster={games:[{event_id:event,commence_time:new Date(Date.parse(start)+offset).toISOString(),
+      teams:[{team_abbr:"BOS",updated_at:iso(-1000),status:"confirmed",players:[
+        {player_id:id,player_name:player,status:"confirmed",role:"starter",...patch}
+      ]}]}]};
+    t.mock.method(globalThis,"fetch",async url=>{
+      const path=new URL(url).pathname;f.calls.push(path);
+      if(path.endsWith("/odds"))return Response.json(odds,{headers});
+      if(path.endsWith("/lineups"))return Response.json(roster,{headers});
+      assert.fail("unexpected provider request "+path);
+    });
+    const result=await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,null,
+      {only:"nhl",oddsOnly:true,rosterRefresh:true,initialHeadroom:true});
+    assert.equal(f.calls.length,2);
+    assert.equal(result.holds?.length,expected?1:0,JSON.stringify({patch,offset}));
+    if(expected){
+      assert.equal(result.holds[0].statusCategory,"inactive");
+      assert.ok(result.offers.every(o=>o.blockers.includes("availability_hold")&&!o.confirmedUntil));
+    }
+  }
 });

@@ -359,21 +359,61 @@ async function storePool(cache,key,pool,maxAge) {
   } catch {}
 }
 
+// Explicit cache-only mode for verification. Never call providerReader,
+// the public projection feed, or the CFB schedule enrichment from here.
+async function cachedSalaryList(cache,key,sport) {
+  const response=await cache.match(key);
+  if(!response || sport==="NBA"&&response.headers.get("X-LPPE-Slate-List")!=="nba-two-days")return null;
+  const rows=await response.json();
+  if(!Array.isArray(rows)||rows.some(row=>!row||!/^[-a-z0-9_]{1,128}$/i.test(String(row.id??""))||
+    !Number.isFinite(Date.parse(row.starts_at))))return null;
+  return rows;
+}
+async function readCachedSalary(cache,cacheKey,sport,list,slateId) {
+  const unavailable=()=>reply({cacheOnly:true,status:"unavailable",error:"No complete current salary cache is available. Import the FanDuel contest CSV or wait for a normal saved slate."},404);
+  if(list) {
+    const rows=await cachedSalaryList(cache,cacheKey("slates"),sport);
+    if(!rows)return unavailable();
+    const upcoming=rows.filter(row=>Date.parse(row.starts_at)>Date.now());
+    if(rows.length&&!upcoming.length)return unavailable();
+    return reply({cacheOnly:true,status:upcoming.length?"available":"no_upcoming",slates:upcoming.map(item=>({
+      id:String(item.id),label:item.label||"FanDuel "+profiles[sport].name+" Classic",
+      lockAt:Date.parse(item.starts_at),games:item.games
+    }))});
+  }
+  const pool=await cachedPool(cache,cacheKey("provider/"+slateId));
+  if(pool?.poolType!=="salary feed"||!Number.isFinite(pool.lockAt)||pool.date!==easternDay(pool.lockAt)||
+    !Array.isArray(pool.players)||pool.players.length<profiles[sport].roster.length||
+    pool.players.some(player=>!player?.id||!Array.isArray(player.positions)||!player.positions.length||
+      !Number.isInteger(player.salary)||player.salary<=0)||
+    new Set(pool.players.map(player=>String(player.id))).size!==pool.players.length)return unavailable();
+  const rows=await cachedSalaryList(cache,cacheKey("slates"),sport);
+  const exact=rows?.filter(row=>String(row.id)===slateId)??[];
+  if(exact.length>1||exact.length===1&&Date.parse(exact[0].starts_at)!==pool.lockAt)return unavailable();
+  const count=Number.isSafeInteger(pool.listedPlayerCount)?pool.listedPlayerCount:Number(exact[0]?.players);
+  if(!Number.isSafeInteger(count)||count!==pool.players.length||
+    exact.length===1&&Number(exact[0].players)!==count)return unavailable();
+  return reply({...pool,listedPlayerCount:count,cacheOnly:true});
+}
+
 export async function onRequestGet({request,env}) {
   const {searchParams} = new URL(request.url);
   const sport = searchParams.get("sport")?.toUpperCase() || "NBA";
   const list = searchParams.get("list") === "1";
   const slateId = searchParams.get("slate");
+  const cacheOnly=searchParams.get("cached")==="1";
+  if(cacheOnly&&!list&&slateId===null)return reply({cacheOnly:true,error:"Select a cached slate ID or list cached slates."},400);
   if (list && slateId !== null) return reply({error:"Request the slate list or one slate ID at a time."},400);
   if (slateId !== null && !/^[a-z0-9_-]{1,128}$/i.test(slateId)) return reply({error:"Invalid slate selection."},400);
   if (!Object.hasOwn(profiles,sport)) return reply({error:"Unsupported FanDuel Classic sport."},400);
   const configured = Boolean(env.FANDUEL_API_KEY);
-  if (!configured && sport !== "NBA") return reply({
+  if (!cacheOnly && !configured && sport !== "NBA") return reply({
     error:"Automatic " + profiles[sport].name + " loading needs the salary API key. Import a FanDuel contest CSV to build now."
   },503);
   try {
     const cache = caches.default;
     const cacheKey = suffix => new Request(new URL("/lppe-internal/fanduel-v9/"+sport+"/"+suffix,request.url));
+    if(cacheOnly)return await readCachedSalary(cache,cacheKey,sport,list,slateId);
     async function respondFromCache(pool,key) {
       if (sport!=="CFB" || pool.matchupSource || pool.players.every(player=>player.game)) return reply(pool);
       const events=await readSchedule(sport,pool.date,6000).catch(()=>[]);
@@ -446,6 +486,7 @@ export async function onRequestGet({request,env}) {
     await storePool(cache,key,data,isLiveNBA || sport==="CFB" ? 120 : liveRefreshSeconds(data.lockAt));
     return reply(data);
   } catch (error) {
+    if(cacheOnly)return reply({cacheOnly:true,status:"unavailable",error:"Salary cache could not be read."},503);
     const message = configured && /^The FanDuel salary/.test(error.message) ? error.message :
       "Automatic slate loading is temporarily unavailable. You can still import a FanDuel CSV.";
     return reply({error:message},502);

@@ -65,9 +65,29 @@ export function availabilityReportHold(row) {
 
 function adverseDesignation(status) {
   const raw=String(status??"").trim().toLowerCase().replace(/[_./\s-]+/g," ");
-  const adverse=/^(out|ruled out|inactive|suspended|scratch(?:ed)?|healthy scratch|late scratch|questionable|doubtful|probable|injured|gtd|day to day|game time decision|will not play)\b/.exec(raw);
+  const adverse=/^(out|ruled out|inactive|not active|not playing|not available|unavailable|not dressing|not in (?:starting )?lineup|not with team|not on active roster|did not travel|will not play|suspended|scratch(?:ed)?|healthy scratch|late scratch|waived|released|practice squad|questionable|doubtful|probable|injured reserve|injured list|injured|physically unable to perform|gtd|day to day|game time decision)\b/.exec(raw);
   if(adverse)return adverse[1].replaceAll(" ","_");
   return null;
+}
+
+// The status and role may disagree, or another explicit provider flag may
+// carry the hold. No positive flag is itself evidence of current participation.
+const definiteRosterHolds=new Set(["out","ruled_out","inactive","not_active","not_playing","not_available","unavailable",
+  "not_dressing","not_in_lineup","not_in_starting_lineup","not_with_team","not_on_active_roster","did_not_travel","will_not_play","suspended",
+  "scratch","scratched","healthy_scratch","late_scratch","waived","released","practice_squad","injured_reserve","injured_list",
+  "injured","physically_unable_to_perform"]);
+export function rosterPlayerHold(player,{definiteOnly=false}={}) {
+  const flag=[player.active,player.is_active,player.isActive].some(v=>/^(?:false|no|0)$/i.test(String(v??"").trim()));
+  const codes={o:"out",q:"questionable",d:"doubtful",ir:"injured_reserve",il:"injured_list",pup:"physically_unable_to_perform",
+    nfi:"injured_reserve",dtd:"day_to_day",gtd:"gtd"};
+  const statuses=[player.status,player.statusCategory,player.status_category,player.injuryStatus,player.injury_status,
+    player.injuryIndicator,player.injury_indicator,player.rosterStatus,player.roster_status,player.playerStatus,player.player_status];
+  const reasons=[flag?"inactive":null,adverseDesignation(player.role),
+    ...statuses.map(v=>{
+      const code=String(v??"").trim().toLowerCase();
+      return Object.hasOwn(codes,code)?codes[code]:adverseDesignation(v);
+    })].filter(Boolean);
+  return reasons.find(r=>definiteRosterHolds.has(r))??(definiteOnly?null:reasons[0]??null);
 }
 
 export function eventApplies(r,line){
@@ -163,7 +183,7 @@ export function confirmed(line,roster,injuries,now) {
      normal(player.player_name)!==normal(line.player))) return {reason:"player_id_conflict"};
   // Preserve an adverse declaration even when another team entry has a better ID match.
   // Check qualified statuses before exact-ID selection can discard an ID-less scratch.
-  if(entries.some(({player})=>[player.role,player.status].some(adverseDesignation)))
+  if(entries.some(({player})=>rosterPlayerHold(player)))
     return {reason:"availability_hold",detail:"roster_hold"};
   const exact=entries.filter(({player})=>line.playerId && String(line.playerId)===String(player.player_id));
   // A same-name row with a competing ID makes this game ambiguous.
