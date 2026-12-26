@@ -6,6 +6,16 @@ const timestamp=(v,now)=>typeof v==="string"&&Number.isFinite(Date.parse(v))&&Da
 const safeKey=v=>typeof v==="string"&&/^[a-z0-9_]{1,80}$/i.test(v);
 const success=new Set(["current","no events","no fresh matching lines","no matching PrizePicks lines","prizepicks_markets_reported","no_prizepicks_props_reported","no_events_reported"]);
 const freshness=(at,now)=>!at?"unknown":now-Date.parse(at)<45*minute?"recent":"stale";
+// The collector stores fixed status phrases. Surface only allowlisted
+// categories and an exact HTTP code, never arbitrary provider/error text.
+const oddsFailureStatuses=new Set(["cooldown","unexpected odds format","evidence unavailable","collector failed","unavailable",
+  "request timeout","request failed","response timeout","response failed","parse timeout","parse failed",
+  "evidence timeout","evidence failed","assemble timeout","assemble failed"]);
+function oddsFailure(status){
+  const http=typeof status==="string"?/^HTTP ([345]\d{2})$/.exec(status):null;
+  if(http)return {failureReason:"provider_http_error",httpStatus:Number(http[1])};
+  return {failureReason:oddsFailureStatuses.has(status)?status.replaceAll(" ","_"):"other"};
+}
 export const fullFailureKind=value=>["resource_limit","storage_limit","timeout","other"].includes(value)?value:"other";
 export function classifyScanError(error){
   const message=typeof error?.message==="string"?error.message.slice(0,256):"";
@@ -53,6 +63,7 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
       status:success.has(row.status)?"checked":"failed",freshness:freshness(lastSuccessfulAt,now)};
     // Only expose fixed categories from the latest failed odds attempt.
     // Never forward cached exception text or arbitrary object fields.
+    if(kind==="odds"&&!success.has(row.status))Object.assign(byKind[kind],oddsFailure(row.status));
     const failure=row.collectorFailure;
     if(kind==="odds" && row.status==="collector failed" &&
        ["readCooldown","local","remote","writeCooldown","merge"].includes(failure?.stage) &&
