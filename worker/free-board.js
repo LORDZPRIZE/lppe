@@ -18,6 +18,7 @@ import {slotHasFreeQuota,latestLiveAvailability,latestLiveAvailabilitySnapshot,P
 import {assessOffers,team,canonicalPropBook,independentBookPairs,matchingNBAEvent,nbaExplicitGameClearance} from "./prop-evidence.js";
 import {readPropResearchFeed} from "./prop-research-feed.js";
 import {exactEvidenceCohort,compareExactEvidence} from "./prop-audit.js";
+import {retainedPairs} from "./sport-views.js";
 
 const key="free-board/v1",checkpointKey="free-board/partial-v1";
 const feeds={...PROPLINE_SPORTS,esports:"esports"};
@@ -742,6 +743,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
             }
             else {
               if(team(matches[0].team)===row.opponent) [row.team,row.opponent]=[row.opponent,row.team];
+              if(exactGame&&matches[0].id)row.nbaIdentity={eventId:String(exactGame.id),athleteId:String(matches[0].id)};
               row.rolling=matches[0].rolling30??matches[0].rolling;
               row.researchWindowKnown=Array.isArray(matches[0].researchGames);
             }
@@ -806,7 +808,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         if(offer.tier==="standard") {
           offer.lineComparison=compare(offer);
           if(line.homeName&&line.awayName)offer.availabilityContext={homeName:line.homeName,awayName:line.awayName,
-            ...(line.canonicalStart?{officialGameStart:line.canonicalStart}:{})};
+            ...(line.canonicalStart?{officialGameStart:line.canonicalStart}:{}),
+            ...(line.nbaIdentity?{nbaIdentity:line.nbaIdentity}:{})};
         }
         if(price.prices.length) {
           offer.books=price.prices.length;
@@ -1149,6 +1152,91 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   } catch(error) {progress.failed=true;progress.kind=classifyScanError(error);console.log("Pregame tracker unavailable; current board retained");}
 }
 
+// Late free-source evidence is tied to the exact odds publication. Never
+// rewrite the primary KV board or revive prices if another writer supersedes it.
+const lateNBAKey=snapshot=>"free-board/late-nba-v1/"+snapshot.slot+"/"+snapshot.evidenceMeasuredAt;
+const lateNBAReasons=new Set(["lineup_expected","player_not_listed","game_not_listed","no_lineup_feed","lineup_timestamp_stale"]);
+const lateNBAHolds=new Set(["availability_hold","player_id_conflict","ambiguous_player","refresh_failed","injury_report_unavailable"]);
+const lateNBAIdentity=o=>JSON.stringify([o.sport,o.eventId,o.eventStart,o.playerId,normal(o.player),o.market,o.period,o.side,o.line,o.observedAt,o.quoteExpiry,
+  o.team,o.availabilityContext?.homeName,o.availabilityContext?.awayName,o.availabilityContext?.officialGameStart,
+  o.availabilityContext?.nbaIdentity?.eventId,o.availabilityContext?.nbaIdentity?.athleteId]);
+function lateNBACandidate(o,now) {
+  const match=o.availabilityContext,canonical=Date.parse(match?.officialGameStart),start=Date.parse(o.eventStart);
+  return o.league==="NBA"&&o.tier==="standard"&&o.eventId&&o.playerId&&o.team&&match?.nbaIdentity?.eventId&&
+    match.nbaIdentity.athleteId&&match.homeName&&match.awayName&&fresh(o.observedAt,now)&&
+    start>now&&canonical>now&&canonical-now<=60*60000&&Math.abs(canonical-start)<=15*60000&&
+    o.quoteExpiry>now&&retainedPairs(o,now).length>=2&&o.history?.games>=4&&
+    !(o.confirmedUntil>now)&&lateNBAReasons.has(o.rosterIssue)&&!o.blockers?.some(b=>lateNBAHolds.has(b));
+}
+export async function recheckLateSupplementalNBA(env,load,now=Date.now()) {
+  const kv=env.PRIZEPICKS_BOARD;
+  if(!kv)return;
+  const snapshot=await kv.get(key,"json");
+  if(!fresh(snapshot?.checkedAt,now)||!Number.isSafeInteger(snapshot.slot)||
+    !Number.isSafeInteger(snapshot.evidenceMeasuredAt)||!Array.isArray(snapshot.offers))return;
+  const candidates=snapshot.offers.filter(o=>lateNBACandidate(o,now));
+  if(!candidates.length)return;
+  const proofs={};
+  const receipt={slot:snapshot.slot,checkedAt:snapshot.checkedAt,measuredAt:snapshot.evidenceMeasuredAt,
+    observedAt:new Date(now).toISOString(),candidates:candidates.length,proofs};
+  // No model, odds, history or paid provider read is made by this late pass.
+  const [context,injuries,roster]=await Promise.all([
+    load().catch(()=>null),latestLiveAvailability(env,"nba",now),
+    kv.get("free-roster/v1/basketball_nba","json").catch(()=>({failure:"cache unavailable"}))]);
+  const at=Date.now();
+  const validContext=Array.isArray(context?.starters)&&Array.isArray(context?.gameReports)&&
+    Array.isArray(context?.availability?.reports)&&fresh(context.availability.checkedAt,at);
+  if(validContext&&injuries?.status==="ok"&&Array.isArray(injuries.records)&&fresh(injuries.observedAt,at)&&
+    !rosterPayloadIssue(roster)&&!roster?.failure) {
+    for(const o of candidates) {
+      if(!lateNBACandidate(o,at))continue;
+      const m=o.availabilityContext,club=team(o.team),clubs=[m.homeName,m.awayName].map(team);
+      if(new Set(clubs).size!==2||!clubs.includes(club))continue;
+      const line={...o,...m,team:club,opponent:clubs.find(c=>c!==club)};
+      const current=confirmed(line,roster,injuries,at,{officialGameStart:m.officialGameStart});
+      // A wrong-club projected roster is a contradiction, not permission
+      // to identify a different athlete through a free-source starting list.
+      const rosterConflict=(roster?.games??[]).filter(g=>String(g.event_id)===String(o.eventId)).some(g=>
+        (g.teams??[]).some(t=>(t.players??[]).some(p=>String(p.player_id)===String(o.playerId)&&team(t.team_abbr)!==club)));
+      if(rosterConflict||current.reason&&!lateNBAReasons.has(current.detail)||
+        current.until&&team(current.club)!==club)continue;
+      const proof=nbaExplicitGameClearance(line,{...context,schedule:[{id:m.nbaIdentity.eventId,start:m.officialGameStart,teams:clubs}],
+        players:[{id:m.nbaIdentity.athleteId,player:o.player,team:club}]},at);
+      if(!proof)continue;
+      const until=Math.min(proof.until,Date.parse(injuries.observedAt)+1800000,Date.parse(context.availability.checkedAt)+1800000,
+        Date.parse(m.officialGameStart),o.quoteExpiry);
+      if(until>at)proofs[lateNBAIdentity(o)]={until,source:proof.source};
+    }
+  }
+  // Separate publication keys prevent an old-board pass from replacing a
+  // newer publication. For repeated checks of the same board, skip an
+  // already-observed newer receipt. The original clocks bound every proof.
+  const receiptKey=lateNBAKey(snapshot);
+  const prior=await kv.get(receiptKey,"json");
+  if(Date.parse(prior?.observedAt)>=now)return;
+  await kv.put(receiptKey,JSON.stringify(receipt),{expirationTtl:1800});
+}
+export async function applyLateSupplementalNBA(env,snapshot,offers,now) {
+  if(!offers.some(o=>lateNBACandidate(o,now)))return null;
+  let receipt;
+  try{receipt=await env.PRIZEPICKS_BOARD.get(lateNBAKey(snapshot),"json");}catch{return null;}
+  if(!fresh(receipt?.observedAt,now)||receipt.slot!==snapshot.slot||receipt.checkedAt!==snapshot.checkedAt||
+    receipt.measuredAt!==snapshot.evidenceMeasuredAt||!receipt.proofs)return null;
+  const applied=new Set();
+  for(let i=0;i<offers.length;i++){
+    const o=offers[i];
+    if(!lateNBACandidate(o,now))continue;
+    const proof=receipt.proofs[lateNBAIdentity(o)];
+    if(!proof||!Number.isFinite(proof.until)||proof.until<=now||proof.until>Date.parse(receipt.observedAt)+1800000||
+      !["Confirmed starter","Game report available"].includes(proof.source))continue;
+    const row={...o,confirmedUntil:proof.until,clearance:proof.source,
+      blockers:[...new Set([...(o.blockers??[]).filter(b=>b!=="availability_unverified"),"full_reassessment_required"])]};
+    delete row.rosterIssue;delete row.score;delete row.expiresAt;delete row.clearanceEvidenceAt;
+    offers[i]=row;applied.add(row);
+  }
+  return {observedAt:receipt.observedAt,candidates:receipt.candidates,applied};
+}
+
 export async function combinedFeed(env,readBoard,now=Date.now()) {
   const external=await readPropResearchFeed(env,now);
   if(external.status!=="not_connected" || !env.PRIZEPICKS_BOARD || !env.PRIZEPICKS_API_KEY && !env.PROPLINE_API_KEY) return external;
@@ -1177,6 +1265,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const native=flatten(rows,rows.map(row=>evidence.get(row.id)),now);
   const live=fresh(snapshot?.checkedAt,now);
   const supplemental=live&&Array.isArray(snapshot.offers)?snapshot.offers.filter(o=>fresh(o.observedAt,now) && Date.parse(o.eventStart)>now):[];
+  const lateNBA=live?await applyLateSupplementalNBA(env,snapshot,supplemental,now):null;
   await recheckRetainedAvailability(env,supplemental,now);
   const offers=[...native,...supplemental];
   // Keep the independent paper record readable after the overnight board expires.
@@ -1211,5 +1300,5 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
-    checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?snapshot.historyStats:null,evidenceComparison:live?snapshot.evidenceComparison:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
+    checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?{...snapshot.historyStats,...(lateNBA?{lateNBA:{observedAt:lateNBA.observedAt,candidates:lateNBA.candidates,confirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now).length}}:{})}:null,evidenceComparison:live?snapshot.evidenceComparison:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
