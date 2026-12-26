@@ -95,3 +95,39 @@ test("retained NBA offers honor the independently mapped official game on read a
  assert.equal(held[0].confirmedUntil,undefined);
  assert.ok(held[0].blockers.includes("availability_hold"));
 });
+
+test("exact independent NBA game report confirms supported and research-only markets without promoting research",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const report={id:player.id,player:athlete,team:"DEN",eventStart:scheduledStart,status:"Active",updatedAt:iso(-2000)};
+ const read=async (gameReports,records=[],rosterStatus="expected",context=base)=>{
+  const f=nbaFixture(records,rosterStatus);t.mock.method(globalThis,"fetch",f.fetch);
+  const result=await collectFreeBoard(f.env,slot,async()=>({...context,gameReports}),f.storage,null,{only:"nba",oddsOnly:true});
+  assert.equal(f.calls.length,1);
+  return result.offers;
+ };
+ const offers=await read([report]);
+ const points=offers.find(o=>o.market==="Points"&&o.side==="MORE");
+ const blocks=offers.find(o=>o.market==="Blocks"&&o.side==="MORE");
+ assert.ok(points&&blocks);
+ assert.equal(points.confirmedUntil,now+1798000);
+ assert.equal(blocks.confirmedUntil,now+1798000);
+ assert.ok(!blocks.blockers.includes("availability_unverified"));
+ assert.ok(blocks.blockers.includes("research_market_unvalidated"));
+ assert.equal(blocks.score,undefined);
+ // Cross-source research evidence must not be treated as direct provider
+ // ID proof capable of overturning a previously retained injury hold.
+ assert.equal(blocks.clearanceEvidenceAt,undefined);
+ for(const patch of [{id:"wrong"},{team:"GSW"},{player:"Somebody Else"},{eventStart:iso(44*60000)},
+   {updatedAt:iso(-1800001)},{updatedAt:iso(1000)},{status:"Expected"}]){
+  const rows=await read([{...report,...patch}]);
+  assert.ok(rows.every(o=>!o.confirmedUntil));
+ }
+ const held=await read([report,{...report,status:"Out"}]);
+ assert.ok(held.every(o=>!o.confirmedUntil&&o.blockers.includes("availability_hold")));
+ const heldByRoster=await read([report],[],"out");
+ assert.ok(heldByRoster.every(o=>!o.confirmedUntil&&o.blockers.includes("availability_hold")));
+ const conflicting=await read([report,{...report,id:"competing"}]);
+ assert.equal(conflicting.find(o=>o.market==="Blocks").confirmedUntil,undefined);
+ const ambiguous=await read([report],[],"expected",{...base,players:[player,{...player,id:"other"}]});
+ assert.ok(ambiguous.every(o=>!o.confirmedUntil));
+});
