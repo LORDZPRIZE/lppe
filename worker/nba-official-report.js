@@ -62,16 +62,18 @@ export function parseOfficialNBAReport(pages,at){
   }
   return {publishedAt:new Date(at).toISOString(),rows};
 }
-async function bytes(response){
-  if(!response.ok||!/^application\/pdf\b/i.test(response.headers.get("content-type")??"")||
-    Number(response.headers.get("content-length"))>maxBytes||!response.body)return null;
+async function bytes(response) {
+  if(!response.ok)return {status:"http_error"};
+  if(!/^application\/pdf\b/i.test(response.headers.get("content-type")??""))return {status:"invalid_content_type"};
+  if(Number(response.headers.get("content-length"))>maxBytes)return {status:"too_large"};
+  if(!response.body)return {status:"missing_body"};
   const reader=response.body.getReader(),chunks=[];let n=0;
   try{
-    for(;;){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>maxBytes){await reader.cancel();return null;}chunks.push(value);}
+    for(;;){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>maxBytes){await reader.cancel();return {status:"too_large"};}chunks.push(value);}
   }finally{reader.releaseLock();}
   const data=new Uint8Array(n);let offset=0;
   for(const c of chunks){data.set(c,offset);offset+=c.length;}
-  return data[0]===37&&data[1]===80&&data[2]===68&&data[3]===70?data:null;
+  return data[0]===37&&data[1]===80&&data[2]===68&&data[3]===70?{data}:{status:"invalid_signature"};
 }
 export async function decodeOfficialNBAReport(data,at){
   const {getDocument}=await import("pdfjs-serverless");
@@ -89,21 +91,36 @@ export async function decodeOfficialNBAReport(data,at){
     return parseOfficialNBAReport(pages,at);
   }finally{await loading.destroy();}
 }
-export async function loadOfficialNBAReport(now=Date.now(),{read=fetch,decode=decodeOfficialNBAReport}={}){
-  const slot=Math.floor(now/quarter)*quarter;
+// Retain only bounded, aggregate diagnostics. Never store URLs, exception
+// text or document contents; they are not participation evidence.
+export async function loadOfficialNBAReport(now=Date.now(),{read=fetch,decode=decodeOfficialNBAReport,onDiagnostic=()=>{}}={}){
+  const slot=Math.floor(now/quarter)*quarter,attempts=[];
+  const finish=(report,status)=>{
+    onDiagnostic({status,attempts});
+    return report;
+  };
   // Two public, free requests at most. If the latest report exists but
   // cannot be parsed, fail closed (never replace it with older status).
   for(const at of [slot,slot-quarter]){
     if(now-at>=2*quarter)break;
-    try{
-      const r=await read(officialReportLocation(at).url,{redirect:"error",signal:AbortSignal.timeout(6000)});
-      if(r.status===404)continue;
-      const data=await bytes(r);
-      if(!data)return null;
-      return await decode(data,at);
-    }catch{return null;}
+    const attempt={reportAt:new Date(at).toISOString(),status:"fetch_error"};
+    attempts.push(attempt);
+    let r;
+    try{r=await read(officialReportLocation(at).url,{redirect:"error",signal:AbortSignal.timeout(6000)});}
+    catch{return finish(null,attempt.status);}
+    attempt.httpStatus=r.status;
+    if(r.status===404){attempt.status="not_found";continue;}
+    let result;
+    try{result=await bytes(r);}
+    catch{attempt.status="body_read_error";return finish(null,attempt.status);}
+    if(!result.data){attempt.status=result.status;return finish(null,attempt.status);}
+    let report;
+    try{report=await decode(result.data,at);}
+    catch{attempt.status="decode_error";return finish(null,attempt.status);}
+    attempt.status=report?"observed":"invalid_report";
+    return finish(report,attempt.status);
   }
-  return null;
+  return finish(null,"not_found");
 }
 // The PDF does not expose IDs. Only bridge a full name+club+exact local
 // game day/time and both matchup clubs to the already independent athlete

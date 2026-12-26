@@ -1207,8 +1207,9 @@ export async function recheckLateSupplementalNBA(env,load,now=Date.now()) {
     load().catch(()=>null),latestLiveAvailability(env,"nba",now),
     kv.get("free-roster/v1/basketball_nba","json").catch(()=>({failure:"cache unavailable"}))]):[null,null,null];
   const at=Date.now();
-  const validContext=Array.isArray(context?.starters)&&Array.isArray(context?.gameReports)&&
-    Array.isArray(context?.availability?.reports)&&fresh(context.availability.checkedAt,at);
+  const validLineups=Array.isArray(context?.starters)&&Array.isArray(context?.gameReports),
+    validAvailability=Array.isArray(context?.availability?.reports)&&fresh(context.availability.checkedAt,at);
+  const validContext=validLineups&&validAvailability;
   const validInjuries=injuries?.status==="ok"&&Array.isArray(injuries.records)&&fresh(injuries.observedAt,at);
   const validRoster=!rosterPayloadIssue(roster)&&!roster?.failure;
   if(candidates.length) {
@@ -1217,6 +1218,12 @@ export async function recheckLateSupplementalNBA(env,load,now=Date.now()) {
     receipt.gameReports=Array.isArray(context?.gameReports)?context.gameReports.length:null;
     receipt.officialReportAt=context?.officialReport?.publishedAt??null;
     receipt.officialReportRows=context?.officialReport?.rows?.length??null;
+    receipt.officialReportDiagnostic=context?.officialReportDiagnostic??null;
+    receipt.lineupStatus=validLineups?"observed":context?.lineupReadStatus==="rejected"?"fetch_error":"invalid_payload";
+    receipt.availabilityStatus=validAvailability?"observed":context?.availabilityReadStatus==="rejected"?"fetch_error":
+      Array.isArray(context?.availability?.reports)?"invalid_clock":"invalid_payload";
+    receipt.availabilityCheckedAt=typeof context?.availability?.checkedAt==="string"&&Number.isFinite(Date.parse(context.availability.checkedAt))?
+      new Date(context.availability.checkedAt).toISOString():null;
     receipt.injuryCache=validInjuries?"fresh":"unavailable";
     receipt.rosterCache=validRoster?(roster?"available":"missing"):"unavailable";
   }
@@ -1269,7 +1276,7 @@ export async function applyLateSupplementalNBA(env,snapshot,offers,now) {
     delete row.rosterIssue;delete row.score;delete row.expiresAt;delete row.clearanceEvidenceAt;
     offers[i]=row;applied.add(row);
   }
-  return {observedAt:receipt.observedAt,historical:receipt.historical,candidates:receipt.candidates,exclusions:receipt.exclusions,sourceStatus:receipt.sourceStatus,starterTeams:receipt.starterTeams,gameReports:receipt.gameReports,officialReportAt:receipt.officialReportAt,officialReportRows:receipt.officialReportRows,injuryCache:receipt.injuryCache,rosterCache:receipt.rosterCache,applied};
+  return {observedAt:receipt.observedAt,historical:receipt.historical,candidates:receipt.candidates,exclusions:receipt.exclusions,sourceStatus:receipt.sourceStatus,starterTeams:receipt.starterTeams,gameReports:receipt.gameReports,officialReportAt:receipt.officialReportAt,officialReportRows:receipt.officialReportRows,officialReportDiagnostic:receipt.officialReportDiagnostic,lineupStatus:receipt.lineupStatus,availabilityStatus:receipt.availabilityStatus,availabilityCheckedAt:receipt.availabilityCheckedAt,injuryCache:receipt.injuryCache,rosterCache:receipt.rosterCache,applied};
 }
 
 export async function combinedFeed(env,readBoard,now=Date.now()) {
@@ -1335,5 +1342,5 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
-    checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?{...snapshot.historyStats,...(lateNBA?{lateNBA:{observedAt:lateNBA.observedAt,historical:lateNBA.historical,candidates:lateNBA.candidates,exclusions:lateNBA.exclusions,sourceStatus:lateNBA.sourceStatus,starterTeams:lateNBA.starterTeams,gameReports:lateNBA.gameReports,officialReportAt:lateNBA.officialReportAt,officialReportRows:lateNBA.officialReportRows,officialConfirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now&&o.clearance==="NBA official available").length,injuryCache:lateNBA.injuryCache,rosterCache:lateNBA.rosterCache,confirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now).length}}:{})}:null,evidenceComparison:live?snapshot.evidenceComparison:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
+    checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?{...snapshot.historyStats,...(lateNBA?{lateNBA:{observedAt:lateNBA.observedAt,historical:lateNBA.historical,candidates:lateNBA.candidates,exclusions:lateNBA.exclusions,sourceStatus:lateNBA.sourceStatus,starterTeams:lateNBA.starterTeams,gameReports:lateNBA.gameReports,officialReportAt:lateNBA.officialReportAt,officialReportRows:lateNBA.officialReportRows,officialReportDiagnostic:lateNBA.officialReportDiagnostic,lineupStatus:lateNBA.lineupStatus,availabilityStatus:lateNBA.availabilityStatus,availabilityCheckedAt:lateNBA.availabilityCheckedAt,officialConfirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now&&o.clearance==="NBA official available").length,injuryCache:lateNBA.injuryCache,rosterCache:lateNBA.rosterCache,confirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now).length}}:{})}:null,evidenceComparison:live?snapshot.evidenceComparison:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }

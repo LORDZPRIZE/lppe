@@ -264,6 +264,9 @@ test("existing late cron reads only free ESPN and NBA official evidence for unre
  const published=await read();
  assert.equal(published.historyStats.lateNBA.sourceStatus,"observed");
  assert.equal(published.historyStats.lateNBA.starterTeams,1);
+ assert.equal(published.historyStats.lateNBA.lineupStatus,"observed");
+ assert.equal(published.historyStats.lateNBA.availabilityStatus,"observed");
+ assert.deepEqual(published.historyStats.lateNBA.officialReportDiagnostic.attempts.map(a=>a.status),["not_found","not_found"]);
  assert.ok(published.historyStats.lateNBA.confirmed>0);
  const rows=structuredClone(snapshot.offers);
  const receipt=await applyLateSupplementalNBA(f.env,snapshot,rows,now);
@@ -306,4 +309,30 @@ test("official NBA Available resolves expected exact cached sides without promot
  assert.ok(full.offers.some(o=>o.market==="Points"&&o.clearance==="NBA official available"&&o.confirmedUntil>now));
  const blocked=await collectFreeBoard(f.env,slot,async()=>({...base,starters:[],gameReports:[],officialReport:{...officialReport,rows:[{...officialReport.rows[0],status:"Out"}]}}),f.storage,null,{only:"nba",oddsOnly:true});
  assert.ok(blocked.offers.every(o=>!o.confirmedUntil));
+});
+
+
+test("late cron preserves independent source failure diagnostics rather than losing successful sibling observations",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const f=nbaFixture([],"expected");t.mock.method(globalThis,"fetch",f.fetch);
+ const result=await collectFreeBoard(f.env,slot,async()=>base,f.storage,null,{only:"nba",oddsOnly:true});
+ const snapshot={slot,checkedAt:iso(-1000),evidenceMeasuredAt:now-500,offers:result.offers};
+ f.kv.set("free-board/v1",snapshot);
+ f.env.PRIZEPICKS_BOARD.getWithMetadata=async()=>({value:null,metadata:null});
+ const visits=[];
+ t.mock.method(globalThis,"fetch",async raw=>{
+  const url=new URL(raw);visits.push(url.origin==="https://ak-static.cms.nba.com"?"official":url.search);
+  if(url.origin==="https://ak-static.cms.nba.com")return new Response(null,{status:403});
+  assert.equal(url.origin,"https://lppe.pages.dev");
+  if(url.search==="?starters=1")return Response.json({teams:[],reports:[]});
+  if(url.search==="?availability=1")return new Response(null,{status:503});
+  assert.fail("unexpected provider call");
+ });
+ await worker.scheduled({cron:"10,25,40,55 * * * *",scheduledTime:now},f.env);
+ const served=await combinedFeed(f.env,()=>assert.fail(),now),late=served.historyStats.lateNBA;
+ assert.deepEqual(visits.sort(),["?availability=1","?starters=1","official"]);
+ assert.equal(late.sourceStatus,"unavailable");assert.equal(late.lineupStatus,"observed");
+ assert.equal(late.availabilityStatus,"fetch_error");assert.equal(late.officialReportDiagnostic.status,"http_error");
+ assert.equal(late.officialReportDiagnostic.attempts[0].httpStatus,403);
+ assert.equal(late.confirmed,0);
 });
