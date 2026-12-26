@@ -547,3 +547,9 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 - Reproduced a contradictory lookup or cached display row showing a prior “Confirmed starter” label despite carrying a current availability hold. The dashboard also rendered internal reason codes as generic text in several ranked and research views.
 - The player details, ranked board, and research panels now use the same descriptions for availability, identity, history, market and expiry blockers. The display gives a reported hold precedence over an earlier clearance and requires no blockers for a verified badge. This is presentation only and changes no eligibility, probability or provider call.
 - The display regression exercises a previously confirmed row with a hold, an official NBA hold, a clear row, and the unverified badge and history description in the actual ranked renderer. Checklist #9 remains partial pending scheduled production evidence. Original certification remains 6/94.
+
+## Dec 25 - Independent dashboard deployment check (#9 and #10)
+
+- Worker release verification confirms the backend revision, but it gives no evidence for the separate Pages deployment. PR #396 added the new player explanations, and that release had no automated comparison of its live dashboard assets to the files on main.
+- Main release checks now verify that the Production Pages dashboard points to the checkout's versioned Picks module and that the Picks and evidence panel modules match the checkout's public assets. Allow time for the independent Pages build to publish. The check only retrieves three public static resources, with no provider refresh or paid calls.
+- Use the deployment result and the dashboard regression together as release evidence. The static check by itself does not verify a real scheduled player's evidence or classification. Original certification remains 6/94.

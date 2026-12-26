@@ -35,3 +35,16 @@ jobs:
           node-version: '24'
       - name: Verify public Pages and Worker endpoints
         run: node --test scripts/check-production-health.mjs
+  pages-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify the production Picks and evidence assets
+        run: node scripts/check-pages-prop-release.mjs
