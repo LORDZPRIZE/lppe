@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {standardEntries} from "../verified-picks.js";
+import {entryPayoutEstimate,standardEntries} from "../verified-picks.js";
 const now=Date.parse("2026-12-18T22:00:00Z"),stamp=new Date(now).toISOString();
 function leg(i,p=.6) {
   return {league:"NBA",team:"T"+i,player:"Sample "+i,playerId:i+1,market:"Points",side:i%2?"LESS":"MORE",
@@ -127,4 +127,25 @@ test("upcoming coverage counts only fresh independent candidate pairs, not dupli
  for(const d of [{...data,status:"stale"},{...data,readFailed:true}])
    assert.deepEqual(standardEntries(d,now).coverage,{candidates:0,multiBook:0,maxBooks:0,sources:0});
  assert.deepEqual(standardEntries(data,now+180000).coverage,{candidates:0,multiBook:0,maxBooks:0,sources:0});
+});
+
+test("all-hit payout rejects expired, incomplete and nonindependent comparisons",()=>{
+  const first=leg(0,.65),second=leg(1,.60),quote=first.quotes[0];
+  const valid=entryPayoutEstimate([first,second],3,now);
+  assert.equal(valid.probability,.39);
+  assert.equal(valid.breakEven,1/.39);
+  assert.ok(Math.abs(valid.net-.17)<1e-12);
+  const at=age=>new Date(now-age).toISOString();
+  for(const bad of [
+    [{...quote,at:at(1800000)},first.quotes[1]],
+    [{...quote,at:at(-1)},first.quotes[1]],
+    [{...quote,under:null},first.quotes[1]],
+    [{...quote,book:"Unibet"},{...quote,book:"Bally Bet"}],
+    [quote,quote],
+    undefined
+  ]){
+    const result=entryPayoutEstimate([{...first,quotes:bad},second],3,now);
+    assert.match(result.error,/current independent sportsbook comparison/);
+    assert.equal(result.net,undefined);
+  }
 });
