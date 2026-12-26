@@ -64,7 +64,7 @@ test("scheduled NBA collector keeps a direct positive result and respects canoni
 });
 
 test("explicit NBA official clearance can use only the independently matched tip and still refuses uncertain or conflicting reports",async t=>{
- const report={athlete:athlete,athleteId:pid,team:"DEN",status:"Available",statusCategory:"available",
+ const report={athlete:athlete,athleteId:pid,team:"DEN",status:"Available",statusCategory:"available",eventId:eid,sourceUpdatedAt:iso(-2000),
    official:{status:"Available",game:scheduledStart,at:iso(-2000)}};
  const reports={status:"ok",observedAt:iso(-1000),records:[report]};
  assert.equal(confirmed(line,null,reports,now).until,undefined);
@@ -81,7 +81,7 @@ test("explicit NBA official clearance can use only the independently matched tip
 
 test("retained NBA offers honor the independently mapped official game on read and scheduled rechecks",async t=>{
  t.mock.timers.enable({apis:["Date"],now});
- const report={athlete:athlete,athleteId:pid,team:"DEN",status:"Available",statusCategory:"available",
+ const report={athlete:athlete,athleteId:pid,team:"DEN",status:"Available",statusCategory:"available",eventId:eid,sourceUpdatedAt:iso(-2000),
    official:{status:"Available",game:scheduledStart,at:iso(-2000)}};
  const prior={...line,sport:"basketball_nba",tier:"standard",side:"MORE",books:2,
    quoteExpiry:now+600000,blockers:["availability_unverified"],
