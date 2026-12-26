@@ -118,11 +118,14 @@ export function independentBookPairs(rows,bookOf=r=>r.book,timeOf=r=>Date.parse(
 }
 
 const confirmsAvailability = status => /^(?:available|active|confirmed available)$/i.test(String(status).trim());
+// Positive availability must identify a real instant, not an implicit local clock.
+const qualifiedReportClock=value=>typeof value==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(value);
 
 export function propAvailabilityExpiry(availability,player,club,gameStart,now) {
-  if (!fresh(availability?.checkedAt,now) || !Array.isArray(availability.reports)) return 0;
+  if (!qualifiedReportClock(availability?.checkedAt) || !fresh(availability.checkedAt,now) || !Array.isArray(availability.reports)) return 0;
   const verified = availability.reports.filter(report=>report && name(report.player)===name(player) &&
     team(report.team)===team(club) && confirmsAvailability(report.status) &&
+    qualifiedReportClock(report.updatedAt) && qualifiedReportClock(report.eventStart) &&
     fresh(report.updatedAt,now) && Date.parse(report.eventStart)===gameStart);
   if (!verified.length) return 0;
   return Math.min(Date.parse(availability.checkedAt),Math.max(...verified.map(report=>Date.parse(report.updatedAt))))+ageLimit;
@@ -295,7 +298,8 @@ export function assessOffers(lines,context,now) {
       (injuryAge<=36*3600000 || (outAvailabilityStatus(injuryStatus) && Date.parse(injury.returnDate)>row.start && injuryAge<30*day));
     const held=reportIdentityConflict || injuryHold || injuries.some(r=>Date.parse(r.eventStart)===row.start &&
       fresh(r.updatedAt,now) && riskyAvailabilityStatus(r.status)) || gameReports.some(report=>riskyAvailabilityStatus(report.status));
-    const clearanceTimes=gameReports.filter(report=>confirmsAvailability(report.status))
+    const clearanceTimes=gameReports.filter(report=>confirmsAvailability(report.status)&&
+      qualifiedReportClock(report.eventStart)&&qualifiedReportClock(report.updatedAt))
       .map(report=>Date.parse(report.updatedAt)+ageLimit);
     const current=gamesBefore.slice(0,2), prior=gamesBefore.slice(2);
     const roleUncertain=prior.length<2 || average(current.map(item=>item.minutes))<18 ||
