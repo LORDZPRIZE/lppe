@@ -101,7 +101,7 @@ test("research gives current multi-book clearance priority and shows stale roste
   assert.equal(data.picks.length,0);
   const nodes={},make=()=>({children:[],append(el){this.children.push(el)},replaceChildren(){this.children=[]}});
   renderVerified({getElementById:id=>nodes[id]??=make(),createElement:make},data,now);
-  assert.match(nodes.verifiedList.children[1].children[1].textContent,/lineup timestamp stale/);
+  assert.match(nodes.verifiedList.children[1].children[1].textContent,/The lineup confirmation has expired/);
 });
 
 test("canonical books cannot manufacture independent consensus from aliases",()=>{
