@@ -180,7 +180,9 @@ async function loadPropContext(env,board,{cachedQuotesOnly=false,rotate=false}={
   const plan=rotate && env.PRIZEPICKS_BOARD ?
     await planRotations(env.PRIZEPICKS_BOARD,matchups,now):null;
   const focused = plan?.focused??[...matchups].sort((a,b)=>a[1]-b[1] || a[0].localeCompare(b[0])).slice(0,4);
-  const officialReportPromise=rotate&&upcoming.some(o=>Date.parse(o.eventStart)-now<=90*60000)?loadOfficialNBAReport(now):Promise.resolve(null);
+  let officialReportDiagnostic={status:"not_requested",attempts:[]};
+  const officialReportPromise=rotate&&upcoming.some(o=>Date.parse(o.eventStart)-now<=90*60000)?
+    loadOfficialNBAReport(now,{onDiagnostic:result=>{officialReportDiagnostic=result;}}):Promise.resolve(null);
   const requests=["part=0","part=1","availability=1","starters=1"].map(path=>nbaEvidence(path,origin));
   if (cachedQuotesOnly) requests.push(cachedSportsbookLines(env,now));
   else requests.push(boardOffersForOdds(board,now).length ? reusableSportsbookLines(env,board) : Promise.resolve({lines:[]}));
@@ -192,7 +194,7 @@ async function loadPropContext(env,board,{cachedQuotesOnly=false,rotate=false}={
   if(plan) parts.push(...await reconcileRotations(env.PRIZEPICKS_BOARD,plan,targeted,schedule,now));
   const players=mergePropHistory(parts);
   const profiles=[...new Map(parts.flatMap(p=>p.profiles??[]).map(g=>[g.club+g.date,g])).values()];
-  return {schedule,players,profiles,officialReport:await officialReportPromise,defenses:first?.defenses??second?.defenses,availability,gameReports:starters?.reports,starters:starters?.teams,quotes:sportsbook?.lines};
+  return {schedule,players,profiles,officialReport:await officialReportPromise,officialReportDiagnostic,defenses:first?.defenses??second?.defenses,availability,gameReports:starters?.reports,starters:starters?.teams,quotes:sportsbook?.lines};
 }
 
 const latePropEvidenceCron = "10,25,40,55 * * * *";

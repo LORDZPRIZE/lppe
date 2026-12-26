@@ -470,7 +470,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   const checkedAt=new Date(Date.now()).toISOString();
   const candidates=[],coverageChecks=[],collectorFailures=new Map();
   let headroom=initialHeadroom,shardFailure=false;
-  let targets,rotation,sgo,attempted=[],last={};
+  let targets,rotation,sgo,nbaAvailability,attempted=[],last={};
   let evidenceAttempts={};
   let idle=false,evidencePlan=null,rosterSport=only&&oddsOnly&&rosterRefresh?feeds[only]:null,evidenceRead=false;
   const retained=new Set();
@@ -621,6 +621,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         reports[league]=result.report;
         if(result.holds) holds[league]=result.holds;
         if(result.rosterCoverage) rosterCoverage[league]=result.rosterCoverage;
+        if(league==="nba") nbaAvailability=result.nbaAvailability;
       } catch(error) {
         offers.length=offerStart;
         candidates.length=candidateStart;
@@ -716,10 +717,16 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       const injuries=lines.length && league!=="esports" ? await latestLiveAvailability(env,league):null;
       const checks=lines.map(line=>confirmed(line,roster,injuries,Date.now()));
       const participants=new Map();
+      const officialByRow=new Map();
       let profiles=[],defense=[],outs=[],gameHolds=[],assess=()=>null;
       if(league==="nba" && lines.length) {
         try {
           const context=await loadContext({lines},{cachedQuotesOnly:true,rotate:true});
+          const officialReport=context.officialReport;
+          nbaAvailability={slot,observedAt:new Date().toISOString(),
+            reportDiagnostic:context.officialReportDiagnostic,reportAt:officialReport?.publishedAt??null,
+            reportRows:officialReport?.rows?.length??null,standard:0,identityMapped:0,
+            matchedAvailable:0,matchedHold:0,confirmed:0,officialConfirmed:0,withheld:0,availableStillUnconfirmed:0};
           const extraPrices=supplementNBA(lines,quotes,context.quotes,Date.now());
           if(extraPrices.length) {
             quotes.push(...extraPrices);
@@ -728,7 +735,6 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
           }
           try {await rollingNBA(context.players??[],env.PRIZEPICKS_BOARD,Date.now(),team);}
           catch {console.log("Rolling history unavailable");}
-          const officialByRow=new Map();
           for(const [i,row] of lines.entries()) {
             row.homeClub=row.team;
             const exactGame=matchingNBAEvent(row,context.schedule,Date.now());
@@ -921,6 +927,19 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
             candidates.push({offer,line,sport,price,availability});
         }
         if(line.expanded)offer.marketResearch=true;
+        if(league==="nba"&&offer.tier==="standard"&&nbaAvailability) {
+          nbaAvailability.standard++;
+          if(line.nbaIdentity)nbaAvailability.identityMapped++;
+          const official=officialByRow.get(line)?.[0];
+          const cleared=offer.confirmedUntil>Date.now();
+          if(official?.status==="Available"){
+            nbaAvailability.matchedAvailable++;
+            if(!cleared)nbaAvailability.availableStillUnconfirmed++;
+          }else if(official)nbaAvailability.matchedHold++;
+          if(cleared)nbaAvailability.confirmed++;
+          if(cleared&&offer.clearance==="NBA official available")nbaAvailability.officialConfirmed++;
+          if(offer.blockers?.includes("availability_hold")&&!cleared&&!Number.isFinite(offer.score))nbaAvailability.withheld++;
+        }
         offers.push(offer);
       }
       // Preserve exact price comparisons for likely published alternate rows
@@ -939,7 +958,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   }
   if(only) {
     const index=new Map(offers.map((o,i)=>[o,i]));
-    return {offers,sgo,report:reports[only]??"unavailable",holds:holds[only],rosterCoverage:rosterCoverage[only],headroom,evidenceRead,
+    return {offers,sgo,nbaAvailability,report:reports[only]??"unavailable",holds:holds[only],rosterCoverage:rosterCoverage[only],headroom,evidenceRead,
       resumeAt:await cooldown(),
       candidates:candidates.map(({offer,line,price,availability})=>{
         const {rolling,...compactLine}=line,{prices,...compactPrice}=price;
@@ -1033,6 +1052,8 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   const historyStats=await enrich(candidates,env.PRIZEPICKS_BOARD,extra,Date.now(),historyLimit,{retryShort:!!focus&&evidencePlan==="history"});
   historyStats.exploration=exploration;
   historyStats.rosterCoverage={...previous?.historyStats?.rosterCoverage,...rosterCoverage};
+  const latestNBAAvailability=nbaAvailability??(!Object.hasOwn(reports,"nba")?previous?.historyStats?.nbaAvailability:null);
+  if(latestNBAAvailability)historyStats.nbaAvailability=latestNBAAvailability;
   if(evidencePlan) {
     Object.assign(historyStats,{evidenceRefresh:evidencePlan,evidenceAttempted:evidenceRead});
     if(evidenceRead&&targets?.[0]) {

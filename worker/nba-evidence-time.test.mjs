@@ -305,10 +305,26 @@ test("official NBA Available resolves expected exact cached sides without promot
  assert.ok(receipt.applied.size>0);
  assert.equal(receipt.officialReportRows,1);
  assert.ok(rows.filter(o=>o.confirmedUntil).every(o=>o.clearance==="NBA official available"&&!o.score&&o.blockers.includes("full_reassessment_required")));
- const full=await collectFreeBoard(f.env,slot,async()=>({...base,starters:[],gameReports:[],officialReport}),f.storage,null,{only:"nba",oddsOnly:true});
+ const reportDiagnostic={status:"observed",attempts:[{reportAt:officialReport.publishedAt,status:"observed",httpStatus:200}]};
+ const full=await collectFreeBoard(f.env,slot,async()=>({...base,starters:[],gameReports:[],officialReport,officialReportDiagnostic:reportDiagnostic}),
+  f.storage,null,{only:"nba",oddsOnly:true});
  assert.ok(full.offers.some(o=>o.market==="Points"&&o.clearance==="NBA official available"&&o.confirmedUntil>now));
  const blocked=await collectFreeBoard(f.env,slot,async()=>({...base,starters:[],gameReports:[],officialReport:{...officialReport,rows:[{...officialReport.rows[0],status:"Out"}]}}),f.storage,null,{only:"nba",oddsOnly:true});
  assert.ok(blocked.offers.every(o=>!o.confirmedUntil));
+ assert.equal(full.nbaAvailability.reportRows,1);
+ assert.equal(full.nbaAvailability.matchedAvailable,full.offers.length);
+ assert.equal(full.nbaAvailability.matchedHold,0);
+ assert.equal(full.nbaAvailability.confirmed,full.offers.length);
+ assert.equal(blocked.nbaAvailability.matchedHold,blocked.offers.length);
+ assert.equal(blocked.nbaAvailability.withheld,blocked.offers.length);
+ assert.equal(blocked.nbaAvailability.confirmed,0);
+ const noEvents={offers:[],candidates:[],report:"no events",headroom:false};
+ await collectFreeBoard(f.env,slot,()=>assert.fail("use the NBA shard"),f.storage,null,{
+  collectSport:async({league})=>league==="nba"?full:noEvents
+ });
+ const published=await combinedFeed(f.env,()=>assert.fail("no native board read"),now);
+ assert.deepEqual(published.historyStats.nbaAvailability,full.nbaAvailability);
+ assert.doesNotMatch(JSON.stringify(published.historyStats.nbaAvailability),/Fixture Player|espn-123|provider-event/);
 });
 
 
