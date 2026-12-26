@@ -688,7 +688,11 @@ export class PrizePicksRefresh {
     const generation=this.generation;
     const pending=(async()=>{
       const feed=await deliveryFeed(this.env);
-      if(generation===this.generation) this.feedCache={feed,until:Date.now()+60000};
+      if(generation===this.generation){
+        const observedUntil=Date.parse(feed.checkedAt)+1800000;
+        const until=Date.now()+60000;
+        this.feedCache={feed,until:feed.status==="current"&&Number.isFinite(observedUntil)?Math.min(until,observedUntil):until};
+      }
       return feed;
     })();
     this.feedPending=pending;
@@ -706,14 +710,24 @@ export class PrizePicksRefresh {
     if(generation!==this.generation) return this.publishedBoard();
     const at=Date.now(),data=publishPicks(feed,at);
     data.entryPool=entryPool(feed,at);
-    const rows=[...data.picks,...data.research,...Object.values(data.topTenByTier).flat(),...data.entryPool];
-    const expiries=rows.flatMap(r=>[Date.parse(r.eventStart),Date.parse(r.observedAt)+1800000,r.quoteExpiry,r.confirmedUntil,r.expiresAt])
-      .filter(t=>Number.isFinite(t)&&t>at);
-    const stamp=Date.parse(data.checkedAt)+1800000;
-    if(stamp>at) expiries.push(stamp);
+    let until=at+60000;
+    const expire=time=>{if(Number.isFinite(time)&&time>at&&time<until)until=time;};
+    expire(Date.parse(data.checkedAt)+1800000);
+    // Every eligible input can affect coverage counts, even if it does
+    // not appear in a ranked list. Compact views can expire earlier when
+    // a constituent book price ages out before the saved quote clock.
+    const groups=[feed.offers,data.picks,data.research,...Object.values(data.topTenByTier),data.entryPool,
+      ...data.topTenBySport.map(group=>group.rows),data.confidenceView.rows];
+    for(const group of groups)for(const row of group){
+      expire(Date.parse(row.eventStart));
+      expire(Date.parse(row.observedAt)+1800000);
+      expire(row.quoteExpiry);
+      expire(row.confirmedUntil);
+      expire(row.expiresAt);
+    }
     const body=JSON.stringify({...data,servedAt:new Date(at).toISOString(),nextScheduledCheckAt:nextBoardCheck(at),
       nextCoverageCheckAt:this.env.PROPLINE_API_KEY&&!this.env.PROP_RESEARCH_FEED_URL?nextBoardCheck(at,true):undefined});
-    this.publication={body,until:Math.min(at+60000,...expiries),retrySlot:feed.retrySlot};
+    this.publication={body,until,retrySlot:feed.retrySlot};
     return body;
   }
 

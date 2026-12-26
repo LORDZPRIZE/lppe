@@ -529,3 +529,9 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 - Reproduced a disagreement between the ranked board and exact player lookup. A fresh injury hold on one market removed the player's other markets from ranked picks, while the lookup could still display their earlier clearance. The lookup could also return a clearance label after its original expiry.
 - Ranked publication and player lookup now apply the same player/game veto to fresh rows and omit superseded clearance and score metadata. An expired clearance is no longer returned as current in player lookup. The original state is preserved. A different game or stale/future observation cannot veto the current lookup.
 - Regression coverage includes an exact same-game hold, a different game, old and future observations, and expiry at the exact time boundary. Certification remains 6/94 pending a real pregame publication showing this behavior. No provider calls, thresholds or models changed.
+
+## Dec 25 - Board cache expiry across all published views (#10)
+
+- Reproduced a sport-only comparison remaining in the serialized response after a constituent quote expired. The publication timer considered the main recommendation lists and entry pool, while compact sport/confidence rows could expire sooner. The underlying feed cache could also keep a scheduled board marked current at its 30-minute deadline.
+- The Worker now bounds serialized publication by the evidence clocks of all displayed views and the observations used by coverage counts. The feed cache itself expires no later than the current board's original timestamp plus 30 minutes. Republishing price-dependent views can reuse the existing in-memory feed.
+- Exact-boundary regressions cover a sport-only line and a scheduled board reaching its age limit. No new provider reads or change to odds, model or verification thresholds. Item #10 remains partial until scheduled production evidence is recorded, 6/94 certified.
