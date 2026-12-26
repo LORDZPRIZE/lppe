@@ -1160,34 +1160,56 @@ const lateNBAHolds=new Set(["availability_hold","player_id_conflict","ambiguous_
 const lateNBAIdentity=o=>JSON.stringify([o.sport,o.eventId,o.eventStart,o.playerId,normal(o.player),o.market,o.period,o.side,o.line,o.observedAt,o.quoteExpiry,
   o.team,o.availabilityContext?.homeName,o.availabilityContext?.awayName,o.availabilityContext?.officialGameStart,
   o.availabilityContext?.nbaIdentity?.eventId,o.availabilityContext?.nbaIdentity?.athleteId]);
-function lateNBACandidate(o,now) {
-  const match=o.availabilityContext,canonical=Date.parse(match?.officialGameStart),start=Date.parse(o.eventStart);
-  return o.league==="NBA"&&o.tier==="standard"&&o.eventId&&o.playerId&&o.team&&match?.nbaIdentity?.eventId&&
-    match.nbaIdentity.athleteId&&match.homeName&&match.awayName&&fresh(o.observedAt,now)&&
-    start>now&&canonical>now&&canonical-now<=60*60000&&Math.abs(canonical-start)<=15*60000&&
-    o.quoteExpiry>now&&retainedPairs(o,now).length>=2&&o.history?.games>=4&&
-    !(o.confirmedUntil>now)&&lateNBAReasons.has(o.rosterIssue)&&!o.blockers?.some(b=>lateNBAHolds.has(b));
+// Separate the historical near-tip cohort from eligibility for the free
+// independent recheck. All exclusion counters are aggregate only.
+function lateNBAHistorical(o,now) {
+  const start=Date.parse(o.eventStart);
+  return o.league==="NBA"&&o.tier==="standard"&&start>now&&start-now<=75*60000&&
+    fresh(o.observedAt,now)&&o.quoteExpiry>now&&retainedPairs(o,now).length>=2&&o.history?.games>=4&&!(o.confirmedUntil>now);
 }
+function lateNBAExclusion(o,now) {
+  const m=o.availabilityContext,canonical=Date.parse(m?.officialGameStart),start=Date.parse(o.eventStart);
+  if(o.blockers?.some(b=>lateNBAHolds.has(b)))return "adverse_or_conflict";
+  if(!o.eventId||!o.playerId||!o.team||!m?.nbaIdentity?.eventId||!m.nbaIdentity.athleteId||!m.homeName||!m.awayName)return "independent_identity_missing";
+  if(!(canonical>now&&canonical-now<=60*60000&&Math.abs(canonical-start)<=15*60000))return "outside_exact_tip_window";
+  if(!lateNBAReasons.has(o.rosterIssue))return "other_roster_blocker";
+  return null;
+}
+function lateNBACandidate(o,now) {return lateNBAHistorical(o,now)&&!lateNBAExclusion(o,now);}
 export async function recheckLateSupplementalNBA(env,load,now=Date.now()) {
   const kv=env.PRIZEPICKS_BOARD;
   if(!kv)return;
   const snapshot=await kv.get(key,"json");
   if(!fresh(snapshot?.checkedAt,now)||!Number.isSafeInteger(snapshot.slot)||
     !Number.isSafeInteger(snapshot.evidenceMeasuredAt)||!Array.isArray(snapshot.offers))return;
-  const candidates=snapshot.offers.filter(o=>lateNBACandidate(o,now));
-  if(!candidates.length)return;
+  const historical=snapshot.offers.filter(o=>lateNBAHistorical(o,now));
+  if(!historical.length)return;
+  const exclusions={},candidates=[];
+  for(const o of historical) {
+    const reason=lateNBAExclusion(o,now);
+    if(reason)exclusions[reason]=(exclusions[reason]??0)+1;
+    else candidates.push(o);
+  }
   const proofs={};
   const receipt={slot:snapshot.slot,checkedAt:snapshot.checkedAt,measuredAt:snapshot.evidenceMeasuredAt,
-    observedAt:new Date(now).toISOString(),candidates:candidates.length,proofs};
+    observedAt:new Date(now).toISOString(),historical:historical.length,candidates:candidates.length,exclusions,proofs,sourceStatus:"not_needed"};
   // No model, odds, history or paid provider read is made by this late pass.
-  const [context,injuries,roster]=await Promise.all([
+  const [context,injuries,roster]=candidates.length?await Promise.all([
     load().catch(()=>null),latestLiveAvailability(env,"nba",now),
-    kv.get("free-roster/v1/basketball_nba","json").catch(()=>({failure:"cache unavailable"}))]);
+    kv.get("free-roster/v1/basketball_nba","json").catch(()=>({failure:"cache unavailable"}))]):[null,null,null];
   const at=Date.now();
   const validContext=Array.isArray(context?.starters)&&Array.isArray(context?.gameReports)&&
     Array.isArray(context?.availability?.reports)&&fresh(context.availability.checkedAt,at);
-  if(validContext&&injuries?.status==="ok"&&Array.isArray(injuries.records)&&fresh(injuries.observedAt,at)&&
-    !rosterPayloadIssue(roster)&&!roster?.failure) {
+  const validInjuries=injuries?.status==="ok"&&Array.isArray(injuries.records)&&fresh(injuries.observedAt,at);
+  const validRoster=!rosterPayloadIssue(roster)&&!roster?.failure;
+  if(candidates.length) {
+    receipt.sourceStatus=validContext?"observed":"unavailable";
+    receipt.starterTeams=Array.isArray(context?.starters)?context.starters.length:null;
+    receipt.gameReports=Array.isArray(context?.gameReports)?context.gameReports.length:null;
+    receipt.injuryCache=validInjuries?"fresh":"unavailable";
+    receipt.rosterCache=validRoster?(roster?"available":"missing"):"unavailable";
+  }
+  if(validContext&&validInjuries&&validRoster) {
     for(const o of candidates) {
       if(!lateNBACandidate(o,at))continue;
       const m=o.availabilityContext,club=team(o.team),clubs=[m.homeName,m.awayName].map(team);
@@ -1215,9 +1237,10 @@ export async function recheckLateSupplementalNBA(env,load,now=Date.now()) {
   const prior=await kv.get(receiptKey,"json");
   if(Date.parse(prior?.observedAt)>=now)return;
   await kv.put(receiptKey,JSON.stringify(receipt),{expirationTtl:1800});
+  return true;
 }
 export async function applyLateSupplementalNBA(env,snapshot,offers,now) {
-  if(!offers.some(o=>lateNBACandidate(o,now)))return null;
+  if(!offers.some(o=>lateNBAHistorical(o,now)))return null;
   let receipt;
   try{receipt=await env.PRIZEPICKS_BOARD.get(lateNBAKey(snapshot),"json");}catch{return null;}
   if(!fresh(receipt?.observedAt,now)||receipt.slot!==snapshot.slot||receipt.checkedAt!==snapshot.checkedAt||
@@ -1234,7 +1257,7 @@ export async function applyLateSupplementalNBA(env,snapshot,offers,now) {
     delete row.rosterIssue;delete row.score;delete row.expiresAt;delete row.clearanceEvidenceAt;
     offers[i]=row;applied.add(row);
   }
-  return {observedAt:receipt.observedAt,candidates:receipt.candidates,applied};
+  return {observedAt:receipt.observedAt,historical:receipt.historical,candidates:receipt.candidates,exclusions:receipt.exclusions,sourceStatus:receipt.sourceStatus,starterTeams:receipt.starterTeams,gameReports:receipt.gameReports,injuryCache:receipt.injuryCache,rosterCache:receipt.rosterCache,applied};
 }
 
 export async function combinedFeed(env,readBoard,now=Date.now()) {
@@ -1300,5 +1323,5 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
-    checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?{...snapshot.historyStats,...(lateNBA?{lateNBA:{observedAt:lateNBA.observedAt,candidates:lateNBA.candidates,confirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now).length}}:{})}:null,evidenceComparison:live?snapshot.evidenceComparison:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
+    checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?{...snapshot.historyStats,...(lateNBA?{lateNBA:{observedAt:lateNBA.observedAt,historical:lateNBA.historical,candidates:lateNBA.candidates,exclusions:lateNBA.exclusions,sourceStatus:lateNBA.sourceStatus,starterTeams:lateNBA.starterTeams,gameReports:lateNBA.gameReports,injuryCache:lateNBA.injuryCache,rosterCache:lateNBA.rosterCache,confirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now).length}}:{})}:null,evidenceComparison:live?snapshot.evidenceComparison:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {assessOffers} from "./prop-evidence.js";
 import {confirmed} from "./sport-checks.js";
-import worker from "./lppe-api.js";
+import worker,{PrizePicksRefresh} from "./lppe-api.js";
 import {collectFreeBoard,recheckRetainedAvailability,recheckLateSupplementalNBA,applyLateSupplementalNBA,combinedFeed} from "./free-board.js";
 const now=Date.parse("2026-12-26T02:45:05Z"),iso=d=>new Date(now+d).toISOString(),slot=Math.floor(now/900000)*900000;
 const providerStart=iso(55*60000),scheduledStart=iso(45*60000);
@@ -240,7 +240,13 @@ test("existing late cron reads only free ESPN evidence for unresolved supplement
  const names=[athlete,"Two","Three","Four","Five"];
  const starters={team:"DEN",eventId:game.id,start:scheduledStart,checkedAt:iso(-3000),starters:names,
   starterIds:names.map((player,i)=>({player,id:i?String(i):"espn-123"}))};
- const requests=[];
+ const requests=[],routes=[];
+ const publisher=new PrizePicksRefresh({storage:new Map()},f.env);
+ f.env.PRIZEPICKS_REFRESH={getByName(name){assert.equal(name,"board-publication-v1");return {fetch:async (url,init)=>{
+  routes.push(new URL(url).pathname);return publisher.fetch(new Request(url,init));
+ }};}};
+ const read=async()=> (await worker.fetch(new Request("https://api.test/api/prizepicks/picks?cached=1"),f.env)).json();
+ assert.equal((await read()).historyStats.lateNBA,undefined);
  t.mock.method(globalThis,"fetch",async raw=>{
   const url=new URL(raw);
   assert.equal(url.origin,"https://lppe.pages.dev");
@@ -252,8 +258,31 @@ test("existing late cron reads only free ESPN evidence for unresolved supplement
  });
  await worker.scheduled({cron:"10,25,40,55 * * * *",scheduledTime:now},f.env);
  assert.deepEqual(requests.sort(),["?availability=1","?starters=1"]);
+ assert.deepEqual(routes,["/published","/invalidate"]);
+ const published=await read();
+ assert.equal(published.historyStats.lateNBA.sourceStatus,"observed");
+ assert.equal(published.historyStats.lateNBA.starterTeams,1);
+ assert.ok(published.historyStats.lateNBA.confirmed>0);
  const rows=structuredClone(snapshot.offers);
  const receipt=await applyLateSupplementalNBA(f.env,snapshot,rows,now);
  assert.ok(receipt.applied.size>0);
  assert.ok(rows.filter(o=>o.confirmedUntil).every(o=>o.clearance==="Confirmed starter"&&!o.score));
+});
+
+
+test("late diagnostic accounts for historical sides missing independent identity without calling any free or paid endpoint",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const f=nbaFixture([],"expected");t.mock.method(globalThis,"fetch",f.fetch);
+ const result=await collectFreeBoard(f.env,slot,async()=>base,f.storage,null,{only:"nba",oddsOnly:true});
+ const offers=result.offers.filter(o=>o.market==="Points").map(o=>({...o,availabilityContext:{...o.availabilityContext,nbaIdentity:undefined}}));
+ const snapshot={slot,checkedAt:iso(-1000),evidenceMeasuredAt:now-500,offers};
+ f.kv.set("free-board/v1",snapshot);
+ assert.equal(await recheckLateSupplementalNBA(f.env,async()=>assert.fail("no source reads for excluded rows"),now),true);
+ const served=await combinedFeed(f.env,()=>assert.fail(),now);
+ assert.equal(served.historyStats.lateNBA.historical,offers.length);
+ assert.deepEqual(served.historyStats.lateNBA.exclusions,{independent_identity_missing:offers.length});
+ assert.equal(served.historyStats.lateNBA.candidates,0);
+ assert.equal(served.historyStats.lateNBA.confirmed,0);
+ assert.equal(served.historyStats.lateNBA.sourceStatus,"not_needed");
+ assert.equal(f.calls.length,1);
 });

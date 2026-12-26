@@ -943,10 +943,14 @@ export default {
       // Supplemental board uses the same scheduled late clock, but needs
       // only the two existing free ESPN evidence endpoints. No odds refresh.
       const origin=env.LPPE_EVIDENCE_ORIGIN ?? ORIGIN;
-      await recheckLateSupplementalNBA(env,async()=>{
+      const latePublished=await recheckLateSupplementalNBA(env,async()=>{
         const [lineups,availability]=await Promise.all([nbaEvidence("starters=1",origin),nbaEvidence("availability=1",origin)]);
         return {starters:lineups.teams,gameReports:lineups.reports,availability};
-      }).catch(()=>console.log("Late supplemental NBA evidence unavailable"));
+      }).catch(()=>{console.log("Late supplemental NBA evidence unavailable");return false;});
+      if(latePublished&&env.PRIZEPICKS_REFRESH) {
+        try {await publicationCoordinator(env).fetch("https://refresh.internal/invalidate",{method:"POST"});}
+        catch {console.log("Late confirmation invalidation deferred to cache expiry");}
+      }
       await recheckLatePropEvidence(env,controller.scheduledTime);
       return;
     }
