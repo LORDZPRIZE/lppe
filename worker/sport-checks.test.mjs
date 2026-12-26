@@ -39,9 +39,10 @@ test("mismatched, stale, duplicate, synthetic and one-sided prices cannot qualif
   assert.equal(consensus(line,priceIndex([...quotes,...quotes],now),now).prices.length,2);
 });
 test("best available uses a single exact book only as a lean, excludes holds, caps total and never sends internal ranking",()=>{
-  const offer={...line,side:"MORE",tier:"standard",quotes:price.prices.slice(0,1),books:1,reference:.61,quoteExpiry:price.until};
+  const offer={...line,side:"MORE",tier:"standard",quotes:price.prices.slice(0,1),books:1,reference:.61,
+    quoteExpiry:price.until,consensus:{probability:.61,n:1,agree:1,spread:0}};
   const data=publishPicks({status:"current",checkedAt:iso(0),offers:[
-    {...offer,score:.62,expiresAt:now+30000},
+    {...offer,quotes:price.prices,books:2,consensus:{...offer.consensus,n:2,agree:2},score:.62,expiresAt:now+30000},
     {...offer,player:"held",blockers:["availability_hold"]},{...offer,player:"expired",quoteExpiry:now},
     ...Array.from({length:15},(_,i)=>({...offer,player:"Player "+i}))]},now);
   assert.equal(data.picks.length,1);
