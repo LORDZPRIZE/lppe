@@ -109,7 +109,13 @@ export function normalizeProviderPlayers(data,slate,sport = "NBA") {
     ...data.map(row => {
       const offered = row.roster_positions || row.positions || row.position || "";
       const positions = sport==="CFB" ? [offered,row.position].flat().filter(Boolean) : offered;
-      const statuses = [row.injury_status,row.injury_indicator,row.status,row.roster_status,row.player_status];
+      // Preserve adverse evidence when serializing the provider's JSON to the shared CSV importer.
+      // Missing or true active flags are not proof of availability.
+      const activeFlags = [row.active,row.is_active,row.isActive];
+      const statuses = [row.injury_status,row.injuryStatus,row.injury_indicator,row.injuryIndicator,
+        row.status,row.status_category,row.statusCategory,row.roster_status,row.rosterStatus,
+        row.player_status,row.playerStatus,
+        ...activeFlags.filter(flag => /^(?:false|no|0)$/i.test(String(flag ?? "").trim())).map(()=>"Inactive")];
       const status = statuses.find(availabilityHold) || statuses.find(Boolean) || "";
       return [row.id ?? row.player_id ?? "",row.name ?? row.player ?? "",
         Array.isArray(positions) ? positions.join("/") : positions,row.team ?? "",row.salary ?? "",
