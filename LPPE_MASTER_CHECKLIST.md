@@ -517,3 +517,9 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 - The production paper archive had 1,469 settled of 1,747 due at the Dec 25 evening check. Of 25 overdue forecasts, 16 had no retained exact final and nine had no retained player. These are observed gaps, and the rescheduling fix does not attribute those rows to one cause.
 - The rolling tracker now retains both genuinely published start times if a provider preserves its event ID through a reschedule. Equivalent time-zone formats deduplicate to the original capture. If a scheduled lookup grades an exact sibling event, it can retain that final under the returned exact start for later cache-only replay. An existing exact cached final and previous grades are preserved.
 - Two reproduction assertions failed on the prior release. The new tests exercise immutable capture, exact cache identity, preservation of earlier grades and the SQLite grading path. A real scheduled occurrence is still required to measure production recovery from this change. No additional provider calls or changes to eligibility. Items #7, #42 and #43 remain partial, 6/94 certified.
+
+## Dec 25 - Conflicting cached game logs (#25)
+
+- Reproduced two fresh, exact athlete logs under separate event/cache keys with conflicting values for the same final. The newer cached copy was previously applied to both sides and could change the historical windows without a new provider observation.
+- Detect conflicts before canonical cache selection or per-market enrichment. Withdraw the affected athlete's conflicting log copies and derived research windows, preserving other athletes. The existing newly fetched short-log retry uses the same conflict check. No extra provider calls or changes to verification thresholds.
+- Regression checks both sides and the persisted cache. A live scheduled observation is still needed to measure coverage. #25 remains partial, 6/94 certified.

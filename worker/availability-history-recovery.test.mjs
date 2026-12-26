@@ -359,3 +359,32 @@ test("an official declaration for a different tip cannot fall back to generic ev
   assert.equal(check([{...report,official:{...report.official,game:"invalid"}}]).until,undefined);
   assert.equal(check([{...report,official:{...report.official,status:"Questionable",game:iso(10800000)}}]).until,undefined);
 });
+
+test("disagreeing exact cached game logs cannot supply a history window on either side",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const games=Array.from({length:20},(_,i)=>({event_id:"past"+i,commence_time:iso(-(i+1)*86400000),
+    team_abbr:"BOS",status:"final",season_type:"regular",stats:{points:4}}));
+  const log={sport_key:line.sport,player_name:line.player,player_id:"42",games};
+  const id=JSON.stringify([line.sport,line.eventId,line.playerId,"testplayer"]);
+  const sibling=JSON.stringify([line.sport,"other-event",42,"testplayer"]);
+  const other=JSON.stringify([line.sport,"other-event","99","someoneelse"]);
+  const sample=JSON.stringify([line.sport,line.playerId,"testplayer","BOS","Full game","points"]);
+  const corrected={...log,games:[{...games[0],stats:{points:99}},...games.slice(1)]};
+  const make=side=>({line:{...line,sides:[{side,tier:"standard"}]},sport:line.sport,offer:{books:2,blockers:["history_unverified"]},
+    price:{score:side==="more"?.63:.37,spread:.01,until:now+600000,prices:[{more:.63},{more:.63}]},
+    availability:{until:now+600000,club:"BOS"}});
+  const pair=[make("more"),make("less")];
+  let entries=[[id,{time:now-10000,log}],[sibling,{time:now-5000,log:corrected}],
+    [other,{time:now-10000,log:{...log,player_id:"99",player_name:"Someone Else"}}],
+    ["rolling",{samples:[[sample,[["past0",[now-86400000,4]]]]]}]];
+  const kv={get:async()=>entries,put:async(k,v)=>{assert.equal(k,"free-history/v1");entries=JSON.parse(v);}};
+  const status=await enrich(pair,kv,()=>assert.fail("no added provider read"),now,0);
+  assert.equal(status.calls,0);
+  assert.equal(status.misses?.conflicting_history,1);
+  for(const {offer} of pair){
+    assert.ok(offer.blockers.includes("conflicting_history"));
+    assert.equal(offer.history,undefined);
+    assert.equal(offer.score,undefined);
+  }
+  assert.deepEqual(entries.map(([k])=>k),[other]);
+});
