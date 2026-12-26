@@ -256,7 +256,9 @@ export function confirmed(line,roster,injuries,now) {
       }).sort((a,b)=>when(b.official.at)-when(a.official.at))[0];
       if(row)return {until:Math.min(when(row.official.at),checked)+age,club:row.team,playerId:line.playerId,source:"NBA official available"};
     }
-    const cleared=reports.filter(r=>r.eventId!=null && String(r.eventId)===String(line.eventId) &&
+    // An official declaration is tied to its published tip time and
+    // must pass the dedicated official check, not the generic event-ID fallback.
+    const cleared=reports.filter(r=>!r.official && r.eventId!=null && String(r.eventId)===String(line.eventId) &&
       reportIdMatches(r,line) && normal(r.athlete)===normal(line.player) && r.team &&
       ["active","available"].includes(r.statusCategory) && /^(active|available)$/i.test(r.status));
     // Repeated consistent positive declarations are not ambiguity. Require

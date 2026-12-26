@@ -9,7 +9,7 @@ const now=Date.parse("2026-12-14T03:15Z"),iso=t=>new Date(now+t).toISOString();
 const offer={league:"NBA",player:"Player",playerId:"player",period:"Full game",modelVersion:propModelVersion,market:"Points",side:"MORE",tier:"standard",eventId:"ev",line:15.5,
   eventStart:iso(3600000),observedAt:iso(-2000),reference:.62,score:.62,confirmedUntil:now+2000,quoteExpiry:now+5000,books:2};
 test("evening polls share recovery allowance and never repeat a slot",async t=>{
-  const storage=new Map();storage.put=storage.set;
+  const storage=new Map();storage.put=storage.set;storage.transaction=fn=>fn(storage);
   let tick=now;
   t.mock.method(Date,"now",()=>tick);
   const calls=t.mock.method(globalThis,"fetch",async url=>{

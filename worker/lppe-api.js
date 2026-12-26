@@ -746,21 +746,33 @@ export class PrizePicksRefresh {
     if(claim) await this.refreshFreeBoard(this.env,slot,(b,opt)=>loadPropContext(this.env,b,opt),this.storage,"coverage");
   }
 
-  async retryFreeBoard(slot,now=Date.now()) {
+  // Evening scans and public/quarter-hour recovery share the same existing
+  // allowance. Claim it atomically, before any provider work, because
+  // multiple requests may interleave at storage awaits.
+  async claimBoardRecovery(slot,now,{retry=false}={}) {
+    if(typeof this.storage.transaction!=="function")return "blocked";
     const day=new Date(now).toISOString().slice(0,10);
-    const state=await this.storage.get("boardRecovery");
-    const count=state?.day===day?state.count:0;
-    if (this.env.PROPLINE_API_KEY && !this.env.PROP_RESEARCH_FEED_URL &&
-        slot===await this.storage.get("researchSlot") && freeBoardDue(slot) &&
-        now-slot>=60000 && now-slot<1800000 && count<2 && state?.slot!==slot &&
-        now>=Number(await this.storage.get("propLineResume")??0)) {
-      // The two previously reserved recovery slots are shared with evening
-      // collection and public recovery. Claim before making any requests.
-      await this.storage.put("boardRecovery",{day,count:count+1,slot});
-      await this.refreshFreeBoard(this.env,slot,(board,options)=>loadPropContext(this.env,board,options),this.storage);
-      return true;
-    }
-    return false;
+    try {
+      return await this.storage.transaction(async tx=>{
+        const state=await tx.get("boardRecovery");
+        const count=state?.day===day?state.count:0;
+        if(!Number.isSafeInteger(count)||count<0 || state?.day>day || state?.day===day&&state.slot>=slot ||
+           await tx.get("researchSlot")!==slot ||
+           Number(await tx.get("freeBoardPublishedSlot")??0)>slot ||
+           retry&&now<Number(await tx.get("propLineResume")??0))return "blocked";
+        if(count>=2)return "exhausted";
+        await tx.put("boardRecovery",{day,count:count+1,slot});
+        return "claimed";
+      });
+    } catch {return "blocked";} // No extra requests on uncertain storage state.
+  }
+
+  async retryFreeBoard(slot,now=Date.now()) {
+    if (!Number.isSafeInteger(slot) || !this.env.PROPLINE_API_KEY || this.env.PROP_RESEARCH_FEED_URL ||
+        !freeBoardDue(slot) || now-slot<60000 || now-slot>=1800000) return false;
+    if(await this.claimBoardRecovery(slot,now,{retry:true})!=="claimed")return false;
+    await this.refreshFreeBoard(this.env,slot,(board,options)=>loadPropContext(this.env,board,options),this.storage);
+    return true;
   }
 
   async publishedFreeSlot(slot) {
@@ -870,15 +882,13 @@ export class PrizePicksRefresh {
       await this.storage.put("researchSlot",slot);
       if (!this.env.PROP_RESEARCH_FEED_URL) {
         if(this.env.PROPLINE_API_KEY && eveningDue(slot)) {
-          const now=Date.now(),day=new Date(now).toISOString().slice(0,10);
-          const state=await this.storage.get("boardRecovery");
-          const count=state?.day===day?state.count:0;
-          if(state?.slot===slot||now<slot||now-slot>=900000) return new Response(null,{status:204});
-          if(count>=2) {
-            await this.refreshCoverage(slot,now);
+          const now=Date.now();
+          if(now<slot||now-slot>=900000)return new Response(null,{status:204});
+          const claim=await this.claimBoardRecovery(slot,now);
+          if(claim!=="claimed") {
+            if(claim==="exhausted")await this.refreshCoverage(slot,now);
             return new Response(null,{status:204});
           }
-          await this.storage.put("boardRecovery",{day,count:count+1,slot});
         }
         if(this.env.PROPLINE_API_KEY && boardSlot(slot)){
           const progress={stage:"coordinator"};
