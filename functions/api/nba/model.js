@@ -280,19 +280,34 @@ function normalizeNBAAvailability(data) {
 async function pregameStarters(request) {
   const now=Date.now();
   const day=nbaDate(now);
-  return cachedNBA(request,"starters-v4/"+day,300,async () => {
+  return cachedNBA(request,"starters-v5/"+day,300,async () => {
     const board=await getJson(espnNBA+"/scoreboard?dates="+day);
     const games=(board.events||[]).filter(game => game.status?.type?.state==="pre" &&
       Date.parse(game.date)>now && Date.parse(game.date)-now<=3*3600000);
     const teams=[],reports=[];
     await Promise.allSettled(games.map(async game => {
       const summary=await getJson(espnNBA+"/summary?event="+encodeURIComponent(game.id));
-      if (summary.header?.competitions?.[0]?.status?.type?.state!=="pre") return;
+      if (!game.id || String(summary.header?.id)!==String(game.id) ||
+          summary.header?.competitions?.[0]?.status?.type?.state!=="pre") return;
       reports.push(...gameReports(summary,game,now),...rosterReports(summary,game,now));
-      for (const group of summary.boxscore?.players || []) {
-        const names=new Set((group.statistics||[]).flatMap(block=>(block.athletes||[])
-          .filter(row=>row.starter===true && row.athlete?.displayName).map(row=>row.athlete.displayName)));
-        if (names.size===5 && group.team?.abbreviation) teams.push({team:group.team.abbreviation,start:game.date,checkedAt:new Date(now).toISOString(),starters:[...names]});
+      const clubs=(game.competitions?.[0]?.competitors??[]).map(c=>nbaTeamCode(c.team?.abbreviation));
+      if(clubs.length!==2||clubs.some(c=>!c)||new Set(clubs).size!==2)return;
+      const groups=summary.boxscore?.players??[];
+      for (const group of groups) {
+        const club=nbaTeamCode(group.team?.abbreviation);
+        if(!clubs.includes(club)||groups.filter(g=>nbaTeamCode(g.team?.abbreviation)===club).length!==1)continue;
+        const rows=(group.statistics??[]).flatMap(block=>block.athletes??[]);
+        const declared=rows.filter(row=>row.starter===true);
+        if(declared.some(row=>!row.athlete?.id||!athleteName(row.athlete.displayName)||
+          row.didNotPlay===true||row.active===false||row.inactive===true||row.ejected===true||
+          /^(?:out|inactive|suspended|doubtful|questionable|expected|projected|day[ -]to[ -]day|gtd|game[ -]time decision)\b/i.test(String(row.status?.name??row.status??"").trim())))continue;
+        const unique=new Map(declared.map(row=>[String(row.athlete.id),row.athlete.displayName]));
+        if(unique.size!==5||new Set([...unique.values()].map(athleteName)).size!==5||
+          declared.some(row=>unique.get(String(row.athlete.id))!==row.athlete.displayName)||
+          rows.some(row=>unique.has(String(row.athlete?.id))&&(row.starter!==true||
+            unique.get(String(row.athlete.id))!==row.athlete.displayName)))continue;
+        teams.push({team:club,eventId:String(game.id),start:game.date,checkedAt:new Date(now).toISOString(),
+          starters:[...unique.values()],starterIds:[...unique].map(([id,player])=>({id,player}))});
       }
     }));
     return {teams,reports};

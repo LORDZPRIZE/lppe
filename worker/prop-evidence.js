@@ -74,13 +74,18 @@ export function mergePropHistory(parts) {
   return [...players.values()].filter(Boolean);
 }
 
-function pregameStarter(starters,club,gameStart,now) {
-  const matching = starters.filter(item => team(item?.team)===club && Date.parse(item.start)===gameStart &&
-    fresh(item.checkedAt,now) && Array.isArray(item.starters));
+function pregameStarter(starters,club,game,now) {
+  const gameStart=Date.parse(game.start);
+  const matching = starters.filter(item => team(item?.team)===club && Date.parse(item.start)===gameStart);
   if (matching.length!==1) return null;
-  const [row] = matching;
-  const names = new Set(row.starters.filter(player => typeof player==="string").map(name).filter(Boolean));
-  return row.starters.length===5 && names.size===5 ? {names,checkedAt:row.checkedAt} : null;
+  const [row] = matching, ids=row.starterIds;
+  const qualified=t=>typeof t==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(t);
+  if(String(row.eventId??"")!==String(game.id)||!qualified(row.start)||!qualified(row.checkedAt)||!fresh(row.checkedAt,now)||
+     !Array.isArray(ids)||ids.length!==5||!ids.every(p=>p?.id&&name(p.player))||
+     new Set(ids.map(p=>String(p.id))).size!==5||new Set(ids.map(p=>name(p.player))).size!==5||
+     !Array.isArray(row.starters)||row.starters.length!==5||new Set(row.starters.map(name)).size!==5||
+     !ids.every(p=>row.starters.map(name).includes(name(p.player))))return null;
+  return {ids:new Map(ids.map(p=>[String(p.id),name(p.player)])),checkedAt:row.checkedAt};
 }
 
 const average = values => values.reduce((sum,n)=>sum+n,0)/values.length;
@@ -210,21 +215,27 @@ function directAvailabilityExpiry(offer,proof,club,now) {
 export function nbaExplicitGameClearance(offer,context,now) {
   const game=matchingNBAEvent(offer,context.schedule,now);
   const club=team(offer.team), athlete=name(offer.player);
-  if(!game||!offer.playerId||!offer.eventId||!athlete)return 0;
+  if(!game||!offer.playerId||!offer.eventId||!athlete)return null;
   const known=(context.players??[]).filter(p=>p.id&&name(p.player)===athlete&&game.teams.map(team).includes(team(p.team)));
-  if(known.length!==1||team(known[0].team)!==club)return 0;
+  if(known.length!==1||team(known[0].team)!==club)return null;
   const id=String(known[0].id),start=Date.parse(game.start);
   const qualified=t=>typeof t==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(t);
   const reports=(context.gameReports??[]).filter(r=>r&&qualified(r.eventStart)&&Date.parse(r.eventStart)===start&&
     (String(r.id??"")===id||name(r.player)===athlete));
   if(reports.some(r=>String(r.id??"")!==id||name(r.player)!==athlete||team(r.team)!==club||
-     riskyAvailabilityStatus(r.status)))return 0;
+     riskyAvailabilityStatus(r.status)))return null;
   // Never overturn adverse independent injury evidence with a research
   // clearance; the supported model retains its existing separate gates.
-  if((context.availability?.reports??[]).some(r=>r&&name(r.player)===athlete&&team(r.team)===club&&riskyAvailabilityStatus(r.status)))return 0;
+  if((context.availability?.reports??[]).some(r=>r&&name(r.player)===athlete&&team(r.team)===club&&riskyAvailabilityStatus(r.status)))return null;
   const clocks=reports.filter(r=>confirmsAvailability(r.status)&&qualified(r.updatedAt)&&fresh(r.updatedAt,now))
     .map(r=>Date.parse(r.updatedAt));
-  return clocks.length?Math.max(...clocks)+ageLimit:0;
+  const reportUntil=clocks.length?Math.max(...clocks)+ageLimit:0;
+  // A complete confirmed five is another independent positive source.
+  // A name-only lineup or a list for a different event cannot be reused.
+  const lineup=pregameStarter(context.starters??[],club,game,now);
+  const starterUntil=lineup?.ids.get(id)===athlete?Date.parse(lineup.checkedAt)+ageLimit:0;
+  if(starterUntil>reportUntil)return {until:starterUntil,source:"Confirmed starter"};
+  return reportUntil?{until:reportUntil,source:"Game report available"}:null;
 }
 
 export function assessOffers(lines,context,now) {
@@ -256,8 +267,8 @@ export function assessOffers(lines,context,now) {
     const gamesBefore=recent.length>=2 && recent.length<4 ? observations(21) : recent;
     const values=gamesBefore.map(item=>value(item.values));
     const model=values.length>=4 ? boxProbability(offer.line,values,floor) : null;
-    const lineup=pregameStarter(starters,club,row.start,now);
-    const starter=lineup?.names.has(name(offer.player));
+    const lineup=pregameStarter(starters,club,game,now);
+    const starter=lineup?lineup.ids.get(row.playerId)===name(offer.player):undefined;
     const {forecast:baseline=null,reason:marketIssue}=consensus(quotes,offer,game,now);
     const roleModel=minutesAdjustedMarket(gamesBefore,value,{starter,marketFloor:floor});
     row.forecasts={stats:model,market:baseline,roleChallenger:discreteMarketProbabilities(roleModel,offer.line)};
