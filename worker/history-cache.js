@@ -238,6 +238,22 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
   const front=new Set(leading);
   const seen=new Set(),checkedCopies=new Set();
   const rejected=new Map(),processed=new Map();
+  // When a provider explicitly disputes the athlete or an exact final,
+  // remove the retained evidence and undo markets already assessed in
+  // this scan. Blocking only the retrying market leaves its siblings
+  // eligible and lets a later cache-only scan resurrect disputed history.
+  const rejectAthlete=(shared,reason)=>{
+    withdrawHistory(shared);
+    for(const {offer:previous,original,assessed:counted} of processed.get(shared)??[]) {
+      for(const k of Object.keys(previous))delete previous[k];
+      Object.assign(previous,original);
+      previous.blockers=[...new Set([...(previous.blockers??[]).filter(b=>b!=="history_unverified"),reason])];
+      delete previous.score;delete previous.expiresAt;
+      if(counted)assessed--;
+    }
+    processed.delete(shared);
+    rejected.set(shared,reason);
+  };
   const misses=new Map(),deferredHistory=new Map(),deferredSides=new Set();
   // Report aggregate same-refresh deferral reasons only. This is not a
   // historical log or player clearance, and exposes no player identities.
@@ -305,7 +321,8 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
       if(line.playerId && log?.player_id && String(log.player_id)!==String(line.playerId)){
         // Never cache a name lookup belonging to another player.
         misses.set("player_id_conflict",(misses.get("player_id_conflict")??0)+1);
-        rejected.set(shared??id,"player_id_conflict");
+        if(shared)rejectAthlete(shared,"player_id_conflict");
+        else rejected.set(id,"player_id_conflict");
         block("player_id_conflict");
         continue;
       }
@@ -318,7 +335,9 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
         const transient=log==null||/^provider_http_(408|429|5[0-9]{2})$/.test(reason);
         if(!retrying||!transient) {
           if(reason==="ambiguous_player"&&shared){failures.delete(shared);failures.set(shared,now);}
-          rejected.set(shared??id,reason);
+          if(shared&&["ambiguous_player","player_id_conflict","history_identity_mismatch"].includes(reason))
+            rejectAthlete(shared,reason);
+          else rejected.set(shared??id,reason);
           block(reason);
           continue;
         }
@@ -326,16 +345,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
         [...saved.values()].some(v=>verifiedKey(v.log)===shared&&contradictoryFinals([v.log,log],line,sport,now))) {
         // Withdraw the exact athlete and undo siblings evaluated earlier
         // in this scan before the conflicting retry arrived.
-        withdrawHistory(shared);
-        for(const {offer:previous,original,assessed:counted} of processed.get(shared)??[]) {
-          for(const k of Object.keys(previous))delete previous[k];
-          Object.assign(previous,original);
-          previous.blockers=[...new Set([...(previous.blockers??[]).filter(b=>b!=="history_unverified"),"conflicting_history"])];
-          delete previous.score;delete previous.expiresAt;
-          if(counted)assessed--;
-        }
-        processed.delete(shared);
-        rejected.set(shared,"conflicting_history");
+        rejectAthlete(shared,"conflicting_history");
         misses.set("conflicting_history",(misses.get("conflicting_history")??0)+1);
         block("conflicting_history");
         continue;
@@ -376,7 +386,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     // have enough games to extend the rolling research sample.
     const extensions=rollingResearchWindows(samples,line,sport,item.log,researchClub,now,canExtend)??[];
     if(canExtend)for(const window of extensions)if(!history.rates.some(w=>w.n===window.n))history.rates.push(window);
-    if(retryShort&&shared) {
+    if(shared) {
       if(!processed.has(shared))processed.set(shared,[]);
       processed.get(shared).push({offer,original:{...offer},assessed:!!history.windows});
     }

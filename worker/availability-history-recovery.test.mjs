@@ -211,7 +211,12 @@ test("temporary retry failures preserve exact short research on both sides witho
     const result=await enrich(sides,kv,async()=>reply,now,1,{retryShort:true});
     assert.equal(result.calls,1);
     assert.equal(result.misses[reason],1);
-    assert.deepEqual(rows.find(([k])=>k===id)[1],before);
+    const disputed=["ambiguous_player","player_id_conflict","history_identity_mismatch"].includes(reason);
+    // A temporary outage preserves the exact prior sample at its genuine
+    // timestamp. An explicit athlete identity dispute withdraws it, so a
+    // later cache-only scan cannot silently restore it.
+    if(disputed)assert.equal(rows.find(([k])=>k===id),undefined);
+    else assert.deepEqual(rows.find(([k])=>k===id)[1],before);
     for(const {offer} of sides){
       assert.equal(offer.history?.games,retain?5:undefined,reason);
       assert.ok(offer.blockers.includes(retain?"insufficient_games":reason));
@@ -222,6 +227,11 @@ test("temporary retry failures preserve exact short research on both sides witho
       const replay=make("more");
       assert.equal((await enrich([replay],kv,()=>assert.fail(),now,1,{retryShort:true})).calls,0);
       assert.equal(replay.offer.history.games,5);
+    }else if(disputed){
+      const replay=make("more");
+      assert.equal((await enrich([replay],kv,()=>assert.fail(),now+1000,0)).calls,0);
+      assert.equal(replay.offer.history,undefined);
+      assert.equal(replay.offer.score,undefined);
     }
   }
 });
