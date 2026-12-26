@@ -1174,14 +1174,14 @@ const lateNBAIdentity=o=>JSON.stringify([o.sport,o.eventId,o.eventStart,o.player
 function lateNBAHistorical(o,now) {
   const start=Date.parse(o.eventStart);
   return o.league==="NBA"&&o.tier==="standard"&&start>now&&start-now<=75*60000&&
-    fresh(o.observedAt,now)&&o.quoteExpiry>now&&retainedPairs(o,now).length>=2&&o.history?.games>=4&&!(o.confirmedUntil>now);
+    fresh(o.observedAt,now)&&o.quoteExpiry>now&&retainedPairs(o,now).length>=2&&o.history?.games>=4;
 }
 function lateNBAExclusion(o,now) {
   const m=o.availabilityContext,canonical=Date.parse(m?.officialGameStart),start=Date.parse(o.eventStart);
   if(o.blockers?.some(b=>lateNBAHolds.has(b)))return "adverse_or_conflict";
   if(!o.eventId||!o.playerId||!o.team||!m?.nbaIdentity?.eventId||!m.nbaIdentity.athleteId||!m.homeName||!m.awayName)return "independent_identity_missing";
   if(!(canonical>now&&canonical-now<=60*60000&&Math.abs(canonical-start)<=15*60000))return "outside_exact_tip_window";
-  if(!lateNBAReasons.has(o.rosterIssue))return "other_roster_blocker";
+  if(!(o.confirmedUntil>now)&&!lateNBAReasons.has(o.rosterIssue))return "other_roster_blocker";
   return null;
 }
 function lateNBACandidate(o,now) {return lateNBAHistorical(o,now)&&!lateNBAExclusion(o,now);}
@@ -1193,17 +1193,23 @@ export async function recheckLateSupplementalNBA(env,load,now=Date.now()) {
     !Number.isSafeInteger(snapshot.evidenceMeasuredAt)||!Array.isArray(snapshot.offers))return;
   const historical=snapshot.offers.filter(o=>lateNBAHistorical(o,now));
   if(!historical.length)return;
-  const exclusions={},candidates=[];
+  const exclusions={},candidates=[],confirmedRows=[];
   for(const o of historical) {
     const reason=lateNBAExclusion(o,now);
-    if(reason)exclusions[reason]=(exclusions[reason]??0)+1;
+    if(o.confirmedUntil>now){
+      if(!reason)confirmedRows.push(o);
+    }else if(reason)exclusions[reason]=(exclusions[reason]??0)+1;
     else candidates.push(o);
   }
-  const proofs={};
+  const proofs={},officialHolds={};
+  const receiptKey=lateNBAKey(snapshot);
+  const prior=await kv.get(receiptKey,"json");
+  if(Date.parse(prior?.observedAt)>=now)return;
   const receipt={slot:snapshot.slot,checkedAt:snapshot.checkedAt,measuredAt:snapshot.evidenceMeasuredAt,
-    observedAt:new Date(now).toISOString(),historical:historical.length,candidates:candidates.length,exclusions,proofs,sourceStatus:"not_needed"};
+    observedAt:new Date(now).toISOString(),historical:historical.filter(o=>!(o.confirmedUntil>now)).length,candidates:candidates.length,alreadyConfirmed:confirmedRows.length,exclusions,proofs,officialHolds,sourceStatus:"not_needed"};
   // No model, odds, history or paid provider read is made by this late pass.
-  const [context,injuries,roster]=candidates.length?await Promise.all([
+  const checks=[...candidates,...confirmedRows];
+  const [context,injuries,roster]=checks.length?await Promise.all([
     load().catch(()=>null),latestLiveAvailability(env,"nba",now),
     kv.get("free-roster/v1/basketball_nba","json").catch(()=>({failure:"cache unavailable"}))]):[null,null,null];
   const at=Date.now();
@@ -1212,7 +1218,7 @@ export async function recheckLateSupplementalNBA(env,load,now=Date.now()) {
   const validContext=validLineups&&validAvailability;
   const validInjuries=injuries?.status==="ok"&&Array.isArray(injuries.records)&&fresh(injuries.observedAt,at);
   const validRoster=!rosterPayloadIssue(roster)&&!roster?.failure;
-  if(candidates.length) {
+  if(checks.length) {
     receipt.sourceStatus=validContext?"observed":"unavailable";
     receipt.starterTeams=Array.isArray(context?.starters)?context.starters.length:null;
     receipt.gameReports=Array.isArray(context?.gameReports)?context.gameReports.length:null;
@@ -1227,34 +1233,40 @@ export async function recheckLateSupplementalNBA(env,load,now=Date.now()) {
     receipt.injuryCache=validInjuries?"fresh":"unavailable";
     receipt.rosterCache=validRoster?(roster?"available":"missing"):"unavailable";
   }
-  if(validContext&&validInjuries&&validRoster) {
-    for(const o of candidates) {
-      if(!lateNBACandidate(o,at))continue;
-      const m=o.availabilityContext,club=team(o.team),clubs=[m.homeName,m.awayName].map(team);
-      if(new Set(clubs).size!==2||!clubs.includes(club))continue;
-      const line={...o,...m,team:club,opponent:clubs.find(c=>c!==club)};
-      const current=confirmed(line,roster,injuries,at,{officialGameStart:m.officialGameStart});
-      // A wrong-club projected roster is a contradiction, not permission
-      // to identify a different athlete through a free-source starting list.
-      const rosterConflict=(roster?.games??[]).filter(g=>String(g.event_id)===String(o.eventId)).some(g=>
-        (g.teams??[]).some(t=>(t.players??[]).some(p=>String(p.player_id)===String(o.playerId)&&team(t.team_abbr)!==club)));
-      if(rosterConflict||current.reason&&!lateNBAReasons.has(current.detail)||
-        current.until&&team(current.club)!==club)continue;
-      const game={id:m.nbaIdentity.eventId,start:m.officialGameStart,teams:clubs},athlete={id:m.nbaIdentity.athleteId,player:o.player,team:club};
-      const official=officialGameReports(line,game,athlete,context.officialReport,at);
-      const proof=nbaExplicitGameClearance(line,{...context,schedule:[game],players:[athlete],gameReports:[...context.gameReports,...official]},at);
-      if(!proof)continue;
-      const until=Math.min(proof.until,Date.parse(injuries.observedAt)+1800000,Date.parse(context.availability.checkedAt)+1800000,
-        Date.parse(m.officialGameStart),o.quoteExpiry);
-      if(until>at)proofs[lateNBAIdentity(o)]={until,source:proof.source};
-    }
+  for(const o of checks) {
+    if(!lateNBACandidate(o,at))continue;
+    const m=o.availabilityContext,club=team(o.team),clubs=[m.homeName,m.awayName].map(team);
+    if(new Set(clubs).size!==2||!clubs.includes(club))continue;
+    const line={...o,...m,team:club,opponent:clubs.find(c=>c!==club)};
+    const game={id:m.nbaIdentity.eventId,start:m.officialGameStart,teams:clubs},athlete={id:m.nbaIdentity.athleteId,player:o.player,team:club};
+    const official=officialGameReports(line,game,athlete,context?.officialReport,at);
+    const sideKey=lateNBAIdentity(o);
+    // A fresh exact league hold can withdraw clearance even if the other
+    // sources fail. Keep it for its original lifetime on this publication.
+    const adverse=official.find(r=>r.status!=="Available");
+    const holdUntil=adverse?Math.min(Date.parse(adverse.updatedAt)+1800000,Date.parse(game.start),o.quoteExpiry):0;
+    const priorUntil=prior?.officialHolds?.[sideKey];
+    const heldUntil=Math.max(holdUntil,Number.isFinite(priorUntil)?priorUntil:0);
+    if(heldUntil>at){officialHolds[sideKey]=heldUntil;continue;}
+    if(o.confirmedUntil>at||!validContext||!validInjuries||!validRoster)continue;
+    const current=confirmed(line,roster,injuries,at,{officialGameStart:m.officialGameStart});
+    // A wrong-club projected roster is a contradiction, not permission
+    // to identify a different athlete through a free-source starting list.
+    const rosterConflict=(roster?.games??[]).filter(g=>String(g.event_id)===String(o.eventId)).some(g=>
+      (g.teams??[]).some(t=>(t.players??[]).some(p=>String(p.player_id)===String(o.playerId)&&team(t.team_abbr)!==club)));
+    if(rosterConflict||current.reason&&!lateNBAReasons.has(current.detail)||
+      current.until&&team(current.club)!==club)continue;
+    const proof=nbaExplicitGameClearance(line,{...context,schedule:[game],players:[athlete],gameReports:[...context.gameReports,...official]},at);
+    if(!proof)continue;
+    const until=Math.min(proof.until,Date.parse(injuries.observedAt)+1800000,Date.parse(context.availability.checkedAt)+1800000,
+      Date.parse(m.officialGameStart),o.quoteExpiry);
+    if(until>at)proofs[sideKey]={until,source:proof.source};
   }
   // Separate publication keys prevent an old-board pass from replacing a
   // newer publication. For repeated checks of the same board, skip an
   // already-observed newer receipt. The original clocks bound every proof.
-  const receiptKey=lateNBAKey(snapshot);
-  const prior=await kv.get(receiptKey,"json");
-  if(Date.parse(prior?.observedAt)>=now)return;
+  const latest=await kv.get(receiptKey,"json");
+  if(Date.parse(latest?.observedAt)>=now)return;
   await kv.put(receiptKey,JSON.stringify(receipt),{expirationTtl:1800});
   return true;
 }
@@ -1265,10 +1277,20 @@ export async function applyLateSupplementalNBA(env,snapshot,offers,now) {
   if(!fresh(receipt?.observedAt,now)||receipt.slot!==snapshot.slot||receipt.checkedAt!==snapshot.checkedAt||
     receipt.measuredAt!==snapshot.evidenceMeasuredAt||!receipt.proofs)return null;
   const applied=new Set();
+  let officialHeld=0;
   for(let i=0;i<offers.length;i++){
     const o=offers[i];
     if(!lateNBACandidate(o,now))continue;
-    const proof=receipt.proofs[lateNBAIdentity(o)];
+    const sideKey=lateNBAIdentity(o);
+    const heldUntil=receipt.officialHolds?.[sideKey];
+    if(Number.isFinite(heldUntil)&&heldUntil>now&&heldUntil<=Date.parse(receipt.observedAt)+1800000){
+      const {score,expiresAt,confirmedUntil,clearance,clearanceEvidenceAt,...row}=o;
+      offers[i]={...row,rosterIssue:"nba_official_hold",blockers:[...new Set([...(o.blockers??[]),"availability_hold"])]};
+      officialHeld++;
+      continue;
+    }
+    if(o.confirmedUntil>now)continue;
+    const proof=receipt.proofs[sideKey];
     if(!proof||!Number.isFinite(proof.until)||proof.until<=now||proof.until>Date.parse(receipt.observedAt)+1800000||
       !["Confirmed starter","Game report available","NBA official available"].includes(proof.source))continue;
     const row={...o,confirmedUntil:proof.until,clearance:proof.source,
@@ -1276,7 +1298,7 @@ export async function applyLateSupplementalNBA(env,snapshot,offers,now) {
     delete row.rosterIssue;delete row.score;delete row.expiresAt;delete row.clearanceEvidenceAt;
     offers[i]=row;applied.add(row);
   }
-  return {observedAt:receipt.observedAt,historical:receipt.historical,candidates:receipt.candidates,exclusions:receipt.exclusions,sourceStatus:receipt.sourceStatus,starterTeams:receipt.starterTeams,gameReports:receipt.gameReports,officialReportAt:receipt.officialReportAt,officialReportRows:receipt.officialReportRows,officialReportDiagnostic:receipt.officialReportDiagnostic,lineupStatus:receipt.lineupStatus,availabilityStatus:receipt.availabilityStatus,availabilityCheckedAt:receipt.availabilityCheckedAt,injuryCache:receipt.injuryCache,rosterCache:receipt.rosterCache,applied};
+  return {observedAt:receipt.observedAt,historical:receipt.historical,candidates:receipt.candidates,alreadyConfirmed:receipt.alreadyConfirmed,officialHeld,exclusions:receipt.exclusions,sourceStatus:receipt.sourceStatus,starterTeams:receipt.starterTeams,gameReports:receipt.gameReports,officialReportAt:receipt.officialReportAt,officialReportRows:receipt.officialReportRows,officialReportDiagnostic:receipt.officialReportDiagnostic,lineupStatus:receipt.lineupStatus,availabilityStatus:receipt.availabilityStatus,availabilityCheckedAt:receipt.availabilityCheckedAt,injuryCache:receipt.injuryCache,rosterCache:receipt.rosterCache,applied};
 }
 
 export async function combinedFeed(env,readBoard,now=Date.now()) {
@@ -1342,5 +1364,5 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
-    checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?{...snapshot.historyStats,...(lateNBA?{lateNBA:{observedAt:lateNBA.observedAt,historical:lateNBA.historical,candidates:lateNBA.candidates,exclusions:lateNBA.exclusions,sourceStatus:lateNBA.sourceStatus,starterTeams:lateNBA.starterTeams,gameReports:lateNBA.gameReports,officialReportAt:lateNBA.officialReportAt,officialReportRows:lateNBA.officialReportRows,officialReportDiagnostic:lateNBA.officialReportDiagnostic,lineupStatus:lateNBA.lineupStatus,availabilityStatus:lateNBA.availabilityStatus,availabilityCheckedAt:lateNBA.availabilityCheckedAt,officialConfirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now&&o.clearance==="NBA official available").length,injuryCache:lateNBA.injuryCache,rosterCache:lateNBA.rosterCache,confirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now).length}}:{})}:null,evidenceComparison:live?snapshot.evidenceComparison:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
+    checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?{...snapshot.historyStats,...(lateNBA?{lateNBA:{observedAt:lateNBA.observedAt,historical:lateNBA.historical,candidates:lateNBA.candidates,alreadyConfirmed:lateNBA.alreadyConfirmed,officialHeld:lateNBA.officialHeld,exclusions:lateNBA.exclusions,sourceStatus:lateNBA.sourceStatus,starterTeams:lateNBA.starterTeams,gameReports:lateNBA.gameReports,officialReportAt:lateNBA.officialReportAt,officialReportRows:lateNBA.officialReportRows,officialReportDiagnostic:lateNBA.officialReportDiagnostic,lineupStatus:lateNBA.lineupStatus,availabilityStatus:lateNBA.availabilityStatus,availabilityCheckedAt:lateNBA.availabilityCheckedAt,officialConfirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now&&o.clearance==="NBA official available").length,injuryCache:lateNBA.injuryCache,rosterCache:lateNBA.rosterCache,confirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now).length}}:{})}:null,evidenceComparison:live?snapshot.evidenceComparison:null,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
