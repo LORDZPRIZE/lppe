@@ -19,7 +19,7 @@ function context() {
     americanOdds:side==="MORE" ? -175 : 175,updatedAt:stamp,homeTeam:"Boston Celtics",awayTeam:"New York Knicks"
   })));
   return {schedule:[{id:"59",start,teams:["BOS","NYK"]}],players,quotes,
-    availability:{checkedAt:stamp,reports:[]},starters:[{team:"BOS",start,checkedAt:stamp,starters:["Jose Example","Player Two","Player Three","Player Four","Player Five"]}]};
+    availability:{checkedAt:stamp,reports:[]},starters:[{team:"BOS",eventId:"59",start,checkedAt:stamp,starters:["Jose Example","Player Two","Player Three","Player Four","Player Five"],starterIds:["Jose Example","Player Two","Player Three","Player Four","Player Five"].map((player,i)=>({player,id:String(101+i)}))}]};
 }
 
 test("NBA board uses fresh game clearance only for the matched athlete and respects holds",()=>{

@@ -131,3 +131,34 @@ test("exact independent NBA game report confirms supported and research-only mar
  const ambiguous=await read([report],[],"expected",{...base,players:[player,{...player,id:"other"}]});
  assert.ok(ambiguous.every(o=>!o.confirmedUntil));
 });
+
+test("confirmed five with independent athlete IDs qualifies both NBA market types but only for the exact game",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const names=[athlete,"Two","Three","Four","Five"];
+ const starters={team:"DEN",eventId:game.id,start:scheduledStart,checkedAt:iso(-3000),starters:names,
+  starterIds:names.map((player,i)=>({player,id:i?String(i):"espn-123"}))};
+ const read=async (rows,gameReports=[],records=[],status="expected")=>{
+  const f=nbaFixture(records,status);t.mock.method(globalThis,"fetch",f.fetch);
+  const result=await collectFreeBoard(f.env,slot,async()=>({...base,starters:rows,gameReports}),f.storage,null,{only:"nba",oddsOnly:true});
+  assert.equal(f.calls.length,1);
+  return result.offers;
+ };
+ const offers=await read([starters]);
+ assert.ok(offers.length>=4);
+ assert.ok(offers.every(o=>o.confirmedUntil===now+1797000));
+ const blocks=offers.find(o=>o.market==="Blocks");
+ assert.equal(blocks.clearance,"Confirmed starter");
+ assert.ok(blocks.blockers.includes("research_market_unvalidated"));
+ assert.equal(blocks.score,undefined);
+ assert.equal(blocks.clearanceEvidenceAt,undefined);
+ for(const patch of [{eventId:"wrong"},{start:iso(44*60000)},{checkedAt:iso(-1800001)},
+   {checkedAt:iso(1000)},{team:"GSW"},{starterIds:undefined},
+   {starterIds:starters.starterIds.map((p,i)=>i===0?{...p,id:"wrong"}:p)},
+   {starterIds:starters.starterIds.map((p,i)=>i===1?{...p,id:"espn-123"}:p)}]){
+  assert.ok((await read([{...starters,...patch}])).every(o=>!o.confirmedUntil));
+ }
+ assert.ok((await read([starters,starters])).every(o=>!o.confirmedUntil));
+ const held=await read([starters],[{id:player.id,player:athlete,team:"DEN",eventStart:scheduledStart,status:"Out",updatedAt:iso(-2000)}]);
+ assert.ok(held.every(o=>!o.confirmedUntil&&o.blockers.includes("availability_hold")));
+ assert.ok((await read([starters],[],[],"out")).every(o=>!o.confirmedUntil));
+});

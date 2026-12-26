@@ -768,7 +768,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
           // independent game participation is still valid research evidence.
           // Keep the current roster/identity/injury vetoes and quote clocks.
           const independentClearance=new Map();
-          if(Array.isArray(context.gameReports)&&context.gameReports.length)for(const [i,row] of lines.entries()) {
+          if(context.gameReports?.length||context.starters?.length)for(const [i,row] of lines.entries()) {
             const a=checks[i],at=Date.now();
             if(!row.expanded||row.sides[0].tier!=="standard"||a.until>at||
               a.reason!=="availability_unverified"||
@@ -777,9 +777,9 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
               row.matchFailure||!row.canonicalStart||contextHold(row,gameHolds))continue;
             const identity=JSON.stringify([row.eventId,row.eventStart,row.playerId,normal(row.player),row.team,row.opponent]);
             if(!independentClearance.has(identity))independentClearance.set(identity,nbaExplicitGameClearance(row,context,at));
-            const until=independentClearance.get(identity);
-            if(until>at)checks[i]={until:Math.min(until,Date.parse(injuries.observedAt)+1800000),
-              club:row.team,source:"Game report available"};
+            const proof=independentClearance.get(identity);
+            if(proof?.until>at)checks[i]={until:Math.min(proof.until,Date.parse(injuries.observedAt)+1800000),
+              club:row.team,source:proof.source};
           }
           assess=(line,i)=>line.sides[0].tier==="standard"&&!line.expanded?
             assessOffers([line],{...context,directAvailability:{...checks[i],eventId:line.eventId,eventStart:line.eventStart},

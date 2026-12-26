@@ -152,3 +152,29 @@ test("separate opponent histories reach ten games per club within the same 40-re
    }
  });
 });
+
+test("pregame ESPN lineup retains exact athlete and game IDs and excludes conflicting or non-game rows",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const old=globalThis.caches;globalThis.caches={default:{match:async()=>null,put:async()=>{}}};t.after(()=>{globalThis.caches=old});
+ const athletes=Array.from({length:5},(_,i)=>({starter:true,athlete:{id:String(i+1),displayName:"Player "+(i+1)}}));
+ const group={team:{abbreviation:"BOS"},statistics:[{athletes}]};
+ const summary={header:{id:games[0].id,competitions:[{status:{type:{state:"pre"}}}]},boxscore:{players:[group]}};
+ let value=summary,calls=0;
+ t.mock.method(globalThis,"fetch",async raw=>{
+  calls++;
+  const u=new URL(raw);
+  assert.equal(u.hostname,"site.api.espn.com");
+  return Response.json(u.pathname.endsWith("/scoreboard")?{events:[games[0]]}:value);
+ });
+ const read=async v=>{value=v;calls=0;const response=await onRequestGet({request:new Request("https://lppe.pages.dev/api/nba/model?starters=1")});assert.equal(calls,2);return (await response.json()).teams;};
+ const good=await read(summary);
+ assert.deepEqual(good,[{team:"BOS",eventId:games[0].id,start:games[0].date,checkedAt:iso(now),starters:athletes.map(a=>a.athlete.displayName),
+  starterIds:athletes.map(a=>({id:a.athlete.id,player:a.athlete.displayName}))}]);
+ assert.deepEqual(await read({...summary,header:{...summary.header,id:"wrong"}}),[]);
+ const withRows=rows=>({...summary,boxscore:{players:[{...group,statistics:[{athletes:rows}]}]}});
+ for(const patch of [{didNotPlay:true},{active:false},{inactive:true},{status:"Expected"},{status:"Out"}, {athlete:{displayName:"Player 1"}},{athlete:{id:"2",displayName:"Player 1"}}]){
+  assert.deepEqual(await read(withRows([{...athletes[0],...patch},...athletes.slice(1)])),[]);
+ }
+ assert.deepEqual(await read(withRows([...athletes,{...athletes[0],starter:false}])),[]);
+ assert.deepEqual(await read({...summary,boxscore:{players:[{...group,team:{abbreviation:"DEN"}}]}}),[]);
+});

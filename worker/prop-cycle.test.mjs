@@ -230,7 +230,7 @@ test("independent NBA starter evidence cannot erase a roster veto",async t=>{
  const kv=new Map(),storage=new Map();storage.put=storage.set;kv.put=(k,v)=>kv.set(k,JSON.parse(v));
  kv.set("availability/live/v1/"+Math.floor(now/900000),{observedAt:iso(0),reports:{nba:{status:"ok",records:[]}}});
  const context=async()=>({schedule:[{id:77,start,teams:["BOS","MIA"]}],
-   starters:[{team:"BOS",start,checkedAt:iso(-1000),starters:[player,"Two","Three","Four","Five"]}],
+   starters:[{team:"BOS",eventId:"77",start,checkedAt:iso(-1000),starters:[player,"Two","Three","Four","Five"],starterIds:[player,"Two","Three","Four","Five"].map((player,i)=>({player,id:"espn"+(i+1)}))}],
    players:[{id:"espn1",player,team:"BOS",games:[12,13,12,11,9,10].map((v,i)=>({
      date:iso(-(i+1)*86400000),minutes:32,values:[v,2,1,1],starter:true,opponent:"MIA"}))}]});
  const athlete={player_id:"a1",player_name:player,role:"starter",status:"expected"};
