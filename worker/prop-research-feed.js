@@ -122,8 +122,10 @@ export function publishPicks(feed,now=Date.now()) {
     if(!nextEvent||time(o.eventStart)<time(nextEvent)) nextEvent=o.eventStart;
     return false;
   }) : []);
+  const unusableQuotes=new Set(offers.filter(o=>o.tier==="standard"&&Array.isArray(o.quotes)&&!retainedPairs(o,now).length));
+  const currentPrice=o=>o.quoteExpiry>now&&!unusableQuotes.has(o);
   const blocked=new Set(["availability_hold","player_id_conflict","ambiguous_player","books_disagree","evidence_expired"]);
-  const eligible=o=>Number.isFinite(o.score)&& !o.blockers?.length &&
+  const eligible=o=>Number.isFinite(o.score)&& !o.blockers?.length && !unusableQuotes.has(o) &&
     [o.expiresAt,o.confirmedUntil,o.quoteExpiry].every(t=>t===undefined||t>now);
   const ranked=offers.filter(eligible)
     .sort((a,b)=>b.score-a.score || b.observedAt.localeCompare(a.observedAt));
@@ -136,9 +138,10 @@ export function publishPicks(feed,now=Date.now()) {
   const reasons=new Map(),candidates=[];
   for(const o of offers) {
     if(eligible(o)) continue;
-    const blockers=o.blockers?.length?o.blockers:o.score!==undefined?["evidence_expired"]:["evidence_unavailable"];
+    const blockers=unusableQuotes.has(o)?[...new Set([...(o.blockers??[]),"no_fresh_exact_quote"])]:
+      o.blockers?.length?o.blockers:o.score!==undefined?["evidence_expired"]:["evidence_unavailable"];
     for(const reason of blockers) reasons.set(reason,(reasons.get(reason)??0)+1);
-    if(!(o.quoteExpiry>now && o.reference>.5 && o.books>=1 && o.tier==="standard" && o.line%1===.5) ||
+    if(!(currentPrice(o) && o.reference>.5 && o.books>=1 && o.tier==="standard" && o.line%1===.5) ||
         blockers.some(r=>blocked.has(r))) continue;
     // Selection score for ordering only, never displayed as a probability.
     // Shrink thin prices toward even and penalize contradictory history.
@@ -178,7 +181,7 @@ export function publishPicks(feed,now=Date.now()) {
   const ordered=offers.filter(o=>{
     const {probability:p,n}=o.consensus??{};
     return Object.hasOwn(topTenByTier,o.tier)&&Number.isFinite(p)&&p>0&&p<1&&Number.isInteger(n)&&n>0&&o.quoteExpiry>now&&
-      Number.isFinite(o.line)&&["MORE","LESS"].includes(o.side)&&
+      Number.isFinite(o.line)&&["MORE","LESS"].includes(o.side)&&!unusableQuotes.has(o)&&
       (o.tier!=="standard" || (p>.5 && !o.blockers?.includes("books_disagree") &&
         !(o.consensus.spread>.10) && !(n>=2 && o.consensus.agree*2<=n))) &&
       !hasAvailabilityVeto(o);
@@ -189,7 +192,6 @@ export function publishPicks(feed,now=Date.now()) {
   for(const o of ordered){
     const tierRows=topTenByTier[o.tier];
     if(tierRows.length===10 || (o.tier==="standard" && o.consensus.n<2)) continue;
-    if(o.tier==="standard" && Array.isArray(o.quotes) && !retainedPairs(o,now).length)continue;
     const id=JSON.stringify([o.league,o.eventStart,o.playerId??o.player,o.market,o.period,o.line,o.tier]);
     if(seenTop.has(id)) continue;
     seenTop.add(id);
@@ -212,9 +214,9 @@ export function publishPicks(feed,now=Date.now()) {
 
   const coverage=sports.map(league=>{
     const rows=offers.filter(o=>o.league===league && o.tier==="standard");
-    const priced=rows.filter(o=>o.books>=2 && o.quoteExpiry>now);
+    const priced=rows.filter(o=>o.books>=2&&currentPrice(o));
     return {league,standard:rows.length,priced:priced.length,
-      confirmed:priced.filter(o=>o.confirmedUntil>now||Number.isFinite(o.score)&&o.expiresAt>now).length,
+      confirmed:priced.filter(o=>o.confirmedUntil>now||o.confirmedUntil===undefined&&eligible(o)&&o.expiresAt>now).length,
       history:priced.filter(o=>o.history?.games>=4).length,
       verified:ranked.filter(o=>o.league===league).length};
   });
@@ -224,7 +226,7 @@ export function publishPicks(feed,now=Date.now()) {
   for(const o of research) if(o.books>=2&&o.blockers.length&&o.blockers.every(b=>
     ["availability_unverified","injury_report_unavailable","history_unverified","insufficient_games","role_uncertain"].includes(b))) o.watch=true;
   const exclusions=Object.fromEntries([...reasons].sort((a,b)=>b[1]-a[1]));
-  return {funnel:funnel(feed.received??feed.offers?.length??0,offers,later,ranked,unique,now),
+  return {funnel:funnel(feed.received??feed.offers?.length??0,offers,later,ranked,unique,now,currentPrice),
     leaders:leaders(picks,candidates,now),reports:feed.reports,partial:feed.partial,status:feed.status,checkedAt:feed.checkedAt,offerCount:offers.length,sports,
     later,nextEvent,upcoming:[...upcoming.values()],validation:feed.validation?.slice(0,24),
     latestObservation:offers.map(o=>o.observedAt).sort().at(-1)??null,
