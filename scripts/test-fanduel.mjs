@@ -676,6 +676,28 @@ test("live salary pools exclude inactive players even when another status says a
   ]);
 });
 
+test("salary provider preserves explicit inactive flags and alternate injury fields", () => {
+  const cases = [
+    {status:"Active",active:false},
+    {injury_status:"Available",is_active:false},
+    {status:"Active",isActive:false},
+    {status:"Active",active:"false"},
+    {status:"Active",is_active:0},
+    {status:"Active",status_category:"injured_list"},
+    {status:"Active",statusCategory:"out"},
+    {status:"Active",injuryStatus:"Out"},
+    {status:"Active",active:true,is_active:true},
+    {status:"Active",active:null},
+    {status:"Active"}
+  ];
+  const rows=Array.from({length:cases.length+10},(_,i)=>({
+    id:String(i),name:"Player "+i,team:"SEA",position:"QB",salary:5000,fppg:25,...cases[i]
+  }));
+  const {players}=normalizeProviderPlayers(rows,{players:rows.length,starts_at:"2026-12-26T21:00Z",games:2},"NFL");
+  assert.deepEqual(players.slice(0,cases.length).map(p=>p.selection),
+    [...Array(8).fill("exclude"),...Array(3).fill("available")]);
+});
+
 test("requesting both a listing and a selected salary pool fails before provider access", async () => {
   const response = await onRequestGet({request:new Request("https://example.com/api/nba/fanduel?list=1&slate=main"),env:{}});
   assert.equal(response.status,400);

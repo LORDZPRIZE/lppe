@@ -125,11 +125,13 @@ export function blockedPlayerIds(players) {
 }
 
 export function projectionCoverageStatus(players, now = Date.now()) {
+  // Missing point estimates are a coverage gap, not a reason to shrink the eligible denominator.
   const eligible = Array.isArray(players) ? players.filter(player =>
-    player?.selection !== "exclude" && player && !playerHeld(player) && Number.isFinite(player?.points)) : [];
+    player && player.selection !== "exclude" && !playerHeld(player)) : [];
   const projected = eligible.filter(player => {
     const age = now - Date.parse(player.projectionUpdatedAt);
-    return player.source && player.source !== "FanDuel FPPG" && age >= -120000 && age <= ([NBA_MODEL_SOURCE,NBA_ROTATION_SOURCE].includes(player.source) ? modelAge : NBA_PROJECTION_MAX_AGE_MS);
+    return Number.isFinite(player.points) && player.points >= 0 &&
+      player.source && player.source !== "FanDuel FPPG" && age >= -120000 && age <= ([NBA_MODEL_SOURCE,NBA_ROTATION_SOURCE].includes(player.source) ? modelAge : NBA_PROJECTION_MAX_AGE_MS);
   }).length;
   const ratio = eligible.length ? projected/eligible.length : 0;
   return {

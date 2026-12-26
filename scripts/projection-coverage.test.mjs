@@ -16,7 +16,7 @@ test("automatic builds require non-historical projections for at least half of t
   ];
   assert.equal(AUTOMATIC_BUILD_PROJECTION_COVERAGE,0.5);
   assert.deepEqual(projectionCoverageStatus(low,now),{
-    eligible:258,projected:20,ratio:20/258,sufficient:false
+    eligible:259,projected:20,ratio:20/259,sufficient:false
   });
 
   const enough = Array.from({length:20},(_,i)=>player(String(i),i<10 ? "Projection CSV" : "FanDuel FPPG"));
@@ -27,6 +27,19 @@ test("automatic builds require non-historical projections for at least half of t
   enough[2].status="out";
   assert.deepEqual(projectionCoverageStatus(enough,now),{
     eligible:19,projected:7,ratio:7/19,sufficient:false
+  });
+});
+
+test("missing or invalid points cannot inflate eligible-pool projection coverage", () => {
+  const pool=[
+    player("fresh","Daily Fantasy Fuel"),
+    player("no-points","Daily Fantasy Fuel","available",null),
+    player("negative","Daily Fantasy Fuel","available",-1),
+    player("held","Daily Fantasy Fuel","exclude",null),
+    {...player("out","Daily Fantasy Fuel","available",null),status:"Out"}
+  ];
+  assert.deepEqual(projectionCoverageStatus(pool,now),{
+    eligible:3,projected:1,ratio:1/3,sufficient:false
   });
 });
 
