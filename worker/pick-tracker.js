@@ -292,14 +292,16 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
       for(const {box} of logUpdates)cachedTrackerRecovered+=recoverCachedTrackers(state,box,now);
     }
   }catch{cacheError=true;console.log("Cached game-log grading unavailable");}
-  if(grade&&historyDb&&!logRecovered&&state.settledHistory?.length)try{
+  // Retained KV tracker recovery does not depend on an optional D1 binding.
+  // Keep the existing one-box replay and only archive to D1 when bound.
+  if(grade&&!logRecovered&&state.settledHistory?.length)try{
     const games=state.settledHistory;
     const index=(state.replayIndex??0)%games.length;
     state.replayIndex=(index+1)%games.length;
     const box=cachedFinal(games[index],now);
     if(box){
       cachedTrackerRecovered+=recoverCachedTrackers(state,box,now);
-      recovered=await archivePaperSettlements(historyDb,box,now,settle,true);
+      if(historyDb)recovered=await archivePaperSettlements(historyDb,box,now,settle,true);
     }
   }catch{cacheError=true;console.log("Cached grade recovery unavailable");}
   if(grade&&allowTopTenOnly&&historyDb){

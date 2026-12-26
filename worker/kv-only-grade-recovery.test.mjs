@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {track} from './pick-tracker.js';
+import {retainFinal} from './settled-history.js';
+const now=Date.parse('2026-12-26T19:00:00Z'),hour=3600000,iso=t=>new Date(t).toISOString();
+function fixture(event,offset=0){
+ const start=now-(80+offset)*hour;
+ return {kind:'top_ten',sport:'basketball_nba',league:'NBA',eventId:event,playerId:'nba:55',player:'Fixture Player',
+  eventStart:iso(start),observedAt:iso(start-hour),capturedAt:start-hour,market:'Points',period:'Full game',tier:'standard',
+  side:'MORE',line:10.5,consensus:.6,books:3,result:'unresolved',rank:1};
+}
+function box(row){return {id:row.eventId,sport_key:row.sport,commence_time:row.eventStart,status:'final',
+ stats:[{player_id:row.playerId,player_name:row.player,stat_type:'points',stat_value:14}]};}
+function cache(state){const values=new Map([['prop-tracker/v1',structuredClone(state)]]);return {get:async k=>values.get(k),
+ put:async(k,v)=>values.set(k,JSON.parse(v)),state:()=>values.get('prop-tracker/v1')};}
+const snapshot=at=>({offers:[],checkedAt:iso(at),coverageChecks:[]});
+test('unbound D1 does not prevent bounded exact cached KV paper-grade recovery',async()=>{
+ const a=fixture('game-a'),b=fixture('game-b',1),settled={...a,kind:'lean',result:'loss',actual:8,gradedAt:now-79*hour};
+ const state={rows:[settled],topTenRows:[a,b,{...a,market:'Rebounds'}]};
+ assert.equal(retainFinal(state,box(a),a,now-1000),true);
+ assert.equal(retainFinal(state,box(b),b,now-1000),true);
+ const kv=cache(state),noProvider=()=>assert.fail('unexpected provider read');
+ const before=snapshot(now);await track(kv,before,noProvider,now,false,null,false);
+ assert.deepEqual(kv.state().topTenRows.map(r=>r.result),['unresolved','unresolved','unresolved']);
+ const first=snapshot(now);await track(kv,first,noProvider,now,true,null,false);
+ assert.deepEqual(kv.state().topTenRows.map(r=>r.result),['win','unresolved','unresolved']);
+ assert.equal(first.models.gradingQueue.cachedTrackerRecovered,1);
+ assert.equal(kv.state().rows[0].result,'loss');assert.equal(kv.state().rows[0].actual,8);
+ const second=snapshot(now+hour);await track(kv,second,noProvider,now+hour,true,null,false);
+ assert.deepEqual(kv.state().topTenRows.map(r=>r.result),['win','win','unresolved']);
+ assert.equal(second.models.gradingQueue.cachedTrackerRecovered,1);
+});
