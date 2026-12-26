@@ -1,5 +1,6 @@
 import {normal} from "./sport-checks.js";
 import {independentBookPairs} from "./prop-evidence.js";
+import {prizePicksLeague} from "../prizepicks-leagues.js";
 const minute=60000;
 const market=o=>JSON.stringify([o.league,String(o.eventId),o.eventStart,normal(o.player),o.period,o.market]);
 export function target(offers,slot) {
@@ -38,19 +39,35 @@ export function comparisons(quotes,now) {
   };
 }
 
+const availabilityVetoes=new Set(["availability_hold","player_id_conflict","ambiguous_player"]);
+export const hasAvailabilityVeto=o=>o.blockers?.some(reason=>availabilityVetoes.has(reason));
+export function applyAvailabilityVetoes(offers) {
+  const personKeys=o=>[JSON.stringify([prizePicksLeague(o.league),Date.parse(o.eventStart),normal(o.player)]),
+    ...(o.playerId==null?[]:[JSON.stringify([prizePicksLeague(o.league),Date.parse(o.eventStart),"id:"+o.playerId])])];
+  const held=new Set(offers.filter(hasAvailabilityVeto).flatMap(personKeys));
+  if(!held.size)return offers;
+  return offers.map(o=>{
+    const vetoed=hasAvailabilityVeto(o);
+    if(!vetoed&&!personKeys(o).some(key=>held.has(key)))return o;
+    const {score,confirmedUntil,clearance,clearanceEvidenceAt,expiresAt,...row}=o;
+    return vetoed?row:{...row,blockers:[...(o.blockers??[]),"availability_hold"]};
+  });
+}
+
 export function diagnose(feed,query,now) {
   const search=normal(query.trim().slice(0,100));
   if(feed.status!=="current"||search.length<2) return [];
   const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
   const today=day.format(now);
+  const offers=applyAvailabilityVetoes(feed.offers.filter(o=>Date.parse(o.eventStart)>now&&
+    day.format(Date.parse(o.eventStart))===today&&Date.parse(o.observedAt)<=now&&Date.parse(o.observedAt)+30*minute>now));
   const key=o=>JSON.stringify([market(o),o.playerId??null,o.tier,o.line,o.observedAt,o.side]);
   const samples=new Map();
-  for(const o of feed.offers) if(o.eventId && o.history?.rates?.length && normal(o.player).includes(search)) {
+  for(const o of offers) if(o.eventId && o.history?.rates?.length && normal(o.player).includes(search)) {
     const k=key(o);
     samples.set(k,samples.has(k)?null:o.history);
   }
-  return feed.offers.filter(o=>normal(o.player).includes(search)&&Date.parse(o.eventStart)>now&&
-    day.format(Date.parse(o.eventStart))===today&&Date.parse(o.observedAt)<=now&&Date.parse(o.observedAt)+30*minute>now)
+  return offers.filter(o=>normal(o.player).includes(search))
     .sort((a,b)=>Number(b.tier==="standard")-Number(a.tier==="standard")||Number(normal(b.player)===search)-Number(normal(a.player)===search))
     .filter((o,i)=>i<30 || normal(o.player)===search).map(o=>{
       const {league,player,market,period,side,line,tier,observedAt,eventStart}=o;
@@ -67,8 +84,13 @@ export function diagnose(feed,query,now) {
         row.quoteExpiry=o.quoteExpiry;
         if(Array.isArray(o.quotes)) row.quotes=o.quotes;
       }
-      for(const k of ["clearance","confirmedUntil","expiresAt","team","opponent","priceMove","firstPrice","simulation","empirical","volume","splits","workload","context","rosterIssue"])
+      for(const k of ["team","opponent","priceMove","firstPrice","simulation","empirical","volume","splits","workload","context","rosterIssue"])
         if(o[k]!==undefined) row[k]=o[k];
+      if(o.confirmedUntil>now){
+        row.confirmedUntil=o.confirmedUntil;
+        if(o.clearance)row.clearance=o.clearance;
+      }
+      if(o.expiresAt>now)row.expiresAt=o.expiresAt;
       if(o.history) row.history={games:o.history.games,hits:o.history.hits,rates:o.history.rates,stats:o.history.stats,forecast:o.history.forecast};
       // Reuse only the opposite side's observed counts at this exact line.
       // Ties never count as hits. Never infer approval from a past rate.
