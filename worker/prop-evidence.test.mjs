@@ -28,8 +28,19 @@ test("NBA board uses fresh game clearance only for the matched athlete and respe
   const active={player:offer.player,team:"BOS",id:"101",eventStart:start,updatedAt:stamp,status:"Active"};
   const check=(...gameReports)=>assessOffers([offer],{...c,gameReports},now)[0].decisions[0];
   assert.equal(check(active).status,"eligible");
-  for (const change of [{id:"102"},{team:"LAL"},{player:"Other Player"},{eventStart:stamp},
-    {updatedAt:start},{updatedAt:new Date(now-1800000).toISOString()},{status:"Expected"}]) {
+  // An active row with a competing identity is contradictory evidence,
+  // not merely an absent positive report. The hold must survive even
+  // when a second exact row would otherwise make the prop eligible.
+  for (const change of [{id:"102"},{team:"LAL"},{player:"Other Player"}]) {
+    for (const rows of [[{...active,...change}],[active,{...active,...change}]]) {
+      const decision=check(...rows);
+      assert.equal(decision.reason,"availability_hold");
+      assert.equal(decision.status,"pass");
+      assert.equal(decision.expiresAt,null);
+    }
+  }
+  for (const change of [{eventStart:stamp},{updatedAt:start},
+    {updatedAt:new Date(now-1800000).toISOString()},{status:"Expected"}]) {
     assert.equal(check({...active,...change}).reason,"availability_unverified");
   }
   for (const status of ["Out","Inactive","Suspended","Questionable"]) {
