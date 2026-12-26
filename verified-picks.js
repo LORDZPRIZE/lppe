@@ -1,7 +1,6 @@
-import {panels,evidenceLines} from "./prop-panels.js?v=verified-consensus-20261218";
+import {panels,evidenceLines,blockerLabel} from "./prop-panels.js?v=availability-reasons-20261225";
 const clock=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",
   month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
-const readable=s=>s.replaceAll("_"," ");
 // Consensus already represents the listed side, including LESS.
 export function researchTier(p) {
   if(!Number.isFinite(p)||p<=0||p>=1) return "";
@@ -33,7 +32,7 @@ function currentOtherLines(row,now) {
 function explain(doc,li,row,now) {
   if(!row.quotes?.length || !(row.quoteExpiry>now)) return;
   const details=doc.createElement("details"),summary=doc.createElement("summary");
-  summary.textContent=row.quotes.length+(row.quotes.length===1?" book · ":" books · ")+(row.blockers?.length?row.blockers.map(readable).join(", "):"View exact prices");
+  summary.textContent=row.quotes.length+(row.quotes.length===1?" book · ":" books · ")+(row.blockers?.length?row.blockers.map(blockerLabel).join(", "):"View exact prices");
   const other=currentOtherLines(row,now);
   if(other.length) summary.textContent=row.quotes.length+" at "+row.line+" · "+other.length+" at other lines · Compare prices";
   details.append(summary);
@@ -124,7 +123,7 @@ function renderTier(doc,data,now,current,tier,listId,statusId) {
     if(sideEstimate(row,now)==="Market estimate unavailable") continue;
     const end=Date.parse(row.eventStart),seen=Date.parse(row.observedAt);
     next=Math.min(next,end,seen+1800000,row.quoteExpiry);
-    const isVerified=row.verified===true&&[row.expiresAt,row.confirmedUntil].every(t=>t===undefined||t>now);
+    const isVerified=row.verified===true&&!row.blockers?.length&&[row.expiresAt,row.confirmedUntil].every(t=>t===undefined||t>now);
     if(isVerified) {
       verified++;
       next=Math.min(next,row.expiresAt??Infinity,row.confirmedUntil??Infinity);
@@ -136,7 +135,7 @@ function renderTier(doc,data,now,current,tier,listId,statusId) {
     detail.textContent="Starts "+clock.format(end)+" · Observed "+clock.format(seen);
     li.append(detail);
     badge.textContent=isVerified?"Verified · Passed LPPE checks":"Unverified · Research only · "+
-      (row.blockers?.length?row.blockers.map(readable).join(", "):"verification expired");
+      (row.blockers?.length?row.blockers.map(blockerLabel).join(", "):"verification expired");
     li.append(badge);
     if(row.consensus.n===1) {
       const warning=doc.createElement("small");
@@ -437,7 +436,7 @@ export function renderVerified(doc,data,now) {
       li.append(detail);
       const badge=doc.createElement("small");
       if(unverified) {
-        const issue=row.rosterIssue ? " · "+readable(row.rosterIssue) : "";
+        const issue=row.rosterIssue ? " · "+blockerLabel(row.rosterIssue) : "";
         const availability=row.confirmedUntil>now?"Availability confirmed":"Availability unconfirmed"+issue;
         badge.textContent=(row.watch?"Watchlist lean · ":"Lean · ")+row.books+(row.books===1?" book":" books")+" at this line · "+availability;
         if(row.confirmedUntil>now) next=Math.min(next,row.confirmedUntil);
@@ -529,7 +528,7 @@ export function renderVerified(doc,data,now) {
     if(!data.validation?.length) validation.textContent="Waiting for graded pregame observations.";
   }
   doc.getElementById("sportReasons").textContent=current ?
-    Object.entries(data.exclusions??{}).map(([r,n])=>readable(r)+" ("+n+")").join(" · ")||"No exclusions reported." : "Waiting for fresh evidence.";
+    Object.entries(data.exclusions??{}).map(([r,n])=>blockerLabel(r)+" ("+n+")").join(" · ")||"No exclusions reported." : "Waiting for fresh evidence.";
   doc.getElementById("slowSports").hidden=current;
   const reason=current ? (list.children.length?verified+" verified · "+(list.children.length-verified)+" leans":!data.offerCount&&data.later?"Only later games available":"No fresh matching prices yet") : ({
     not_connected:"All-sports feed not connected",waiting:"Waiting for first snapshot",
@@ -645,7 +644,7 @@ if (typeof document!=="undefined") {
         until=Math.min(until,Date.parse(r.eventStart),Date.parse(r.observedAt)+1800000,r.quoteExpiry??Infinity,r.expiresAt>now?r.expiresAt:Infinity,r.confirmedUntil>now?r.confirmedUntil:Infinity);
         const p=document.createElement("p");
         p.textContent=[r.league,r.player,r.market,r.period,r.tier,r.side+" "+r.line,clock.format(Date.parse(r.observedAt)),
-          r.reasons.map(readable).join(", ")||"No blockers reported · check Verified picks for approval"].join(" · ");
+          r.reasons.map(blockerLabel).join(", ")||"No blockers reported · check Verified picks for approval"].join(" · ");
         const estimate=document.createElement("strong");
         estimate.textContent=sideEstimate(r,now);
         p.append(document.createElement("br"),estimate);

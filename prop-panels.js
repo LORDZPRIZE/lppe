@@ -1,6 +1,41 @@
 const pct=p=>Number.isFinite(p)?(100*p).toFixed(1)+"%":"—";
 const num=x=>Number.isFinite(x)?x.toFixed(2):"—";
 const words=s=>String(s).replaceAll("_"," ");
+const blockerLabels={
+  availability_hold:"An availability report flags this player for this game",
+  availability_unverified:"Player participation is not confirmed for this game",
+  injury_report_unavailable:"A current injury report is unavailable",
+  nba_official_hold:"The official NBA report flags this player for this game",
+  lineup_expected:"The lineup is projected and still needs confirmation",
+  lineup_timestamp_stale:"The lineup confirmation has expired",
+  no_lineup_feed:"No lineup report was available",
+  game_not_listed:"The lineup report does not list this game",
+  player_not_listed:"The lineup report does not list this player",
+  player_id_conflict:"The sources disagree on the player's identity",
+  ambiguous_player:"More than one player matched this name",
+  conflicting_history:"Saved game logs disagree on a final statistic",
+  history_unverified:"Recent game history could not be verified",
+  insufficient_games:"Too few usable recent games were found",
+  role_uncertain:"Recent playing time or role is uncertain",
+  full_reassessment_required:"New availability evidence needs a full prop check",
+  evidence_expired:"The previous evidence has expired",
+  evidence_unavailable:"The evidence needed to verify this prop is unavailable",
+  books_disagree:"Independent sportsbook prices disagree",
+  need_two_exact_books:"Fewer than two independent books priced both sides at this line",
+  no_fresh_exact_quote:"No fresh sportsbook price matches this exact line",
+  market_below_threshold:"The sportsbook estimate is below the verification threshold",
+  research_market_unvalidated:"This market is supported for research only",
+  refresh_failed:"The latest attempt to refresh this offer failed"
+};
+export const blockerLabel=code=>Object.hasOwn(blockerLabels,code)?blockerLabels[code]:words(code);
+function availabilityLabel(row,now) {
+  const reasons=[...(row.reasons??[]),...(row.blockers??[])];
+  if(row.rosterIssue==="nba_official_hold")return blockerLabel(row.rosterIssue);
+  const veto=reasons.find(reason=>["availability_hold","player_id_conflict","ambiguous_player"].includes(reason));
+  if(veto)return blockerLabel(veto);
+  if(row.confirmedUntil>now)return words(row.clearance??"Confirmed");
+  return row.rosterIssue?blockerLabel(row.rosterIssue):"Availability unconfirmed";
+}
 const clock=new Intl.DateTimeFormat("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/Los_Angeles",timeZoneName:"short"});
 const signed=v=>(v>0?"+":"")+num(v);
 function add(doc,parent,tag,value) {
@@ -13,7 +48,7 @@ export function evidenceLines(row,now) {
   const lines=[];
   const p=row.consensus?.probability,start=Date.parse(row.eventStart);
   if(Number.isFinite(start)) lines.push([row.team,row.opponent?"vs "+row.opponent:null,"Starts "+clock.format(start),
-    row.confirmedUntil>now?words(row.clearance??"Confirmed"):words(row.rosterIssue??"Availability unconfirmed")].filter(Boolean).join(" · "));
+    availabilityLabel(row,now)].filter(Boolean).join(" · "));
   if(row.quoteExpiry>now && Number.isFinite(p) && p>0&&p<1 && start>now && ["MORE","LESS"].includes(row.side)) {
     const more=row.side==="MORE"?p:1-p;
     lines.push("Market · MORE "+pct(more)+" · LESS "+pct(1-more)+(Number.isInteger(row.line)?" · conditional on no tie":""));
@@ -108,12 +143,12 @@ export function renderSportViews(doc,data,now,current) {
     const rows=current?(research?data.confidenceView?.rows:choices.find(g=>"sport:"+g.league===select.value)?.rows)??[]:[];
     let verified=0;
     for(const r of rows.filter(r=>usable(r,t)).slice(0,10)){
-      const cleared=r.verified===true&&[r.confirmedUntil,r.expiresAt].every(v=>v===undefined||v>t);
+      const cleared=r.verified===true&&!r.blockers?.length&&[r.confirmedUntil,r.expiresAt].every(v=>v===undefined||v>t);
       if(cleared)verified++;
       const li=add(doc,list,"li",[r.league,r.player,r.market,r.side+" "+r.line,r.period].filter(Boolean).join(" · "));
       add(doc,li,"strong",pct(r.consensus.probability)+" market estimate · "+r.quotes.length+" independent exact-line "+(r.quotes.length===1?"book":"books"));
       if(r.quotes.length===1)add(doc,li,"small","Single book · no independent comparison");
-      add(doc,li,"small",cleared?"Verified by existing checks":"Unverified · Research only · "+(r.blockers?.map(words).join(", ")||"verification expired"));
+      add(doc,li,"small",cleared?"Verified by existing checks":"Unverified · Research only · "+(r.blockers?.map(blockerLabel).join(", ")||"verification expired"));
       for(const line of evidenceLines(r,t))add(doc,li,"small",line);
       const h=r.history;
       if(Number.isSafeInteger(h?.hits)&&Number.isSafeInteger(h.games)&&h.games>0&&h.hits>=0&&h.hits<=h.games)
@@ -173,12 +208,12 @@ export function panels(doc,data,now,current) {
       add(doc,diag,"strong",f.priority?"Largest loss after line selection · "+f.priority:"No losses after line selection");
       add(doc,diag,"p","Independent checks among "+f.matched+" matched sides · "+f.withHistory+" with history · "+f.cleared+
         " confirmed · "+f.above+" at 60% or higher");
-      if(f.gaps.length) add(doc,diag,"p","Missing clearance · "+f.gaps.map(([k,n])=>words(k)+" ("+n+")").join(" · "));
+      if(f.gaps.length) add(doc,diag,"p","Missing clearance · "+f.gaps.map(([k,n])=>blockerLabel(k)+" ("+n+")").join(" · "));
       for(const g of f.byLeague??[]) {
         const row=add(doc,diag,"div","");
         add(doc,row,"b",g.league+" · "+g.matched+" two-book sides");
         add(doc,row,"small",g.history+" history · "+g.confirmed+" confirmed · "+g.aboveThreshold+" at 60% or higher (independent checks)");
-        if(g.missingConfirmation.length) add(doc,row,"small",g.missingConfirmation.map(([k,n])=>words(k)+" ("+n+")").join(" · "));
+        if(g.missingConfirmation.length) add(doc,row,"small",g.missingConfirmation.map(([k,n])=>blockerLabel(k)+" ("+n+")").join(" · "));
       }
       if(data.coverageInventory?.length) {
         add(doc,diag,"strong","Sport and market coverage · current snapshot only");
@@ -197,7 +232,7 @@ export function panels(doc,data,now,current) {
       for(const s of f.stages) {
         const row=add(doc,diag,"div","");
         add(doc,row,"b",s.name+" · "+s.passed+" / "+s.input+" · "+pct(s.input?s.passed/s.input:null));
-        if(s.rejected) add(doc,row,"small",s.rejected+" removed · "+s.reasons.map(([k,n])=>words(k)+" ("+n+")").join(" · "));
+        if(s.rejected) add(doc,row,"small",s.rejected+" removed · "+s.reasons.map(([k,n])=>blockerLabel(k)+" ("+n+")").join(" · "));
       }
     }
   }
@@ -215,7 +250,7 @@ export function panels(doc,data,now,current) {
         if(r.consensus) add(doc,li,"strong",pct(r.consensus.probability)+" · "+r.consensus.agree+"/"+r.books+" favor this side");
         add(doc,li,"small",(filter.value==="verified"?"Verified":"Research")+" · Observed "+clock.format(Date.parse(r.observedAt)));
         for(const line of evidenceLines(r,t)) add(doc,li,"small",line);
-        if(r.blockers?.length) add(doc,li,"small",r.blockers.map(words).join(" · "));
+        if(r.blockers?.length) add(doc,li,"small",r.blockers.map(blockerLabel).join(" · "));
       }
       if(!root.children.length) root.textContent="No current matches for this view.";
     };
