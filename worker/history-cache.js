@@ -11,13 +11,13 @@ const validLog=(log,c)=>!log?.failure&&Array.isArray(log?.games)&&log.sport_key=
   normal(log.player_name)===normal(c.line.player)&&(!log.player_id||!c.line.playerId||String(log.player_id)===String(c.line.playerId));
 // A non-improving exact retry may still contradict a retained final.
 // Do not keep the older result or use a disputed correction as new evidence.
-function contradictoryFinals(prior,next,line,sport,now) {
+function contradictoryFinals(logs,line,sport,now) {
   const indexed=new Map();
   const start=Math.min(now,Date.parse(line.eventStart));
   const dnp=g=>g.did_not_play===true||g.played===false;
   const played=g=>!dnp(g)&&(g.played===true||Object.values(g.stats??{}).some(Number.isFinite));
   const value=g=>historyValue(g,line,sport);
-  for(const g of [...prior.games,...next.games]){
+  for(const {games} of logs)for(const g of games){
     if(!g||!g.event_id||g.status!=="final"||!["regular","postseason","play_in"].includes(g.season_type)||
       typeof g.commence_time!=="string"||!/(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time))continue;
     const at=Date.parse(g.commence_time),id=String(g.event_id);
@@ -145,7 +145,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     }
     return next.time>old.time;
   };
-  const saved=new Map(),expiredExact=new Set();
+  const saved=new Map(),expiredExact=new Set(),exactCopies=new Map();
   for(const [id,v] of entries) {
     if(id==="rolling" || id==="lookup-failures" || id==="short-retries" || !Number.isFinite(v.time)||v.time>now||!Array.isArray(v.log?.games))continue;
     let parts;
@@ -157,6 +157,11 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
       const same=playerKey(parts[0],parts[2],parts[3]);
       if(v.log.games.length&&same&&same===verifiedKey(v.log))expiredExact.add(same);
       continue;
+    }
+    const athlete=playerKey(parts[0],parts[2],parts[3]);
+    if(athlete&&v.log.games.length&&athlete===verifiedKey(v.log)){
+      if(!exactCopies.has(athlete))exactCopies.set(athlete,[]);
+      exactCopies.get(athlete).push(v.log);
     }
     if(preferred(v,saved.get(canonical),parts[2]))saved.set(canonical,v);
   }
@@ -170,6 +175,19 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     const k=playerKey(parts[0],parts[2],parts[3]);
     if(k&&k===verifiedKey(item.log)&&preferred(item,players.get(k)))players.set(k,item);
   }
+  let historyWithdrawn=false;
+  const withdrawHistory=athlete=>{
+    for(const [key] of saved) {
+      const p=JSON.parse(key);
+      if(playerKey(p[0],p[2],p[3])===athlete)saved.delete(key);
+    }
+    players.delete(athlete);
+    for(const [key] of samples) {
+      let p;try{p=JSON.parse(key);}catch{continue;}
+      if(Array.isArray(p)&&playerKey(p[0],p[1],p[2])===athlete)samples.delete(key);
+    }
+    historyWithdrawn=true;
+  };
   const cached=c=>{
     const item=saved.get(identity(c));
     const shared=players.get(lookupKey(c));
@@ -218,7 +236,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
   leading.sort((a,b)=>Number(!!comparable(b))-Number(!!comparable(a)));
   leading.unshift(...ready);
   const front=new Set(leading);
-  const seen=new Set();
+  const seen=new Set(),checkedCopies=new Set();
   const rejected=new Map(),processed=new Map();
   const misses=new Map(),deferredHistory=new Map(),deferredSides=new Set();
   // Report aggregate same-refresh deferral reasons only. This is not a
@@ -263,6 +281,15 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
       offer.blockers=[...new Set([...(offer.blockers??[]).filter(b=>b!=="history_unverified"),reason])];
       delete offer.score;delete offer.expiresAt;
     };
+    if(shared&&!checkedCopies.has(shared)){
+      checkedCopies.add(shared);
+      const copies=exactCopies.get(shared);
+      if(copies?.length>1&&contradictoryFinals(copies,line,sport,now)){
+        withdrawHistory(shared);
+        rejected.set(shared,"conflicting_history");
+        misses.set("conflicting_history",(misses.get("conflicting_history")??0)+1);
+      }
+    }
     if(rejected.has(shared??id)) {block(rejected.get(shared??id));continue;}
     if(!item&&shared&&failures.has(shared)){block("ambiguous_player");continue;}
     if((!item||retrying) && canLookup(c) && !seen.has(requestKey) && calls<limit) {
@@ -296,18 +323,10 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
           continue;
         }
       } else if(retrying && shared===verifiedKey(log) &&
-        [...saved.values()].some(v=>verifiedKey(v.log)===shared&&contradictoryFinals(v.log,log,line,sport,now))) {
-        // Withdraw every cached copy and rolling research segment for this
-        // exact athlete, and undo siblings evaluated earlier in this scan.
-        for(const [key] of saved) {
-          const p=JSON.parse(key);
-          if(playerKey(p[0],p[2],p[3])===shared)saved.delete(key);
-        }
-        players.delete(shared);
-        for(const [key] of samples) {
-          let p;try{p=JSON.parse(key);}catch{continue;}
-          if(Array.isArray(p)&&playerKey(p[0],p[1],p[2])===shared)samples.delete(key);
-        }
+        [...saved.values()].some(v=>verifiedKey(v.log)===shared&&contradictoryFinals([v.log,log],line,sport,now))) {
+        // Withdraw the exact athlete and undo siblings evaluated earlier
+        // in this scan before the conflicting retry arrived.
+        withdrawHistory(shared);
         for(const {offer:previous,original,assessed:counted} of processed.get(shared)??[]) {
           for(const k of Object.keys(previous))delete previous[k];
           Object.assign(previous,original);
@@ -375,7 +394,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
   // Persist it only if values changed, without renewing any log timestamp.
   const rollingChanged=samples.size!==initialSamples.size||[...samples].some(([k,v])=>
     JSON.stringify(v)!==JSON.stringify(initialSamples.get(k)));
-  if(calls||rollingChanged) {
+  if(calls||rollingChanged||historyWithdrawn) {
     // Replacing an existing key does not move it to the end of a Map.
     // Evict by genuine fetch time so a just-repaired log survives overflow.
     const payload=[...saved].sort((a,b)=>a[1].time-b[1].time).slice(-72);
