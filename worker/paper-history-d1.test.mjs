@@ -524,7 +524,9 @@ test("a returned final for another archived start of the same provider event gra
  ]);
  assert.equal(kv.get("prop-tracker/v1").lastBackfill.status,"requested start mismatch; exact sibling grades saved");
  assert.equal(kv.get("prop-tracker/v1").lastBackfill.settled,1);
- assert.equal(kv.get("prop-tracker/v1").settledHistory?.length??0,0);
+ const state=kv.get("prop-tracker/v1");
+ assert.equal(state.lastGradeRun.exactSiblingRetained,true);
+ assert.deepEqual(state.settledHistory.map(g=>g.start),[Date.parse(sibling.eventStart)]);
  d.sqlite.close();
 });
 
