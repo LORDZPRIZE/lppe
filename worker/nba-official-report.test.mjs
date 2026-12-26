@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {officialReportLocation,parseOfficialNBAReport,decodeOfficialNBAReport,loadOfficialNBAReport,officialGameReports} from "./nba-official-report.js";
+const at=Date.parse("2026-12-26T02:45Z"),now=at+5000,start="2026-12-26T03:30:00Z";
+const item=(str,x,y)=>({str,transform:[1,0,0,1,x,y]});
+const header=item(officialReportLocation(at).header,30,550);
+const page=[header,item("12/25/2026",25,490),item("10:30 (ET)",125,490),item("DEN@GSW",205,490),
+ item("Golden State Warriors",270,490),item("Player, Fixture",420,490),item("Available",590,490)];
+const game={id:"event",start,teams:["DEN","GSW"]},athlete={id:"athlete",player:"Fixture Player",team:"GSW"};
+const offer={player:"Fixture Player",playerId:"provider-athlete",eventId:"provider-event",team:"GSW"};
+test("NBA official PDF report checks timestamp, game, athlete and club; no positive inference from omission",()=>{
+ const report=parseOfficialNBAReport([page],at);
+ assert.equal(report.rows.length,1);
+ assert.equal(officialGameReports(offer,game,athlete,report,now)[0].status,"Available");
+ for(const g of [{...game,id:null},{...game,start:"2026-12-26T03:40:00Z"},{...game,teams:["LAL","GSW"]},{...game,start:"2026-12-25T15:30:00Z"}])
+   assert.deepEqual(officialGameReports(offer,g,athlete,report,now),[]);
+ for(const a of [{...athlete,id:null},{...athlete,player:"Other Player"},{...athlete,team:"DEN"}])
+   assert.deepEqual(officialGameReports(offer,game,a,report,now),[]);
+ assert.deepEqual(officialGameReports(offer,game,athlete,report,at+1800000),[]);
+ assert.deepEqual(officialGameReports(offer,game,athlete,{...report,rows:[]},now),[]);
+ for(const status of ["Out","Questionable","Probable","Unknown"])
+  assert.equal(officialGameReports(offer,game,athlete,{...report,rows:[...report.rows,{...report.rows[0],status}]},now)[0].status,"Questionable");
+ assert.equal(parseOfficialNBAReport([[...page.slice(1),item("Injury Report: 12/25/26 09:30 PM",30,550)]],at),null);
+ assert.equal(parseOfficialNBAReport([page,[]],at),null);
+});
+test("official parser carries a repeated game tip across same-date consecutive matchups, not new dates",()=>{
+ const next=[item("BOS@NYK",205,470),item("Boston Celtics",270,470),item("Other, Player",420,470),item("Available",590,470)];
+ assert.equal(parseOfficialNBAReport([[...page,...next]],at).rows[1].tip,"10:30");
+ assert.equal(parseOfficialNBAReport([[...page,item("12/26/2026",25,470),...next]],at),null);
+});
+function pdf(){
+ const content=page.map(i=>`BT /F1 10 Tf 1 0 0 1 ${i.transform[4]} ${i.transform[5]} Tm (${i.str.replace(/[()]/g,m=>"\\"+m)}) Tj ET`).join("\n");
+ const objects=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Kids [3 0 R] /Count 1 >>","<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 600] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",`<< /Length ${content.length} >>\nstream\n${content}\nendstream`];
+ let out="%PDF-1.4\n";const offsets=[0];
+ objects.forEach((o,i)=>{offsets.push(out.length);out+=`${i+1} 0 obj\n${o}\nendobj\n`;});
+ const pos=out.length;out+=`xref\n0 6\n0000000000 65535 f \n${offsets.slice(1).map(o=>String(o).padStart(10,"0")+" 00000 n \n").join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${pos}\n%%EOF\n`;
+ return new TextEncoder().encode(out);
+}
+test("pinned parser decodes a synthetic PDF offline; public fetch fails closed on malformed or unavailable latest report",async()=>{
+ const response=()=>new Response(pdf(),{headers:{"content-type":"application/pdf"}});
+ const decoded=await decodeOfficialNBAReport(pdf(),at);
+ assert.equal(decoded.rows[0].status,"Available");
+ const calls=[];
+ const result=await loadOfficialNBAReport(now,{read:async url=>{calls.push(url);return response();}});
+ assert.equal(result.rows.length,1);assert.deepEqual(calls,[officialReportLocation(at).url]);
+ let n=0;assert.equal(await loadOfficialNBAReport(now,{read:async()=>{n++;return new Response("invalid",{headers:{"content-type":"text/html"}});}}),null);assert.equal(n,1);
+ n=0;assert.equal(await loadOfficialNBAReport(now,{read:async()=>{n++;return new Response("",{status:404});}}),null);assert.equal(n,2);
+});

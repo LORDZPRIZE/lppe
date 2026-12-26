@@ -1,0 +1,126 @@
+// NBA's publicly published game injury report: require exact document header,
+// table game date/time, matchup, club and full athlete name. A listed Available
+// designation is positive evidence; absence of an athlete is never evidence.
+import {team,name} from "./prop-evidence.js";
+const quarter=15*60000,maxBytes=1024*1024;
+const east=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:true});
+function parts(at){
+  return Object.fromEntries(east.formatToParts(at).filter(p=>p.type!=="literal").map(p=>[p.type,p.value]));
+}
+export function officialReportLocation(at){
+  const p=parts(at),date=p.year+"-"+p.month+"-"+p.day;
+  return {url:"https://ak-static.cms.nba.com/referee/injury/Injury-Report_"+date+"_"+p.hour+"_"+p.minute+p.dayPeriod+".pdf",
+    header:"Injury Report: "+p.month+"/"+p.day+"/"+p.year.slice(-2)+" "+p.hour+":"+p.minute+" "+p.dayPeriod};
+}
+const exactDate=s=>/^\d{2}\/\d{2}\/\d{4}$/.test(s)&&Number.isFinite(Date.parse(s));
+function textRows(items){
+  const lines=[];
+  for(const i of items){
+    const x=i.transform?.[4],y=i.transform?.[5];
+    if(typeof i.str!=="string"||!i.str.trim()||!Number.isFinite(x)||!Number.isFinite(y))continue;
+    let line=lines.find(l=>Math.abs(l.y-y)<1.5);
+    if(!line){line={y,items:[]};lines.push(line);}
+    line.items.push({x,s:i.str.trim()});
+  }
+  return lines.sort((a,b)=>b.y-a.y).map(l=>({...l,items:l.items.sort((a,b)=>a.x-b.x)}));
+}
+const join=items=>items.map(i=>i.s).join(" ").replace(/\s+/g," ").trim();
+// All pages must match the original report clock. Ignore reason-column
+// text and page headers. Carry the current date/game/club only across
+// consecutive pages in this one verified document.
+export function parseOfficialNBAReport(pages,at){
+  if(!Array.isArray(pages)||!pages.length||pages.length>24)return null;
+  const header=officialReportLocation(at).header,rows=[];
+  let date=null,tip=null,matchup=null,club=null;
+  for(const page of pages){
+    if(!Array.isArray(page))return null;
+    const lines=textRows(page);
+    if(!lines.some(l=>l.y>520&&join(l.items)===header))return null;
+    for(const l of lines){
+      if(l.y>520||l.y<60)continue;
+      const fields=[[15,110],[110,195],[195,260],[260,415],[415,580],[580,660]].map(([a,b])=>join(l.items.filter(i=>i.x>=a&&i.x<b)));
+      const [day,time,pair,clubText,player,status]=fields;
+      if(day==="Game Date"&&pair==="Matchup")continue;
+      if(day){if(!exactDate(day))return null;date=day;tip=matchup=club=null;}
+      if(time||pair){
+        if(!date||!/^([A-Z]{2,3})@([A-Z]{2,3})$/.test(pair)||
+          (time&&!/^\d{1,2}:\d{2} \(ET\)$/.test(time))||(!time&&!tip))return null;
+        if(time)tip=time.split(" ")[0].padStart(5,"0");
+        matchup=pair;club=null;
+      }
+      if(clubText){
+        club=team(clubText);
+        if(!matchup||!matchup.split("@").map(team).includes(club))return null;
+      }
+      if(!player&&!status)continue;
+      const n=player.match(/^([^,]+),\s*(.+)$/);
+      // A not-yet-submitted team or unknown row is not affirmation.
+      if(!n||!status){if(status==="Not Yet Submitted"||/not yet submitted/i.test(player))continue;return null;}
+      if(!date||!tip||!matchup||!club)return null;
+      rows.push({date,tip,matchup,team:club,player:n[2]+" "+n[1],status});
+    }
+  }
+  return {publishedAt:new Date(at).toISOString(),rows};
+}
+async function bytes(response){
+  if(!response.ok||!/^application\/pdf\b/i.test(response.headers.get("content-type")??"")||
+    Number(response.headers.get("content-length"))>maxBytes||!response.body)return null;
+  const reader=response.body.getReader(),chunks=[];let n=0;
+  try{
+    for(;;){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>maxBytes){await reader.cancel();return null;}chunks.push(value);}
+  }finally{reader.releaseLock();}
+  const data=new Uint8Array(n);let offset=0;
+  for(const c of chunks){data.set(c,offset);offset+=c.length;}
+  return data[0]===37&&data[1]===80&&data[2]===68&&data[3]===70?data:null;
+}
+export async function decodeOfficialNBAReport(data,at){
+  const {getDocument}=await import("pdfjs-serverless");
+  const loading=getDocument({data,useSystemFonts:false,isEvalSupported:false,disableFontFace:true,enableXfa:false,disableAutoFetch:true,disableStream:true});
+  try{
+    const doc=await loading.promise;
+    if(doc.numPages<1||doc.numPages>24)return null;
+    const pages=[];
+    for(let i=1;i<=doc.numPages;i++) {
+      const page=await doc.getPage(i);
+      const {items}=await page.getTextContent();
+      pages.push(items);
+      page.cleanup?.();
+    }
+    return parseOfficialNBAReport(pages,at);
+  }finally{await loading.destroy();}
+}
+export async function loadOfficialNBAReport(now=Date.now(),{read=fetch,decode=decodeOfficialNBAReport}={}){
+  const slot=Math.floor(now/quarter)*quarter;
+  // Two public, free requests at most. If the latest report exists but
+  // cannot be parsed, fail closed (never replace it with older status).
+  for(const at of [slot,slot-quarter]){
+    if(now-at>=2*quarter)break;
+    try{
+      const r=await read(officialReportLocation(at).url,{redirect:"error",signal:AbortSignal.timeout(6000)});
+      if(r.status===404)continue;
+      const data=await bytes(r);
+      if(!data)return null;
+      return await decode(data,at);
+    }catch{return null;}
+  }
+  return null;
+}
+// The PDF does not expose IDs. Only bridge a full name+club+exact local
+// game day/time and both matchup clubs to the already independent athlete
+// and event IDs. Contradictory same-name rows remain negative evidence.
+export function officialGameReports(offer,game,athlete,report,now){
+  const at=Date.parse(report?.publishedAt),start=Date.parse(game?.start);
+  if(!athlete?.id||!game?.id||!Array.isArray(game.teams)||!Array.isArray(report?.rows)||
+    !(at<=now&&now-at<2*quarter&&start>now)||!offer.playerId||!offer.eventId||
+    name(athlete.player)!==name(offer.player)||team(athlete.team)!==team(offer.team))return [];
+  const p=parts(start),date=p.month+"/"+p.day+"/"+p.year,tip=p.hour+":"+p.minute;
+  if(p.dayPeriod!=="PM")return []; // the source omits AM/PM; never infer a morning tip.
+  const clubs=new Set(game.teams.map(team));
+  if(clubs.size!==2||!clubs.has(team(offer.team)))return [];
+  const matches=report.rows.filter(r=>r.date===date&&r.tip===tip&&r.matchup.split("@").map(team).every(c=>clubs.has(c))&&
+    new Set(r.matchup.split("@").map(team)).size===2&&name(r.player)===name(athlete.player));
+  if(!matches.length)return [];
+  const positive=matches.every(r=>r.status==="Available"&&team(r.team)===team(athlete.team));
+  return [{id:String(athlete.id),player:athlete.player,team:team(athlete.team),eventStart:game.start,
+    status:positive?"Available":"Questionable",updatedAt:report.publishedAt,source:"NBA official report"}];
+}
