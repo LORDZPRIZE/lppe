@@ -317,3 +317,36 @@ test("exact current official clearance is not hidden by a compatible general pos
     assert.equal(check([declaration,{...general,...patch}]).until,undefined);
   }
 });
+
+
+test("contradictory exact short retries withdraw older cached stats and already assessed sibling markets",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const games=Array.from({length:20},(_,i)=>({
+    event_id:"prior"+i,commence_time:iso(-(i+1)*86400000),team_abbr:"BOS",status:"final",
+    season_type:"regular",stats:i<5?{points:4,rebounds:3}:{rebounds:3}
+  }));
+  const log={sport_key:line.sport,player_name:line.player,player_id:"42",games};
+  const key=JSON.stringify([line.sport,line.eventId,line.playerId,"testplayer"]);
+  const otherKey=JSON.stringify([line.sport,"earlier","42","testplayer"]);
+  const rollingKey=JSON.stringify([line.sport,"42","testplayer","bos","Full game","points"]);
+  const make=market=>({line:{...line,market},sport:line.sport,offer:{books:2,blockers:["history_unverified"]},
+    price:{score:.63,spread:.01,until:now+600000,prices:[{more:.63},{more:.63}]},
+    availability:{reason:"availability_unverified",club:"BOS"}});
+  for(const change of [{stats:{points:5,rebounds:3}},{team_abbr:"MIA"},
+      {commence_time:iso(-86400000+60000)},{did_not_play:true,stats:{}}]){
+    let rows=[[key,{time:now-1800001,log}],[otherKey,{time:now-1800002,log}],
+      ["rolling",{samples:[[rollingKey,games.slice(0,5).map(g=>[g.event_id,[Date.parse(g.commence_time),4]])]]}]];
+    const kv={get:async()=>rows,put:async(k,v)=>{rows=JSON.parse(v);}};
+    const full=make("Rebounds"),short=make("Points"),sibling=make("Points");
+    const result=await enrich([full,short,sibling],kv,async()=>({...log,games:[{...games[0],...change},...games.slice(1)]}),now,1,{retryShort:true});
+    assert.equal(result.calls,1);
+    assert.equal(result.misses?.conflicting_history,1);
+    for(const c of [full,short,sibling]){
+      assert.ok(c.offer.blockers.includes("conflicting_history"),JSON.stringify(change));
+      assert.equal(c.offer.history,undefined);
+      assert.equal(c.offer.score,undefined);
+    }
+    assert.ok(!rows.some(([k])=>k===key||k===otherKey));
+    assert.ok(!rows.find(([k])=>k==="rolling")?.[1].samples.some(([k])=>k===rollingKey));
+  }
+});
