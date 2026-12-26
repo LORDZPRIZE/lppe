@@ -222,3 +222,21 @@ test("explicit roster injury flags override otherwise confirmed same-game partic
     assert.equal(result.until,undefined);
   }
 });
+
+test("a competing athlete ID cannot turn name-only quotes into a two-book exact market",()=>{
+  const projection={...line,playerId:"athlete-1"};
+  const pair=(book,moreId,lessId,at=iso(-1000))=>["MORE","LESS"].map(side=>({
+    ...projection,bookmakerKey:book,side,playerId:side==="MORE"?moreId:lessId,
+    updatedAt:at,americanOdds:side==="MORE"?-180:155
+  }));
+  const ambiguous=pair("draftkings");
+  const partial=pair("fanduel","athlete-1");
+  const competing=pair("fanatics","athlete-2","athlete-2");
+  const calculate=(rows,at=now)=>consensus(projection,priceIndex(rows,now),at);
+  assert.deepEqual(calculate([...ambiguous,...partial,...competing]),{prices:[],reason:"player_id_conflict"});
+  const exact=pair("fanduel","athlete-1","athlete-1");
+  assert.deepEqual(calculate([...ambiguous,...exact,...competing]).prices.map(p=>p.book),["fanduel"]);
+  assert.equal(calculate([...ambiguous,...partial]).prices.length,2);
+  const expiringRival=pair("fanatics","athlete-2","athlete-2",iso(-1799999));
+  assert.equal(calculate([...ambiguous,...partial,...expiringRival],now+1).prices.length,2);
+});
