@@ -12,7 +12,7 @@ import {researchQuality} from "./research-quality.js";
 import {measurements,firstPublications} from "./prop-performance.js";
 import {track,replayThresholds} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
-import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,clubKey,reportClubConflict,eventApplies,rosterPayloadIssue} from "./sport-checks.js";
+import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,clubKey,reportClubConflict,eventApplies,rosterPayloadIssue,rosterPlayerHold} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {slotHasFreeQuota,latestLiveAvailability,latestLiveAvailabilitySnapshot,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team,canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
@@ -694,11 +694,14 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         holds[league]=[];
         for(const game of roster.games) for(const club of game.teams??[]) {
           const start=starts.get(String(game.event_id));
-          if(!club.team_abbr || !(Date.parse(start)>Date.now()) || !fresh(club.updated_at,Date.now())) continue;
+          if(!club.team_abbr || !(Date.parse(start)>Date.now()) || !fresh(club.updated_at,Date.now()) ||
+            (game.commence_time!=null && (typeof game.commence_time!=="string" ||
+              !/(?:Z|[+-]\d\d:\d\d)$/.test(game.commence_time)||Date.parse(game.commence_time)!==Date.parse(start)))) continue;
           for(const player of club.players??[]) {
-            if(!player.player_name||!["inactive","scratch","scratched","out","injured"].includes(player.role)) continue;
+            const hold=rosterPlayerHold(player,{definiteOnly:true});
+            if(!player.player_name||!hold) continue;
             holds[league].push({leagueKey:league,athleteId:player.player_id,athlete:player.player_name,team:club.team_abbr,eventStart:start,
-              status:player.role,statusCategory:"inactive",observedAt:club.updated_at,
+              status:hold,statusCategory:"inactive",observedAt:club.updated_at,
               sourceUrl:"https://api.prop-line.com/v1/sports/"+sport+"/lineups"});
           }
         }
