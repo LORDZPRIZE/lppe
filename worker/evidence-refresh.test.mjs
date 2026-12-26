@@ -119,3 +119,37 @@ test("mixed targeted polls retain fresh research but revoke failed sport clearan
  assert.equal(other.score,.65);
  assert.equal(old.score,.65);
 });
+
+test("NFL reserved evidence alternates after an actual roster attempt, preserving history without granting participation",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});const f=setup("history",true);
+ const previous=f.mem.get("free-board/v1");
+ const missing=previous.offers[0];
+ delete missing.confirmedUntil;
+ f.mem.delete("free-roster/v1/"+sport);
+ previous.offers.unshift({...missing,player:"Other Player",playerId:"p2",history:{games:12},rosterIssue:"game_not_listed",blockers:["availability_unverified"]});
+ previous.focus=second;
+ f.db.set("coverage:evidence",{[sport]:{kind:"roster",slot:slot-1800000}});
+ t.mock.method(globalThis,"fetch",f.fetch);
+ await collectFreeBoard(f.env,slot,()=>assert.fail(),f.db,"coverage");
+ const board=f.mem.get("free-board/v1");
+ assert.equal(board.historyStats.evidenceRefresh,"history");
+ assert.equal(board.historyStats.evidenceAttempted,true);
+ assert.equal(f.calls.length,2);
+ assert.match(f.calls[1],/\/players\//);
+ assert.equal(f.db.get("coverage:evidence")[sport].kind,"history");
+ assert.ok(board.offers.some(o=>o.player===player&&o.history?.games===12&&!o.confirmedUntil));
+ assert.equal(publishPicks({status:"current",...board},now).picks.length,0);
+});
+
+test("NFL alternation requires an actual recent same-sport roster turn",async()=>{
+ const {targetedEvidence}=await import("./free-board.js");
+ const ready={...quote,history:{games:12},rosterIssue:"game_not_listed",blockers:["availability_unverified"]};
+ const missing={...quote,playerId:"p2",player:"Other Player",blockers:["history_unverified"]};
+ const prior={offers:[ready,missing],focus:second};
+ assert.equal(targetedEvidence(prior,sport,slot,{[sport]:{kind:"roster",slot:slot-1800000}}),"history");
+ for(const ledger of [{},{[second]:{kind:"roster",slot:slot-1800000}},
+  {[sport]:{kind:"roster",slot:slot-3*3600000}},{[sport]:{kind:"roster",slot:slot+900000}},
+  {[sport]:{kind:"history",slot:slot-1800000}}])
+   assert.equal(targetedEvidence(prior,sport,slot,ledger),"roster");
+ assert.equal(targetedEvidence({...prior,offers:[ready]},sport,slot,{[sport]:{kind:"roster",slot:slot-1800000}}),"roster");
+});

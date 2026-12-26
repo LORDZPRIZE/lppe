@@ -371,13 +371,14 @@ export function targetedEvidence(previous,sport,slot,attempts={}) {
   }
   const sharedRoster=[...missingGames.values()].some(players=>players.size>=2);
   // A different sport's intervening publication must not erase the last
-  // actual optional NHL evidence attempt. Use the bounded per-sport
-  // scheduler record; the immediately previous board is a legacy fallback.
+  // actual optional NFL or NHL evidence attempt. Both sports can have a
+  // shared unresolved roster gap alongside athletes needing history. Use
+  // the bounded per-sport ledger; the previous board is a legacy fallback.
   // A planned but unspent slot is not an attempt and confers no evidence.
   const attempt=attempts?.[sport];
   const recent=Number.isSafeInteger(attempt?.slot)&&attempt.slot<=slot&&
     slot-attempt.slot<=7200000&&["roster","history"].includes(attempt.kind);
-  const justTriedRoster=league==="nhl"&&(recent?attempt.kind==="roster":
+  const justTriedRoster=["nfl","nhl"].includes(league)&&(recent?attempt.kind==="roster":
     previous?.focus===sport&&previous.historyStats?.evidenceRefresh==="roster"&&
     previous.historyStats?.evidenceAttempted===true);
   if((rosterReady||sharedRoster)&&!(justTriedRoster&&historyReady))return "roster";
