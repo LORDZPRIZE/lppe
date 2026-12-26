@@ -15,7 +15,7 @@ import {enrich} from "./history-cache.js";
 import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,clubKey,reportClubConflict,eventApplies,rosterPayloadIssue,rosterPlayerHold,officialTipMatches} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {slotHasFreeQuota,latestLiveAvailability,latestLiveAvailabilitySnapshot,PROPLINE_SPORTS} from "./player-availability.js";
-import {assessOffers,team,canonicalPropBook,independentBookPairs,matchingNBAEvent} from "./prop-evidence.js";
+import {assessOffers,team,canonicalPropBook,independentBookPairs,matchingNBAEvent,nbaExplicitGameClearance} from "./prop-evidence.js";
 import {readPropResearchFeed} from "./prop-research-feed.js";
 import {exactEvidenceCohort,compareExactEvidence} from "./prop-audit.js";
 
@@ -763,6 +763,23 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
             const k=normal(q.player);
             if(!byPlayer.has(k)) byPlayer.set(k,[]);
             byPlayer.get(k).push(q);
+          }
+          // Expanded markets have no validated NBA model, but explicit
+          // independent game participation is still valid research evidence.
+          // Keep the current roster/identity/injury vetoes and quote clocks.
+          const independentClearance=new Map();
+          if(Array.isArray(context.gameReports)&&context.gameReports.length)for(const [i,row] of lines.entries()) {
+            const a=checks[i],at=Date.now();
+            if(!row.expanded||row.sides[0].tier!=="standard"||a.until>at||
+              a.reason!=="availability_unverified"||
+              !["lineup_expected","player_not_listed","game_not_listed","no_lineup_feed","lineup_timestamp_stale"].includes(a.detail)||
+              injuries?.status!=="ok"||!Array.isArray(injuries.records)||!fresh(injuries.observedAt,at)||
+              row.matchFailure||!row.canonicalStart||contextHold(row,gameHolds))continue;
+            const identity=JSON.stringify([row.eventId,row.eventStart,row.playerId,normal(row.player),row.team,row.opponent]);
+            if(!independentClearance.has(identity))independentClearance.set(identity,nbaExplicitGameClearance(row,context,at));
+            const until=independentClearance.get(identity);
+            if(until>at)checks[i]={until:Math.min(until,Date.parse(injuries.observedAt)+1800000),
+              club:row.team,source:"Game report available"};
           }
           assess=(line,i)=>line.sides[0].tier==="standard"&&!line.expanded?
             assessOffers([line],{...context,directAvailability:{...checks[i],eventId:line.eventId,eventStart:line.eventStart},

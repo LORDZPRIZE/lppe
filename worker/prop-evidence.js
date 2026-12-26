@@ -203,6 +203,30 @@ function directAvailabilityExpiry(offer,proof,club,now) {
   return proof.until;
 }
 
+// Participation is independent of the market model. A research-only NBA
+// market may reuse an explicit game report, but not a name-only generic
+// injury entry or projected starter. Require the same unique independently
+// matched game and athlete used by the supported NBA model.
+export function nbaExplicitGameClearance(offer,context,now) {
+  const game=matchingNBAEvent(offer,context.schedule,now);
+  const club=team(offer.team), athlete=name(offer.player);
+  if(!game||!offer.playerId||!offer.eventId||!athlete)return 0;
+  const known=(context.players??[]).filter(p=>p.id&&name(p.player)===athlete&&game.teams.map(team).includes(team(p.team)));
+  if(known.length!==1||team(known[0].team)!==club)return 0;
+  const id=String(known[0].id),start=Date.parse(game.start);
+  const qualified=t=>typeof t==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(t);
+  const reports=(context.gameReports??[]).filter(r=>r&&qualified(r.eventStart)&&Date.parse(r.eventStart)===start&&
+    (String(r.id??"")===id||name(r.player)===athlete));
+  if(reports.some(r=>String(r.id??"")!==id||name(r.player)!==athlete||team(r.team)!==club||
+     riskyAvailabilityStatus(r.status)))return 0;
+  // Never overturn adverse independent injury evidence with a research
+  // clearance; the supported model retains its existing separate gates.
+  if((context.availability?.reports??[]).some(r=>r&&name(r.player)===athlete&&team(r.team)===club&&riskyAvailabilityStatus(r.status)))return 0;
+  const clocks=reports.filter(r=>confirmsAvailability(r.status)&&qualified(r.updatedAt)&&fresh(r.updatedAt,now))
+    .map(r=>Date.parse(r.updatedAt));
+  return clocks.length?Math.max(...clocks)+ageLimit:0;
+}
+
 export function assessOffers(lines,context,now) {
   const {schedule=[],players=[],availability,starters=[],quotes=[]} = context;
   return lines.map(offer=>{
