@@ -124,3 +124,43 @@ test("a cached feed does not keep the last scheduled board current past its time
   assert.deepEqual(after.topTen,[]);
   assert.equal(reads,2);
 });
+
+test("in-flight player lookups share a fresh read after board invalidation",async t=>{
+  t.mock.method(Date,"now",()=>start);
+  const network=t.mock.method(globalThis,"fetch",()=>assert.fail("no provider read"));
+  const gate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {resolve,promise};};
+  const entered=gate(),release=gate();
+  const prior={...row,confirmedUntil:start+15000,expiresAt:start+15000,clearance:"Confirmed starter",blockers:[],score:.64};
+  const held={...row,observedAt:iso(-30000),blockers:["availability_hold"]};
+  let reads=0;
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async key=>{
+    if(key!=="free-board/v1")return null;
+    if(++reads===1){
+      entered.resolve();
+      await release.promise;
+      return {checkedAt:iso(-1000),offers:[prior]};
+    }
+    return {checkedAt:iso(0),offers:[held]};
+  }}};
+  const coordinator=new PrizePicksRefresh({storage:new Map()},env);
+  const lookup=async()=>await (await coordinator.fetch(new Request("https://refresh.internal/lookup?player=Example"))).json();
+  const first=lookup();
+  await entered.promise;
+  const second=lookup();
+  try {
+    const invalidated=await coordinator.fetch(new Request("https://refresh.internal/invalidate",{method:"POST"}));
+    assert.equal(invalidated.status,204);
+  } finally {
+    release.resolve();
+  }
+  for(const data of await Promise.all([first,second])){
+    assert.equal(data.status,"current");
+    const [result]=data.rows;
+    assert.ok(result.reasons.includes("availability_hold"));
+    assert.equal(result.clearance,undefined);
+    assert.equal(result.confirmedUntil,undefined);
+  }
+  assert.deepEqual(await lookup(),await second);
+  assert.equal(reads,2);
+  assert.equal(network.mock.callCount(),0);
+});
