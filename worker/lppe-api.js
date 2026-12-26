@@ -1,3 +1,4 @@
+import {loadOfficialNBAReport} from "./nba-official-report.js";
 import {replayCachedFinals} from "./nhl-recovery.js";
 import {entryPool} from "./sport-views.js";
 import {paperReport} from "./paper-test.js";
@@ -179,6 +180,7 @@ async function loadPropContext(env,board,{cachedQuotesOnly=false,rotate=false}={
   const plan=rotate && env.PRIZEPICKS_BOARD ?
     await planRotations(env.PRIZEPICKS_BOARD,matchups,now):null;
   const focused = plan?.focused??[...matchups].sort((a,b)=>a[1]-b[1] || a[0].localeCompare(b[0])).slice(0,4);
+  const officialReportPromise=rotate&&upcoming.some(o=>Date.parse(o.eventStart)-now<=90*60000)?loadOfficialNBAReport(now):Promise.resolve(null);
   const requests=["part=0","part=1","availability=1","starters=1"].map(path=>nbaEvidence(path,origin));
   if (cachedQuotesOnly) requests.push(cachedSportsbookLines(env,now));
   else requests.push(boardOffersForOdds(board,now).length ? reusableSportsbookLines(env,board) : Promise.resolve({lines:[]}));
@@ -190,7 +192,7 @@ async function loadPropContext(env,board,{cachedQuotesOnly=false,rotate=false}={
   if(plan) parts.push(...await reconcileRotations(env.PRIZEPICKS_BOARD,plan,targeted,schedule,now));
   const players=mergePropHistory(parts);
   const profiles=[...new Map(parts.flatMap(p=>p.profiles??[]).map(g=>[g.club+g.date,g])).values()];
-  return {schedule,players,profiles,defenses:first?.defenses??second?.defenses,availability,gameReports:starters?.reports,starters:starters?.teams,quotes:sportsbook?.lines};
+  return {schedule,players,profiles,officialReport:await officialReportPromise,defenses:first?.defenses??second?.defenses,availability,gameReports:starters?.reports,starters:starters?.teams,quotes:sportsbook?.lines};
 }
 
 const latePropEvidenceCron = "10,25,40,55 * * * *";
@@ -941,11 +943,11 @@ export default {
         catch{console.log("All-sport cached catch-up unavailable");}
       }
       // Supplemental board uses the same scheduled late clock, but needs
-      // only the two existing free ESPN evidence endpoints. No odds refresh.
+      // only free ESPN evidence and the public NBA report. No odds refresh.
       const origin=env.LPPE_EVIDENCE_ORIGIN ?? ORIGIN;
       const latePublished=await recheckLateSupplementalNBA(env,async()=>{
-        const [lineups,availability]=await Promise.all([nbaEvidence("starters=1",origin),nbaEvidence("availability=1",origin)]);
-        return {starters:lineups.teams,gameReports:lineups.reports,availability};
+        const [lineups,availability,officialReport]=await Promise.all([nbaEvidence("starters=1",origin),nbaEvidence("availability=1",origin),loadOfficialNBAReport()]);
+        return {starters:lineups.teams,gameReports:lineups.reports,availability,officialReport};
       }).catch(()=>{console.log("Late supplemental NBA evidence unavailable");return false;});
       if(latePublished&&env.PRIZEPICKS_REFRESH) {
         try {await publicationCoordinator(env).fetch("https://refresh.internal/invalidate",{method:"POST"});}

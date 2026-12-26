@@ -230,7 +230,7 @@ test("late supplemental NBA confirmation refuses stale or conflicting source obs
  }
 });
 
-test("existing late cron reads only free ESPN evidence for unresolved supplemental NBA sides",async t=>{
+test("existing late cron reads only free ESPN and NBA official evidence for unresolved supplemental NBA sides",async t=>{
  t.mock.timers.enable({apis:["Date"],now});
  const f=nbaFixture([],"expected");t.mock.method(globalThis,"fetch",f.fetch);
  const result=await collectFreeBoard(f.env,slot,async()=>base,f.storage,null,{only:"nba",oddsOnly:true});
@@ -240,7 +240,7 @@ test("existing late cron reads only free ESPN evidence for unresolved supplement
  const names=[athlete,"Two","Three","Four","Five"];
  const starters={team:"DEN",eventId:game.id,start:scheduledStart,checkedAt:iso(-3000),starters:names,
   starterIds:names.map((player,i)=>({player,id:i?String(i):"espn-123"}))};
- const requests=[],routes=[];
+ const requests=[],routes=[],officialRequests=[];
  const publisher=new PrizePicksRefresh({storage:new Map()},f.env);
  f.env.PRIZEPICKS_REFRESH={getByName(name){assert.equal(name,"board-publication-v1");return {fetch:async (url,init)=>{
   routes.push(new URL(url).pathname);return publisher.fetch(new Request(url,init));
@@ -249,6 +249,7 @@ test("existing late cron reads only free ESPN evidence for unresolved supplement
  assert.equal((await read()).historyStats.lateNBA,undefined);
  t.mock.method(globalThis,"fetch",async raw=>{
   const url=new URL(raw);
+  if(url.origin==="https://ak-static.cms.nba.com"){officialRequests.push(url.pathname);return new Response("",{status:404});}
   assert.equal(url.origin,"https://lppe.pages.dev");
   assert.equal(url.pathname,"/api/nba/model");
   requests.push(url.search);
@@ -258,6 +259,7 @@ test("existing late cron reads only free ESPN evidence for unresolved supplement
  });
  await worker.scheduled({cron:"10,25,40,55 * * * *",scheduledTime:now},f.env);
  assert.deepEqual(requests.sort(),["?availability=1","?starters=1"]);
+ assert.equal(officialRequests.length,2);
  assert.deepEqual(routes,["/published","/invalidate"]);
  const published=await read();
  assert.equal(published.historyStats.lateNBA.sourceStatus,"observed");
@@ -285,4 +287,23 @@ test("late diagnostic accounts for historical sides missing independent identity
  assert.equal(served.historyStats.lateNBA.confirmed,0);
  assert.equal(served.historyStats.lateNBA.sourceStatus,"not_needed");
  assert.equal(f.calls.length,1);
+});
+
+
+test("official NBA Available resolves expected exact cached sides without promoting their late score",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const officialReport={publishedAt:"2026-12-26T02:45:00Z",rows:[{date:"12/25/2026",tip:"10:30",matchup:"DEN@GSW",team:"DEN",player:athlete,status:"Available"}]};
+ const f=nbaFixture([], "expected");t.mock.method(globalThis,"fetch",f.fetch);
+ const result=await collectFreeBoard(f.env,slot,async()=>base,f.storage,null,{only:"nba",oddsOnly:true});
+ const snapshot={slot,checkedAt:iso(-1000),evidenceMeasuredAt:now-500,offers:result.offers};
+ f.kv.set("free-board/v1",snapshot);
+ await recheckLateSupplementalNBA(f.env,async()=>({...base,starters:[],gameReports:[],officialReport}),now);
+ const rows=structuredClone(snapshot.offers),receipt=await applyLateSupplementalNBA(f.env,snapshot,rows,now);
+ assert.ok(receipt.applied.size>0);
+ assert.equal(receipt.officialReportRows,1);
+ assert.ok(rows.filter(o=>o.confirmedUntil).every(o=>o.clearance==="NBA official available"&&!o.score&&o.blockers.includes("full_reassessment_required")));
+ const full=await collectFreeBoard(f.env,slot,async()=>({...base,starters:[],gameReports:[],officialReport}),f.storage,null,{only:"nba",oddsOnly:true});
+ assert.ok(full.offers.some(o=>o.market==="Points"&&o.clearance==="NBA official available"&&o.confirmedUntil>now));
+ const blocked=await collectFreeBoard(f.env,slot,async()=>({...base,starters:[],gameReports:[],officialReport:{...officialReport,rows:[{...officialReport.rows[0],status:"Out"}]}}),f.storage,null,{only:"nba",oddsOnly:true});
+ assert.ok(blocked.offers.every(o=>!o.confirmedUntil));
 });

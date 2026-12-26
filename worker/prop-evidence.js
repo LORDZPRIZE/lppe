@@ -235,7 +235,7 @@ export function nbaExplicitGameClearance(offer,context,now) {
   const lineup=pregameStarter(context.starters??[],club,game,now);
   const starterUntil=lineup?.ids.get(id)===athlete?Date.parse(lineup.checkedAt)+ageLimit:0;
   if(starterUntil>reportUntil)return {until:starterUntil,source:"Confirmed starter"};
-  return reportUntil?{until:reportUntil,source:"Game report available"}:null;
+  return reportUntil?{until:reportUntil,source:reports.some(r=>r.source==="NBA official report"&&confirmsAvailability(r.status)&&Date.parse(r.updatedAt)+ageLimit===reportUntil)?"NBA official available":"Game report available"}:null;
 }
 
 export function assessOffers(lines,context,now) {

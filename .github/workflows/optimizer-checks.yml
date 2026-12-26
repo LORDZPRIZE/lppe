@@ -19,7 +19,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
+      - name: Install pinned PDF parser
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check JavaScript syntax
         run: |
           git ls-files -z '*.js' '*.mjs' | xargs -0 -n 1 node --check

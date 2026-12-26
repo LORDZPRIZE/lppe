@@ -6,6 +6,8 @@ on:
     paths:
       - 'worker/**'
       - wrangler.toml
+      - package.json
+      - package-lock.json
       - '.github/workflows/deploy-lppe-worker.yml'
   workflow_dispatch:
 
@@ -27,7 +29,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
+      - name: Install pinned PDF parser
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run release regression suite
         run: node --test scripts/*.test.mjs scripts/test-*.mjs worker/*.test.mjs tests/*.test.mjs
       - name: Check whether Cloudflare already published the production revision

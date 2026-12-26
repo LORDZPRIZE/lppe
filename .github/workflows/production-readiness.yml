@@ -17,7 +17,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
+      - name: Install pinned PDF parser
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run release regression suite
         run: node --test scripts/*.test.mjs scripts/test-*.mjs worker/*.test.mjs tests/*.test.mjs
   live-probe:
@@ -30,6 +32,6 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Verify public Pages and Worker endpoints
         run: node --test scripts/check-production-health.mjs
