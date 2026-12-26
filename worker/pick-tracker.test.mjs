@@ -37,6 +37,19 @@ test("first pregame record is immutable and final-only grading is idempotent",()
   assert.equal(summarize(state.rows).lean.win,1);
   assert.equal(summarize(state.rows).verified,undefined);
 });
+test("tracked forecasts retain both published start times without duplicating equivalent clock formats",()=>{
+  const state={rows:[]};
+  const later={...offer,eventStart:iso(660000),observedAt:iso(1000),line:3.5};
+  const offset=new Date(Date.parse(later.eventStart)-8*3600000).toISOString().replace("Z","-08:00");
+  capture(state,{offers:[offer]},now);
+  capture(state,{offers:[later]},now+2000);
+  capture(state,{offers:[{...later,eventStart:offset}]},now+3000);
+  assert.equal(state.rows.length,2);
+  assert.deepEqual(state.rows.map(r=>[r.eventStart,r.line,r.capturedAt]),[
+    [offer.eventStart,offer.line,now],[later.eventStart,later.line,now+2000]
+  ]);
+});
+
 test("one final lookup grades multiple tracked sides and never guesses missing results",async()=>{
   const store=kv();
   const first=await track(store,{offers:[offer,{...offer,market:"Goals",score:.63}]},()=>assert.fail(),now);
@@ -534,7 +547,9 @@ test("a scheduled final for an exact sibling start recovers pending rolling fore
  assert.equal(state.rows[2].gradedAt,after-1000);
  assert.equal(state.rows[3].result,"pending");
  assert.equal(state.rows[4].result,"pending");
- assert.equal(state.settledHistory?.length??0,0);
+ assert.equal(state.settledHistory?.length,1);
+ assert.equal(state.settledHistory[0].key,JSON.stringify([offer.sport,offer.eventId,Date.parse(sibling.eventStart)]));
+ assert.equal(state.settledHistory[0].observed,after);
  assert.equal(snapshot.models.gradingQueue.lookup,"event_mismatch");
  assert.deepEqual(snapshot.models.gradingQueue.eventMismatch,{reason:"start_mismatch",sport:older.sport,
    requestedStart:older.eventStart,returnedStart:sibling.eventStart,deltaMinutes:1,returnedStatus:"final"});

@@ -35,9 +35,10 @@ function eventMismatch(box,row) {
     deltaMinutes:(returned-requested)/60000};
   return {...base,reason:"capture_clock_mismatch"};
 }
-// Stable provider identity prevents homonyms from collapsing into a single
-// track. Legacy name-only records remain isolated rather than coalescing.
-const id=o=>JSON.stringify([o.sport,String(o.eventId),o.period,o.playerId?["id",String(o.playerId)]:["name",normal(o.player)],o.market]);
+// Preserve each published start time, even when the provider keeps its
+// event ID after moving a game. Keep legacy name-only rows separate.
+const id=o=>JSON.stringify([o.sport,String(o.eventId),Date.parse(o.eventStart),
+  o.period,o.playerId?["id",String(o.playerId)]:["name",normal(o.player)],o.market]);
 export function capture(state,snapshot,now) {
   const board=publishPicks({status:"current",...snapshot},now);
 
@@ -55,7 +56,6 @@ export function capture(state,snapshot,now) {
        !/^[a-z0-9_]+$/.test(o.sport)||!/^[a-z0-9_-]+$/i.test(o.eventId)) continue;
     const {sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market}=o;
     const parent=byKey.get(id(o));
-    if(parent && (parent.eventStart!==eventStart || parent.playerId && String(parent.playerId)!==String(playerId))) continue;
     const chance=o.consensus?.probability??o.reference??snapshot.offers.find(x=>id(x)===id(o)&&x.line===line&&x.side===side&&x.observedAt===observedAt)?.reference;
     const scenarios=o.simulation??o.empirical;
     const meta={modelVersion:propModelVersion,tier:o.tier,books:o.books,confirmedUntil:o.confirmedUntil,
@@ -431,8 +431,17 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
       // Only record the sibling cooldown if we actually recovered a grade.
       // Avoid another paid lookup of that final without treating the
       // requested wrong-time row as settled.
-      if(grading.exactSiblingSettlements||grading.exactSiblingTrackerRecovered||grading.exactSiblingPairedRecovered)
-        paperChecks[JSON.stringify([box.sport_key,String(box.id),Date.parse(box.commence_time)])]=now;
+      if(grading.exactSiblingSettlements||grading.exactSiblingTrackerRecovered||grading.exactSiblingPairedRecovered){
+        const sibling={...first,eventStart:box.commence_time};
+        const key=eventKey(sibling);
+        paperChecks[key]=now;
+        // A successful exact sibling grade establishes that the returned
+        // game belongs to the archive. Save its final under its own clock,
+        // without replacing a previously retained observation.
+        if(!(state.settledHistory??[]).some(game=>game.key===key))try{
+          grading.exactSiblingRetained=retainFinal(state,box,sibling,now);
+        }catch{console.log("Exact sibling final cache unavailable");}
+      }
     }
     if(backfill){
       const status=grading.settlementError?"write failed":!box?"lookup unavailable":
@@ -478,7 +487,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   const retained=attachSettledHistory(state,snapshot.offers,now);
   if(grade)state.lastGradeRun={at:now,boardCheckedAt,status:retryStatus,lookup:grading.lookup??"idle",cacheError,settlementError:!!grading.settlementError,recovered,logRecovered,cachedTrackerRecovered,saved:grading.settlements??0,
     exactSiblingSettlements:grading.exactSiblingSettlements??0,exactSiblingTrackerRecovered:grading.exactSiblingTrackerRecovered??0,
-    exactSiblingPairedRecovered:grading.exactSiblingPairedRecovered??0,
+    exactSiblingPairedRecovered:grading.exactSiblingPairedRecovered??0,exactSiblingRetained:grading.exactSiblingRetained===true,
     ...(grading.eventMismatch?{eventMismatch:grading.eventMismatch}:{})};
   state.gradingSummary=grading;
   state.settledHistorySummary=retained;
