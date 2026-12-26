@@ -535,3 +535,9 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 - Reproduced a sport-only comparison remaining in the serialized response after a constituent quote expired. The publication timer considered the main recommendation lists and entry pool, while compact sport/confidence rows could expire sooner. The underlying feed cache could also keep a scheduled board marked current at its 30-minute deadline.
 - The Worker now bounds serialized publication by the evidence clocks of all displayed views and the observations used by coverage counts. The feed cache itself expires no later than the current board's original timestamp plus 30 minutes. Republishing price-dependent views can reuse the existing in-memory feed.
 - Exact-boundary regressions cover a sport-only line and a scheduled board reaching its age limit. No new provider reads or change to odds, model or verification thresholds. Item #10 remains partial until scheduled production evidence is recorded, 6/94 certified.
+
+## Dec 25 - In-flight board invalidation (#7 and #10)
+
+- Reproduced two exact player lookups sharing a pending KV read while the publication coordinator invalidated it. Both could return the superseded snapshot and its earlier clearance even though the replacement board held the player.
+- Readers now join the replacement read after invalidation. A board that changes during every permitted attempt is reported unavailable. The current generation remains the only cache writer, and lookups share one read per generation. No additional provider requests or changes to availability rules.
+- The diagnostic reproduces the old and corrected behavior with two concurrent readers. The Worker regression also verifies the actual lookup and invalidation routes. Scheduled live acceptance still pending. Original certification remains 6/94.

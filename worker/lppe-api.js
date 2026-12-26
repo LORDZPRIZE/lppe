@@ -681,23 +681,36 @@ export class PrizePicksRefresh {
   }
 
   async cachedFeed() {
-    const now=Date.now();
-    if(this.feedCache?.until>now) return this.feedCache.feed;
-    if(this.feedPending) return this.feedPending;
-    this.feedCache=null;
-    const generation=this.generation;
-    const pending=(async()=>{
-      const feed=await deliveryFeed(this.env);
-      if(generation===this.generation){
-        const observedUntil=Date.parse(feed.checkedAt)+1800000;
-        const until=Date.now()+60000;
-        this.feedCache={feed,until:feed.status==="current"&&Number.isFinite(observedUntil)?Math.min(until,observedUntil):until};
+    // A lookup already waiting on KV must also observe invalidation. Join
+    // the replacement read, and fail closed if the board keeps changing.
+    for(let attempt=0;attempt<3;attempt++){
+      const now=Date.now();
+      if(this.feedCache?.until>now) return this.feedCache.feed;
+      const generation=this.generation;
+      let pending=this.feedPending;
+      if(!pending){
+        this.feedCache=null;
+        pending=(async()=>{
+          const feed=await deliveryFeed(this.env);
+          if(generation===this.generation){
+            const observedUntil=Date.parse(feed.checkedAt)+1800000;
+            const until=Date.now()+60000;
+            this.feedCache={feed,until:feed.status==="current"&&Number.isFinite(observedUntil)?Math.min(until,observedUntil):until};
+          }
+          return feed;
+        })();
+        this.feedPending=pending;
       }
-      return feed;
-    })();
-    this.feedPending=pending;
-    try { return await pending; }
-    finally { if(this.feedPending===pending) this.feedPending=null; }
+      try {
+        const feed=await pending;
+        if(generation===this.generation)return feed;
+      } catch(error) {
+        if(generation===this.generation)throw error;
+      } finally {
+        if(this.feedPending===pending)this.feedPending=null;
+      }
+    }
+    throw new Error("Board changed during read");
   }
 
   async publishedBoard() {
