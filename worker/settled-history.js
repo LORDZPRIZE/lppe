@@ -109,17 +109,24 @@ export function cachedFinal(g,now){
   const blocked=g.blockedPlayers??[];
   if(!Array.isArray(blocked)||blocked.some(id=>!safePlayer(id))||
      g.values.length+blocked.length>maxStats||(!g.values.length&&!blocked.length))return;
-  const stats=[],invalidIds=new Set();
+  const stats=[],invalidIds=new Set(),seenPlayers=new Map();
   const labels=marketLabels(g.sport),blockedIds=new Set(blocked.map(String));
   for(const tuple of g.values){
     if(!Array.isArray(tuple)||tuple.length!==4)return;
     const [player_id,player_name,stat_type,stat_value]=tuple;
     if(!safePlayer(player_id)||blockedIds.has(String(player_id))||!normal(player_name)||!stat_type||!Number.isFinite(stat_value))return;
-    // A pre-existing invalid value quarantines all of that athlete's
-    // retained statistics, just as a newly observed malformed box would.
+    // Apply the same athlete-level uniqueness and identity veto as
+    // retainFinal, even when an old retained box was not validated by the
+    // current writer. A duplicate can otherwise inflate research counts
+    // or leave contradictory components available for a derived grade.
+    const id=String(player_id),name=normal(player_name);
+    const prior=seenPlayers.get(id)??{name,stats:new Set()};
+    if(prior.name!==name||prior.stats.has(stat_type)||
+       labels.has(stat_type)&&!validPropStat(g.sport,labels.get(stat_type),stat_value))
+      invalidIds.add(id);
+    prior.stats.add(stat_type);
+    seenPlayers.set(id,prior);
     // A valid unrelated teammate remains available for exact replay.
-    if(labels.has(stat_type)&&!validPropStat(g.sport,labels.get(stat_type),stat_value))
-      invalidIds.add(String(player_id));
     stats.push({player_id,player_name,stat_type,stat_value});
   }
   return {sport_key:g.sport,id:g.eventId,commence_time:new Date(g.start).toISOString(),status:"final",stats:stats.filter(s=>!invalidIds.has(String(s.player_id)))};
