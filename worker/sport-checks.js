@@ -23,7 +23,10 @@ export function priceIndex(quotes,now) {
     if(!group.has(book)||group.get(book).t<t) group.set(book,{t,ids:new Set(),MORE:new Set(),LESS:new Set()});
     const pair=group.get(book);
     if(pair.t===t) {
-      if(q.playerId) pair.ids.add(String(q.playerId));
+      if(q.playerId!=null&&String(q.playerId)){
+        pair.ids.add(String(q.playerId));
+        (pair.identifiedSides??=new Set()).add(q.side);
+      }
       pair[q.side].add(q.americanOdds);
     }
   }
@@ -32,11 +35,17 @@ export function priceIndex(quotes,now) {
 
 export function consensus(line,index,now) {
   let prices=[];
+  const group=index.get(identity(line));
   const known=new Set();
-  for(const pair of index.get(identity(line))?.values()??[]) for(const id of pair.ids) known.add(id);
-  if(!line.playerId && known.size>1) return {prices,reason:"player_id_conflict"};
-  for(const [book,p] of index.get(identity(line))??[]) {
-    if(p.ids.size>1 || (line.playerId && p.ids.size && !p.ids.has(String(line.playerId)))) continue;
+  for(const pair of group?.values()??[])if(pair.t+age>now)for(const id of pair.ids)known.add(id);
+  const playerId=line.playerId==null?"":String(line.playerId);
+  if(!playerId&&known.size>1)return {prices,reason:"player_id_conflict"};
+  const competing=!!playerId&&[...known].some(id=>id!==playerId);
+  for(const [book,p] of group??[]) {
+    if(p.ids.size>1||(playerId&&p.ids.size&&!p.ids.has(playerId)))continue;
+    // If a competing identity appeared at this event and line, both
+    // prices must explicitly name the intended athlete.
+    if(competing&&(!p.ids.has(playerId)||p.identifiedSides?.size!==2))continue;
     if(p.MORE.size!==1||p.LESS.size!==1||p.t+age<=now) continue;
     const [over]=p.MORE,[under]=p.LESS;
     const total=implied(over)+implied(under);
@@ -44,7 +53,7 @@ export function consensus(line,index,now) {
     prices.push({book,over,under,at:new Date(p.t).toISOString(),more:implied(over)/total});
   }
   prices=independentBookPairs(prices);
-  if(!prices.length) return {prices};
+  if(!prices.length) return competing?{prices,reason:"player_id_conflict"}:{prices};
   const sorted=prices.map(p=>p.more).sort((a,b)=>a-b);
   const mid=Math.floor(sorted.length/2);
   const more=(sorted[mid]+sorted[sorted.length-1-mid])/2;
