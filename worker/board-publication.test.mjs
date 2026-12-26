@@ -78,3 +78,49 @@ test("lookup does not reveal expired exact prices and next existing check is Pac
   assert.equal(diagnose(feed,"Example Player",start+20000)[0].quotes,undefined);
   assert.equal(nextBoardCheck(Date.parse("2026-12-16T16:50Z")),"2026-12-16T17:45:00.000Z");
 });
+
+test("an expiring sport-only comparison invalidates the serialized board at the exact clock",async t=>{
+  let now=start,reads=0;
+  t.mock.method(Date,"now",()=>now);
+  const network=t.mock.method(globalThis,"fetch",()=>assert.fail("no provider read"));
+  const nba=Array.from({length:10},(_,i)=>({...row,player:"NBA "+i,playerId:"nba"+i,quoteExpiry:start+90000,
+    consensus:{...row.consensus,probability:.65},reference:.65}));
+  const nhl={...row,league:"NHL",eventId:"nhl-event",player:"NHL Player",playerId:"nhl-player",
+    market:"Shots on goal",line:3,quoteExpiry:start+90000,
+    quotes:row.quotes.map(q=>({...q,at:iso(-1795000)}))};
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async key=>{
+    if(key==="free-board/v1"){reads++;return {checkedAt:iso(0),offers:[...nba,nhl]};}
+    return null;
+  }}};
+  const coordinator=new PrizePicksRefresh({storage:new Map()},env);
+  const publish=async()=>JSON.parse(await coordinator.publishedBoard());
+  const hockey=data=>data.topTenBySport.find(group=>group.league==="NHL").rows;
+  const before=await publish();
+  assert.equal(hockey(before)[0].quoteExpiry,start+5000);
+  assert.ok(before.topTen.every(o=>o.league==="NBA"));
+  assert.ok(before.research.every(o=>o.league==="NBA"));
+  assert.ok(before.entryPool.every(o=>o.league==="NBA"));
+  now+=4999;
+  assert.equal(hockey(await publish()).length,1);
+  now++;
+  assert.deepEqual(hockey(await publish()),[]);
+  assert.equal(reads,1);
+  assert.equal(network.mock.callCount(),0);
+});
+
+test("a cached feed does not keep the last scheduled board current past its timestamp",async t=>{
+  let now=start,reads=0;
+  t.mock.method(Date,"now",()=>now);
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async key=>{
+    if(key==="free-board/v1"){reads++;return {checkedAt:iso(-1795000),offers:[row]};}
+    return null;
+  }}};
+  const coordinator=new PrizePicksRefresh({storage:new Map()},env);
+  const publish=async()=>JSON.parse(await coordinator.publishedBoard());
+  assert.equal((await publish()).status,"current");
+  now+=5000;
+  const after=await publish();
+  assert.equal(after.status,"stale");
+  assert.deepEqual(after.topTen,[]);
+  assert.equal(reads,2);
+});
