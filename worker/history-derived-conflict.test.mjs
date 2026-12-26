@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {enrich} from './history-cache.js';
+const now=Date.parse('2026-12-26T19:00:00Z'),minute=60000,day=86400000,iso=delta=>new Date(now+delta).toISOString();
+const sport='hockey_nhl',name='Fixture Skater',id='nhl:55';
+const base={league:'NHL',sport,player:name,playerId:id,eventId:'next-game',team:'BOS',opponent:'NYR',eventStart:iso(90*minute),observedAt:iso(-minute),period:'Full game',line:.5,id:'projection',sides:[{side:'less',tier:'standard'}]};
+const candidate=(market,score)=>({sport,line:{...base,market},offer:{books:2,blockers:['history_unverified']},
+ price:{score,spread:.02,until:now+20*minute,prices:[{more:1-score},{more:1-score}]},availability:{until:now+20*minute,club:'BOS'}});
+const log=stats=>({sport_key:sport,player_name:name,player_id:id,games:Array.from({length:10},(_,i)=>({event_id:'past-'+i,
+ commence_time:iso(-(i+1)*day),team_abbr:'BOS',status:'final',season_type:'regular',stats:{...stats}}))});
+const key=event=>JSON.stringify([sport,event,id,'fixtureskater']);
+function cache(oldAssists){let data=[[key('older-event'),{time:now-10*minute,log:log({assists:oldAssists})}],
+ [key('next-game'),{time:now-5*minute,log:log({points_nhl:1,goals:0})}]];
+ return {get:async()=>data,put:async(_k,v)=>{data=JSON.parse(v)},data:()=>data};}
+const unexpected=()=>assert.fail('no provider read is permitted');
+test('derived-stat conflict in a later market withdraws the exact athlete and previously assessed siblings',async t=>{
+ t.mock.timers.enable({apis:['Date'],now});const kv=cache(3),goals=candidate('Goals',.75),assists=candidate('Assists',.70);
+ const result=await enrich([goals,assists],kv,unexpected,now,0);
+ assert.equal(result.calls,0);assert.equal(result.assessed,0);
+ for(const c of [goals,assists]){assert.ok(c.offer.blockers.includes('conflicting_history'));assert.equal(c.offer.score,undefined);assert.equal(c.offer.history,undefined);}
+ assert.equal(kv.data().filter(([k])=>k===key('next-game')||k===key('older-event')).length,0);
+});
+test('agreeing derived and direct exact observations preserve usable market history',async t=>{
+ t.mock.timers.enable({apis:['Date'],now});const kv=cache(1),goals=candidate('Goals',.75),assists=candidate('Assists',.70);
+ const result=await enrich([goals,assists],kv,unexpected,now,0);
+ assert.equal(result.calls,0);assert.equal(result.assessed,2);
+ assert.equal(goals.offer.history.games,10);assert.equal(assists.offer.history.games,10);
+ assert.ok(!goals.offer.blockers.includes('conflicting_history'));assert.ok(!assists.offer.blockers.includes('conflicting_history'));
+});
+test('a reserved short-history retry checks derived conflicts against earlier sibling markets',async t=>{
+ t.mock.timers.enable({apis:['Date'],now});
+ let data=[[key('next-game'),{time:now-45*minute,log:log({points_nhl:3})}]];
+ const kv={get:async()=>data,put:async(_k,v)=>{data=JSON.parse(v)}};
+ const points=candidate('Points',.75),assists=candidate('Assists',.70);
+ let reads=0;
+ const result=await enrich([points,assists],kv,async()=>{reads++;return log({goals:1,assists:1});},now,1,{retryShort:true});
+ assert.equal(result.calls,1);assert.equal(reads,1);assert.equal(result.assessed,0);
+ for(const c of [points,assists]){assert.ok(c.offer.blockers.includes('conflicting_history'));assert.equal(c.offer.score,undefined);assert.equal(c.offer.history,undefined);}
+ assert.equal(data.filter(([k])=>k===key('next-game')).length,0);
+});
