@@ -6,7 +6,7 @@ const counts=items=>{
 };
 // Independent gate counts: unlike the sequential funnel these cannot be
 // inflated by an upstream approval or hidden behind an earlier failed gate.
-export function coverageDiagnostics(offers,now) {
+export function coverageDiagnostics(offers,now,currentPrice=o=>o.quoteExpiry>now) {
   const groups=new Map();
   for(const o of offers) {
     const k=o.league||"Unknown";
@@ -15,7 +15,7 @@ export function coverageDiagnostics(offers,now) {
   }
   return [...groups].map(([league,rows])=>{
     const standard=rows.filter(o=>o.tier==="standard");
-    const exact=standard.filter(o=>Number.isInteger(o.books)&&o.books>=1&&o.quoteExpiry>now);
+    const exact=standard.filter(o=>Number.isInteger(o.books)&&o.books>=1&&currentPrice(o));
     const matched=exact.filter(o=>o.books>=2);
     const confirmed=o=>o.confirmedUntil>now&&!o.blockers?.some(b=>
       /availability_hold|player_id_conflict|ambiguous_player|injury_report_unavailable/.test(b));
@@ -30,10 +30,10 @@ export function coverageDiagnostics(offers,now) {
         o.rosterIssue??o.blockers?.find(b=>/availability|injury|conflict|ambiguous/.test(b))??"no_explicit_clearance"))};
   }).sort((a,b)=>a.league.localeCompare(b.league));
 }
-export function funnel(received,offers,later,ranked,unique,now) {
+export function funnel(received,offers,later,ranked,unique,now,currentPrice=o=>o.quoteExpiry>now) {
   const verified=new Set(ranked);
   const standard=o=>o.tier==="standard";
-  const priced=o=>o.books>=1 && o.quoteExpiry>now;
+  const priced=o=>o.books>=1&&currentPrice(o);
   const matched=o=>priced(o)&&o.books>=2;
   const history=o=>o.history?.games>=4;
   const confirmed=o=>o.confirmedUntil>now && !o.blockers?.includes("availability_hold");
@@ -69,7 +69,7 @@ export function funnel(received,offers,later,ranked,unique,now) {
   const gaps=counts(pairs.filter(o=>!confirmed(o)).map(reason));
   return {stages,gaps,matched:pairs.length,cleared:pairs.filter(confirmed).length,
     above:pairs.filter(probability).length,withHistory:pairs.filter(history).length,
-    byLeague:coverageDiagnostics(offers,now),priority:stages.slice(4,-1).filter(s=>s.rejected).sort((a,b)=>b.rejected-a.rejected)[0]?.name};
+    byLeague:coverageDiagnostics(offers,now,currentPrice),priority:stages.slice(4,-1).filter(s=>s.rejected).sort((a,b)=>b.rejected-a.rejected)[0]?.name};
 }
 
 export function leaders(ranked,candidates,now) {

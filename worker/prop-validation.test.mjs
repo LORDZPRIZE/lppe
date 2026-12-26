@@ -54,7 +54,9 @@ test("price agreement is directional and opponent pace changes scenario ranges",
   assert.equal(roleScenarios(games.slice(0,4),[0],offer),undefined);
   const nodes={},make=()=>({children:[],append(el){this.children.push(el)},replaceChildren(){this.children=[]}});
   const doc={getElementById:id=>nodes[id]??=make(),createElement:make};
-  renderVerified(doc,publishPicks({status:"current",checkedAt:iso(0),offers:[{...offer,quotes:[{at:iso(0)}],simulation:base,consensus:stats,opening:{at:iso(-4000),line:12.5}}]},now),now);
+  const quotes=[{book:"fanduel",over:130,under:-145,more:.42,at:iso(0)},
+    {book:"draftkings",over:120,under:-135,more:.44,at:iso(0)},{book:"fanatics",over:-115,under:105,more:.52,at:iso(0)}];
+  renderVerified(doc,publishPicks({status:"current",checkedAt:iso(0),offers:[{...offer,quotes,simulation:base,consensus:stats,opening:{at:iso(-4000),line:12.5}}]},now),now);
   const labels=nodes.verifiedList.children[0].children.at(-1).children.map(x=>x.textContent).join(" ");
   assert.match(labels,/81 combinations/);assert.match(labels,/3 harder/);assert.match(labels,/2 of 3/);
 });

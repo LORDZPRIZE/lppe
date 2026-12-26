@@ -147,3 +147,21 @@ test("dashboard explanations prefer availability vetoes to superseded clearance"
   assert.match(output,/Saved game logs disagree on a final statistic/);
   assert.doesNotMatch(output,/Verified · Passed LPPE checks/);
 });
+
+test("ranked publication and coverage exclude expired constituent quotes and explicit expired clearance",()=>{
+ const quotes=[{book:"draftkings",at:iso(-1000),over:-145,under:125,more:.57},
+   {book:"fanduel",at:iso(-1000),over:-145,under:125,more:.57}];
+ const base={...o,blockers:[],score:.61,quoteExpiry:now+10000,confirmedUntil:now+10000,expiresAt:now+10000,quotes};
+ const stale={...base,player:"Expired price",playerId:"price",quotes:[{...quotes[0],at:iso(-1800000)},quotes[1]]};
+ const expired={...base,player:"Expired clearance",playerId:"clearance",confirmedUntil:now};
+ const fresh={...base,player:"Current",playerId:"current"};
+ const result=board([stale,expired,fresh]);
+ assert.deepEqual(result.picks.map(r=>r.player),["Current"]);
+ assert.ok(!result.research.some(r=>r.player==="Expired price"));
+ assert.ok(!result.topTen.some(r=>r.player==="Expired price"));
+ assert.equal(result.exclusions.no_fresh_exact_quote,1);
+ assert.equal(result.coverage[0].priced,2);
+ assert.equal(result.coverage[0].confirmed,1);
+ assert.equal(result.funnel.matched,2);
+ assert.equal(result.funnel.byLeague[0].confirmed,1);
+});
