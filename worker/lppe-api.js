@@ -1,4 +1,4 @@
-import {loadOfficialNBAReport} from "./nba-official-report.js";
+import {loadOfficialNBAReport,shouldReadOfficialNBAReport} from "./nba-official-report.js";
 import {replayCachedFinals} from "./nhl-recovery.js";
 import {entryPool} from "./sport-views.js";
 import {paperReport} from "./paper-test.js";
@@ -181,7 +181,7 @@ async function loadPropContext(env,board,{cachedQuotesOnly=false,rotate=false}={
     await planRotations(env.PRIZEPICKS_BOARD,matchups,now):null;
   const focused = plan?.focused??[...matchups].sort((a,b)=>a[1]-b[1] || a[0].localeCompare(b[0])).slice(0,4);
   let officialReportDiagnostic={status:"not_requested",attempts:[]};
-  const officialReportPromise=rotate&&upcoming.some(o=>Date.parse(o.eventStart)-now<=90*60000)?
+  const officialReportPromise=shouldReadOfficialNBAReport(upcoming,now,rotate)?
     loadOfficialNBAReport(now,{onDiagnostic:result=>{officialReportDiagnostic=result;}}):Promise.resolve(null);
   const requests=["part=0","part=1","availability=1","starters=1"].map(path=>nbaEvidence(path,origin));
   if (cachedQuotesOnly) requests.push(cachedSportsbookLines(env,now));

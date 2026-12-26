@@ -3,6 +3,17 @@
 // designation is positive evidence; absence of an athlete is never evidence.
 import {team,name} from "./prop-evidence.js";
 const quarter=15*60000,maxBytes=1024*1024;
+const pacificDay=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
+// Only the scheduled collector may retrieve this free public document.
+// The fetch window is independent of the 30-minute proof age and exact
+// game/athlete matching: earlier collection never extends clearance.
+export function shouldReadOfficialNBAReport(upcoming,now,rotate){
+  return !!rotate&&upcoming.some(o=>{
+    const start=Date.parse(o.eventStart);
+    return o.league==="NBA"&&typeof o.eventStart==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(o.eventStart)&&
+      start>now&&start-now<=120*60000&&pacificDay.format(start)===pacificDay.format(now);
+  });
+}
 const east=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:true});
 function parts(at){
   return Object.fromEntries(east.formatToParts(at).filter(p=>p.type!=="literal").map(p=>[p.type,p.value]));
