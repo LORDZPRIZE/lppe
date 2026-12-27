@@ -63,7 +63,7 @@ test("official acquisition retains distinct bounded failure stages without grant
  for(const [status,read,decode] of cases){
   let diagnostic,calls=0;
   const report=await loadOfficialNBAReport(now,{read:async(...args)=>{calls++;return read(...args);},...(decode?{decode}:{}),onDiagnostic:d=>{diagnostic=d;}});
-  assert.equal(report,null,status);assert.equal(calls,1,status);
+  assert.equal(report,null,status);assert.equal(calls,status==="fetch_error"?2:1,status);
   assert.equal(diagnostic.status,status);assert.equal(diagnostic.attempts[0].status,status);
   assert.equal(diagnostic.attempts[0].reportAt,new Date(at).toISOString());
   assert.doesNotMatch(JSON.stringify(diagnostic),/private|https|not pdf/);
@@ -73,4 +73,32 @@ test("official acquisition retains distinct bounded failure stages without grant
   decode:async(_,t)=>({publishedAt:new Date(t).toISOString(),rows:[]}),onDiagnostic:d=>{diagnostic=d;}});
  assert.ok(report);assert.equal(calls,2);assert.deepEqual(diagnostic.attempts.map(a=>a.status),["not_found","observed"]);
  assert.equal(report.publishedAt,new Date(at-900000).toISOString());
+});
+
+test("a transient official report fetch failure retries the same edition within the existing two-read cap",async()=>{
+ const valid=()=>new Response(pdf(),{headers:{"content-type":"application/pdf"}});
+ const requested=[];
+ let diagnostic;
+ const report=await loadOfficialNBAReport(now,{read:async url=>{
+  requested.push(url);
+  if(requested.length===1)throw new TypeError("temporary transport failure");
+  return valid();
+ },onDiagnostic:d=>{diagnostic=d;}});
+ assert.deepEqual(requested,[officialReportLocation(at).url,officialReportLocation(at).url]);
+ assert.deepEqual(diagnostic.attempts.map(a=>a.status),["fetch_error","observed"]);
+ assert.equal(report.publishedAt,new Date(at).toISOString());
+ assert.equal(officialGameReports(offer,game,athlete,report,now)[0].status,"Available");
+
+ for(const statuses of [["failure","failure"],["failure",404],[404,"failure"]]){
+  requested.length=0;
+  const secondEdition=statuses[0]===404?at-900000:at;
+  const missing=await loadOfficialNBAReport(now,{read:async url=>{
+   requested.push(url);
+   const status=statuses.shift();
+   if(status==="failure")throw new TypeError("temporary transport failure");
+   return new Response(null,{status});
+  }});
+  assert.equal(missing,null);
+  assert.deepEqual(requested,[officialReportLocation(at).url,officialReportLocation(secondEdition).url]);
+ }
 });
