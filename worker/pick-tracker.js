@@ -15,7 +15,7 @@ import {validateHistory,attachValidation,propModelVersion} from "./prop-validati
 // selection's first publication. Never reconstruct past lines from results.
 import {lastLines,compareModels} from "./board-review.js";
 import {audit,assists} from "./prop-insights.js";
-import {normal,statFor,historyValue,nhlScoringStats,validNhlScoring} from "./sport-checks.js";
+import {normal,statFor,historyValue,nhlScoringStats,validNhlScoring,nbaRelatedStats,validNbaComponents} from "./sport-checks.js";
 import {latestScheduledEvidence} from "./prop-audit.js";
 import {publishPicks} from "./prop-research-feed.js";
 import {paperForecastRows,archivePaperForecasts,archivePaperSettlements,recoverFromGameLogs,settleCachedLog} from "./paper-history-d1.js";
@@ -114,6 +114,17 @@ export function settle(row,box,now) {
       scoring[s.stat_type]=s.stat_value;
     }
     if(!validNhlScoring(scoring))return;
+  }
+  if(row.sport==="basketball_nba"&&row.period==="Full game"){
+    const stat=statFor(row),related=nbaRelatedStats(stat);
+    if(related.length){
+      const components=Object.create(null);
+      for(const s of playerStats)if(related.includes(s.stat_type)){
+        if(Object.hasOwn(components,s.stat_type))return;
+        components[s.stat_type]=s.stat_value;
+      }
+      if(!validNbaComponents(components,stat))return;
+    }
   }
   if(row.league==="NBA" && row.period==="Full game" && row.playerId && row.market==="Steals + Blocks" && !matches.length) {
     const components=["steals","blocks"].map(stat=>playerStats.filter(s=>s.stat_type===stat));
