@@ -342,6 +342,21 @@ export function rotateTargets(previous,slot,width,last={}) {
   return {targets:order.slice(0,width),rotation:order.slice(width).concat(order.slice(0,width))};
 }
 
+// Aggregate scheduling hint only: no prior-date roster confers clearance.
+function priorDayNhlRoster(previous,slot){
+  const receipt=previous?.historyStats?.rosterCoverage?.nhl, labels=receipt?.providerDateLabels;
+  const observed=Date.parse(receipt?.evaluatedAt);
+  return receipt?.status==="listed"&&
+    Number.isFinite(observed)&&observed<=slot&&slot-observed<=7200000&&
+    rotationDay.format(observed)===rotationDay.format(slot)&&
+    Number.isSafeInteger(receipt.oddsGames)&&receipt.oddsGames>0&&
+    receipt.matchedEvents===0&&receipt.missingEvents+(receipt.dateConflicts??0)===receipt.oddsGames&&
+    receipt.timeConflicts===(receipt.dateConflicts??0)&&receipt.sameStartOtherId===0&&
+    Number.isSafeInteger(receipt.providerGames)&&receipt.providerGames>0&&
+    labels?.beforeToday===receipt.providerGames&&labels.today===0&&
+    labels.afterToday===0&&labels.unknownOrConflicting===0;
+}
+
 // A targeted refresh may exchange its already-reserved optional second
 // odds read for evidence on the SAME sport. Prior rows are scheduling hints
 // only: confirmation and history are rebuilt from current exact evidence.
@@ -368,17 +383,7 @@ export function targetedEvidence(previous,sport,slot,attempts={}) {
   // evidence for multiple priced athletes even if their market consensus
   // is below the research-priority threshold. This diagnoses missing
   // coverage, not an outage or player clearance. Never reuse the old rows.
-  const receipt=previous?.historyStats?.rosterCoverage?.nhl, labels=receipt?.providerDateLabels;
-  const observed=Date.parse(receipt?.evaluatedAt);
-  const priorDayOnly=league==="nhl"&&receipt?.status==="listed"&&
-    Number.isFinite(observed)&&observed<=slot&&slot-observed<=7200000&&
-    rotationDay.format(observed)===rotationDay.format(slot)&&
-    Number.isSafeInteger(receipt.oddsGames)&&receipt.oddsGames>0&&
-    receipt.matchedEvents===0&&receipt.missingEvents+(receipt.dateConflicts??0)===receipt.oddsGames&&
-    receipt.timeConflicts===(receipt.dateConflicts??0)&&receipt.sameStartOtherId===0&&
-    Number.isSafeInteger(receipt.providerGames)&&receipt.providerGames>0&&
-    labels?.beforeToday===receipt.providerGames&&labels.today===0&&
-    labels.afterToday===0&&labels.unknownOrConflicting===0;
+  const priorDayOnly=league==="nhl"&&priorDayNhlRoster(previous,slot);
   const addAthlete=(games,o)=>{
     const game=JSON.stringify([String(o.eventId),Date.parse(o.eventStart)]);
     if(!games.has(game))games.set(game,new Set());
@@ -497,7 +502,7 @@ function failedObservation(o) {
   return {...rest,blockers:[...new Set([...(o.blockers??[]),"refresh_failed"])]};
 }
 
-export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,writer=null,progress={},initialHeadroom=false,oddsOnly=false,width=1,useSGO=false,rosterRefresh=false}={}) {
+export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{only=null,collectSport=null,writer=null,progress={},initialHeadroom=false,oddsOnly=false,width=1,useSGO=false,rosterRefresh=false,dateScopedRoster=false}={}) {
   progress.stage="collection";
   const reports={},offers=[],holds={},rosterCoverage={};
   const checkedAt=new Date(Date.now()).toISOString();
@@ -506,6 +511,12 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   let targets,rotation,sgo,nbaAvailability,attempted=[],last={};
   let evidenceAttempts={};
   let idle=false,evidencePlan=null,rosterSport=only&&oddsOnly&&rosterRefresh?feeds[only]:null,evidenceRead=false;
+  // Only an NHL isolated collector inheriting the reserved roster turn
+  // may use the date filter. The coordinating writer sets the same flag
+  // on an actual prior-day-only retry. No fallback is scheduled.
+  dateScopedRoster=only==="nhl"&&oddsOnly&&rosterRefresh&&dateScopedRoster===true;
+  const rosterPath=sport=>sport+"/lineups"+(dateScopedRoster&&sport==="hockey_nhl"&&rosterSport===sport?
+    "?date="+rotationDay.format(slot):"");
   const retained=new Set();
   let previous=focus&&!only?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
   const priorToday=todaySportEnds(previous,slot);
@@ -528,7 +539,13 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     const plan=available.length?targetedEvidence(previous,available[0],slot,evidenceAttempts):null;
     if(await extraTarget(storage,slot,available.length,{evidence:!!plan}).catch(()=>false)) {
       evidencePlan=plan;
-      if(evidencePlan==="roster")rosterSport=available[0];
+      if(evidencePlan==="roster"){
+        rosterSport=available[0];
+        // PropLine documents the free date-filtered lineup route. Ask
+        // for the current Pacific date instead of repeating the default
+        // query that returned prior-day labels; never add another read.
+        dateScopedRoster=rosterSport==="hockey_nhl"&&priorDayNhlRoster(previous,slot);
+      }
       if(!evidencePlan)width=2;
       else width=1; // Never also take the second odds read.
     }
@@ -568,7 +585,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   async function extra(path,root=false) {
     if(idleRead||Date.now()<await cooldown()) return null;
     if(oddsOnly&&!idle) {
-      const reservedPath=!root && (rosterSport && path===rosterSport+"/lineups" ||
+      const reservedPath=!root && (rosterSport && path===rosterPath(rosterSport) ||
         evidencePlan==="history" && path.startsWith(targets[0]+"/players/"));
       if(!reservedPath||evidenceRead||!headroom)return null;
       evidenceRead=true; // Count attempts even on a failed request.
@@ -617,13 +634,13 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
           const restricted={PRIZEPICKS_BOARD:env.PRIZEPICKS_BOARD,AVAILABILITY_DB:env.AVAILABILITY_DB,
             PROPLINE_API_KEY:env.PROPLINE_API_KEY,SPORTSGAMEODDS_API_KEY:env.SPORTSGAMEODDS_API_KEY};
           result=await collectFreeBoard(restricted,slot,board=>loadContext(board,{cachedQuotesOnly:true,rotate:true}),
-            local,null,{only:league,initialHeadroom:headroom,oddsOnly,useSGO:true,rosterRefresh:rosterSport===sport});
+            local,null,{only:league,initialHeadroom:headroom,oddsOnly,useSGO:true,rosterRefresh:rosterSport===sport,dateScopedRoster:dateScopedRoster&&rosterSport===sport});
           if(result.sgo) {
             console.log("SportsGameOdds",JSON.stringify(result.sgo));
             if(result.sgo.status.startsWith("http_")||result.sgo.status==="free_quota_unconfirmed_or_low")
               try {await storage.put("sgo:pause",Math.max(Date.now()+3600000,result.sgo.resumeAt??0));} catch {}
           }
-        } else result=await collectSport({league,slot,resumeAt,headroom,oddsOnly,rosterRefresh:rosterSport===sport});
+        } else result=await collectSport({league,slot,resumeAt,headroom,oddsOnly,rosterRefresh:rosterSport===sport,dateScopedRoster:dateScopedRoster&&rosterSport===sport});
         stage="writeCooldown";
         if(result.resumeAt>resumeAt) await pauseUntil(result.resumeAt);
         stage="merge";
@@ -718,11 +735,13 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       if(lines.length && ["nba","nhl","nfl"].includes(league)) {
         const rosterKey="free-roster/v1/"+sport;
         const requestRoster=!oddsOnly||rosterSport===sport&&headroom;
-        if(requestRoster) roster=await extra(sport+"/lineups");
+        if(requestRoster) roster=await extra(rosterPath(sport));
         try {
           if(!requestRoster) roster=await env.PRIZEPICKS_BOARD.get(rosterKey,"json");
         } catch { /* No confirmation without evidence. */ }
         rosterCoverage[league]=rosterObservation(lines,roster,requestRoster,Date.now());
+        if(requestRoster&&dateScopedRoster&&rosterSport===sport&&evidenceRead)
+          rosterCoverage[league].requestedDate=rotationDay.format(slot);
         const malformedField=rosterCoverage[league].malformedField;
         if(malformedField)roster={failure:"lineup_malformed",malformedField};
         // Replace older positive evidence after a malformed scheduled read.

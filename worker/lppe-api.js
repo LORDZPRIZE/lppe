@@ -868,7 +868,7 @@ export class PrizePicksRefresh {
       } catch {return json({status:"unavailable",rows:[]},503);}
     }
     if(url.pathname==="/collect-sport" && request.method==="POST") {
-      const {league,slot,resumeAt,headroom,oddsOnly,rosterRefresh}=await request.json();
+      const {league,slot,resumeAt,headroom,oddsOnly,rosterRefresh,dateScopedRoster}=await request.json();
       if(!this.env.PROPLINE_API_KEY||!Number.isFinite(slot)||!["nfl","cfb","nba","wnba","ncaam","ncaaw","mlb","nhl","esports"].includes(league))
         return new Response(null,{status:400});
       // All entitlement and retry decisions remain with the writer. The
@@ -876,7 +876,7 @@ export class PrizePicksRefresh {
       const local=new Map([["propLineResume",Number(resumeAt)||0]]);
       local.put=local.set;
       const result=await collectFreeBoard(this.env,slot,(b,opt)=>loadPropContext(this.env,b,opt),local,null,
-        {only:league,initialHeadroom:headroom===true,oddsOnly:oddsOnly===true,rosterRefresh:rosterRefresh===true});
+        {only:league,initialHeadroom:headroom===true,oddsOnly:oddsOnly===true,rosterRefresh:rosterRefresh===true,dateScopedRoster:dateScopedRoster===true});
       return json(result);
     }
     if (url.pathname==="/retry-free-board") {

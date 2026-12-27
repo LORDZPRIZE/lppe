@@ -337,3 +337,7 @@ History (31–37, 46–54): preserve a single-club exact NHL player log's overla
 ### December 27 · NBA numeric final component checks
 
 History/settlement (31–41, 46–54): rejecting contradictory known rebound totals/splits and PRA sums in history, live settlement and retained research, preserving valid independent markets and explicit conflict evidence. Red/green regression plus 69/69 focused and 774/774 full offline tests succeeded. PR #425 exact Worker revision verified; PR #426 merged after all required checks, scheduled post-release coverage still pending. No new provider requests, paid credits, or status changes to the 135 original items.
+
+## December 27 — priority 1 / historical windows / automatic grading evidence
+
+- [Master checklist Dec 27 rolling evidence](LPPE_MASTER_CHECKLIST.md#dec-27--1015-pt-nhl-source-specific-recovery-7): original reliability items 1–10, 31–41 and historical sample coverage remain open pending relevant real outcomes. PRs #428–#430 address contradictory cached club history, explicit roster date conflicts, and exact cached-log rolling grades. The ordinary 10:15 Pacific retry still received zero of seven exact NHL events; no verified props or accuracy gains claimed. Next change targets the documented free date-filtered lineup path using the already-reserved request rather than an additional call. Offline suite 778/778; no paid requests initiated or renumbering. See original 94-item master for release and same-side production receipts; this separate 135-item list remains intact.

@@ -689,7 +689,7 @@ test("scheduled roster supplement forwards definitive status holds to DFS only f
     t.mock.method(globalThis,"fetch",async url=>{
       const path=new URL(url).pathname;f.calls.push(path);
       if(path.endsWith("/odds"))return Response.json(odds,{headers});
-      if(path.endsWith("/lineups"))return Response.json(roster,{headers});
+      if(path.endsWith("/lineups")){assert.equal(new URL(url).searchParams.has("date"),false);return Response.json(roster,{headers});}
       assert.fail("unexpected provider request "+path);
     });
     const result=await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,null,
@@ -742,7 +742,7 @@ test("prior-day NHL retry reuses the reserved second read; old roster stays unco
  const a={...quote,reference:.53,consensus:{n:2,probability:.53},rosterIssue:"game_not_listed",blockers:["availability_unverified","history_unverified"]};
  const receipt=rosterObservation([{eventId:event,eventStart:start,sides:[{tier:"standard"}]}],old,true,now-900000);
  const wrongDate={games:[{...old.games[0],event_id:event}]};
- for(const [payload,headroom,reserved,clear] of [[old,true,true,false],[wrongDate,true,true,false],[current,true,true,true],[current,false,true,false],[current,true,false,false]]) {
+ for(const isolated of [false,true])for(const [payload,headroom,reserved,clear] of [[old,true,true,false],[wrongDate,true,true,false],[{games:[]},true,true,false],[current,true,true,true],[current,false,true,false],[current,true,false,false]]) {
   const f=fixture({prior:a,records:[],history:true});
   const before=f.kv.get("free-board/v1");before.offers.push({...a,player:"Other Skater",playerId:"p2"});
   before.historyStats={rosterCoverage:{nhl:receipt}};
@@ -752,10 +752,20 @@ test("prior-day NHL retry reuses the reserved second read; old roster stays unco
   t.mock.method(globalThis,"fetch",async url=>{
    const path=new URL(url).pathname;f.calls.push(path);
    if(path.endsWith("/odds"))return Response.json(odds,{headers});
-   if(path.endsWith("/lineups"))return Response.json(payload,{headers});
+   if(path.endsWith("/lineups")){
+    // The provider's unfiltered reply remained yesterday's roster; only a
+    // date-scoped request can reach today's fixture. Never add a fallback call.
+    const today=new URL(url).searchParams.get("date")==="2026-12-22";
+    return Response.json(today?payload:old,{headers});
+   }
    assert.fail("unexpected provider request "+path);
   });
-  await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,"coverage");
+  const collectSport=isolated?async input=>{
+    const local=new Map([["propLineResume",input.resumeAt]]);local.put=local.set;
+    return collectFreeBoard(f.env,slot,()=>assert.fail(),local,null,{only:input.league,
+      oddsOnly:input.oddsOnly,initialHeadroom:input.headroom,rosterRefresh:input.rosterRefresh,dateScopedRoster:input.dateScopedRoster});
+  }:null;
+  await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,"coverage",{collectSport});
   const after=f.kv.get("free-board/v1");
   assert.deepEqual(f.calls,[`/v1/sports/${sport}/odds`,...(reserved&&headroom?[`/v1/sports/${sport}/lineups`]:[])]);
   assert.ok(after.offers.some(o=>o.player===player),JSON.stringify(after));
@@ -764,6 +774,7 @@ test("prior-day NHL retry reuses the reserved second read; old roster stays unco
    assert.equal(after.historyStats.evidenceAttempted,true);
    assert.equal(f.storage.get("sgo:additional").count,1);
    assert.equal(after.historyStats.rosterCoverage.nhl.matchedEvents,clear?1:0);
+   assert.equal(after.historyStats.rosterCoverage.nhl.requestedDate,"2026-12-22");
   }
  }
 });
