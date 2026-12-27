@@ -341,3 +341,33 @@ test("full-scan diagnostics reject expired, future and unknown fields",async()=>
  assert.equal(await read("unknown"),null);
  assert.deepEqual(await read("assembly"),{stage:"assembly",slot:iso(0),kind:"other"});
 });
+
+test("provider reliability separates failed recent attempts from successful evidence and stale observations",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("cache-only"));
+ const nba={sport:"basketball_nba",kind:"odds",checkedAt:iso(-60000),status:"current"};
+ const nhl={sport:"hockey_nhl",kind:"odds",checkedAt:iso(-1000),status:"request timeout"};
+ const data=await dataHealth({PROPLINE_API_KEY:"secret",SPORTSGAMEODDS_API_KEY:"secret",
+   PRIZEPICKS_BOARD:{get:async k=>k==="free-board/v1"?{checkedAt:iso(-1000),
+     historyStats:{sportsGameOdds:{status:"matched",exactPairs:99}},lastSportsGameOdds:{checkedAt:iso(-60000),status:"matched",exactPairs:2}}:
+     k==="target-checks/v1"?{lastSportsGameOdds:{checkedAt:iso(-2000),status:"http_429"}}:
+     k==="prop-tracker/v1"?{coverageLedger:{"basketball_nba:odds":{latest:nba},"hockey_nhl:odds":{latest:nhl,lastSuccessful:{...nhl,status:"current",checkedAt:iso(-3600000)}}}}:null}},
+   ["basketball_nba","hockey_nhl","football_nfl"],now);
+ const p=data.providers.propLine,s=data.providers.sportsGameOdds;
+ assert.equal(p.lastOddsAttemptAt,nhl.checkedAt);
+ assert.deepEqual(p.oddsEvidence,{checked:1,failed:1,stale:0,not_observed:1});
+ assert.equal(data.sports.find(r=>r.sport==="hockey_nhl").odds.evidenceState,"failed");
+ assert.equal(s.status,"http_429");
+ assert.equal(s.lastSuccessfulAt,iso(-60000));
+ assert.equal(s.successFreshness,"recent");
+ assert.equal(s.evidenceState,"failed");
+ assert.equal(s.exactPairs,undefined);
+ assert.doesNotMatch(JSON.stringify(data),/secret/);
+});
+test("an old provider attempt remains stale and a missing successful receipt stays unknown",async()=>{
+ const row={sport:"basketball_nba",kind:"odds",checkedAt:iso(-45*60000),status:"current"};
+ const data=await dataHealth({PRIZEPICKS_BOARD:{get:async k=>k==="free-board/v1"?{coverageChecks:[row],lastSportsGameOdds:{checkedAt:iso(-45*60000),status:"unavailable"}}:null}},[row.sport],now);
+ assert.equal(data.sports[0].odds.evidenceState,"stale");
+ assert.deepEqual(data.providers.propLine.oddsEvidence,{checked:0,failed:0,stale:1,not_observed:0});
+ assert.equal(data.providers.sportsGameOdds.evidenceState,"stale");
+ assert.equal(data.providers.sportsGameOdds.successFreshness,"unknown");
+});

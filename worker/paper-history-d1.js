@@ -8,7 +8,7 @@ const probability=p=>Number.isFinite(p)&&p>0&&p<1;
 const timestamp=x=>typeof x==="string"&&Number.isFinite(Date.parse(x));
 const key=(o,model)=>JSON.stringify([o.sport,String(o.eventId),Date.parse(o.eventStart),String(o.playerId),o.market,o.period,o.tier,o.side,o.line,model]);
 export function paperForecastRows(board,now){
-  const events=new Set(), results=[];
+  const events=new Set(), results=[],names=new Map(),conflicts=new Set();
   if(!Number.isSafeInteger(now))return results;
   for(const tier of ["standard","goblin","demon"]){
     const rows=board?.topTenByTier?.[tier]??(tier==="standard"?board?.topTen:[])??[];
@@ -20,15 +20,20 @@ export function paperForecastRows(board,now){
         !["MORE","LESS"].includes(o.side)||!timestamp(o.observedAt)||!timestamp(o.eventStart)||
         !(Date.parse(o.observedAt)<=now&&now-Date.parse(o.observedAt)<1800000&&now<Math.floor(Date.parse(o.eventStart)/1000)*1000&&o.quoteExpiry>now)||
         !probability(o.consensus?.probability)||!Number.isInteger(o.consensus?.n)||o.consensus.n<1)continue;
+      const athlete=JSON.stringify([o.sport,String(o.eventId),Date.parse(o.eventStart),String(o.playerId)]);
+      const name=normal(o.player);
+      if(!name)continue;
+      if(names.has(athlete)&&names.get(athlete)!==name)conflicts.add(athlete);
+      names.set(athlete,name);
       const id=key(o,propModelVersion);if(events.has(id))continue;events.add(id);
       const quotes=(Array.isArray(o.quotes)?o.quotes:[]).filter(q=>q&&typeof q.book==="string"&&probability(q.more)&&
         timestamp(q.at)&&Date.parse(q.at)<=now&&now-Date.parse(q.at)<1800000).map(q=>({book:q.book,more:q.more,over:q.over??null,under:q.under??null,at:q.at}));
-      results.push([id,o.sport,o.league,String(o.eventId),new Date(o.eventStart).toISOString(),String(o.playerId),o.player,o.market,o.period,tier,
+      results.push({athlete,values:[id,o.sport,o.league,String(o.eventId),new Date(o.eventStart).toISOString(),String(o.playerId),o.player,o.market,o.period,tier,
         o.side,o.line,new Date(o.observedAt).toISOString(),now,propModelVersion,o.consensus.probability,o.consensus.n,Number(o.verified===true&&!o.blockers?.length&&[o.expiresAt,o.confirmedUntil].every(t=>t==null||t>now)),index+1,
-        JSON.stringify(quotes)]);
+        JSON.stringify(quotes)]});
     }
   }
-  return results;
+  return results.filter(r=>!conflicts.has(r.athlete)).map(r=>r.values);
 }
 const forecastColumns="prediction_key,sport,league,event_id,event_start,player_id,player,market,period,tier,side,line,observed_at,captured_at,model_version,market_probability,books,verified,rank,quotes_json";
 // D1 limits SQL to 100 bound parameters. Use four 20-column rows per
@@ -177,7 +182,11 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle){
     if(!events.has(box?.key)||!Array.isArray(box.values))continue;
     let valid=false;
     try {valid=!!cachedFinal(box,now);} catch { /* malformed retained tuple */ }
-    if(valid)for(const id of box.blockedPlayers??[])logs.set(playerKey(box.key,id),null);
+    // Explicit conflict evidence remains a veto even if an unrelated tuple
+    // makes the retained result unusable. Require the exact event envelope.
+    if(box.key===eventKey(box.sport,box.eventId,box.start)&&Number.isSafeInteger(box.start)&&
+       box.start<box.observed&&box.observed<=now&&Array.isArray(box.blockedPlayers))
+      for(const id of box.blockedPlayers)logs.set(playerKey(box.key,id),null);
     for(const tuple of box.values){
       if(!Array.isArray(tuple))continue;
       const [id,name,stat,value]=tuple,k=playerKey(box.key,id),item=logs.get(k);

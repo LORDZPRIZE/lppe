@@ -34,6 +34,18 @@ test("capture rejects post-lock, stale, unsupported, unknown and missing identit
   assert.equal(paperForecastRows({topTen:[{...offer,...bad}]},now).length,0);
  assert.equal(paperForecastRows({topTen:[offer,offer]},now).length,1);
 });
+test("capture quarantines conflicting player names for an exact game across sides and markets",async()=>{
+ const d=db();
+ const conflict={...offer,player:"Different Player",side:"LESS"};
+ const unrelated={...offer,playerId:"p2",player:"Other Player"};
+ const same={...offer,player:"fixture player"};
+ assert.equal(await archivePaperForecasts(d,{topTen:[offer,same,conflict,unrelated]},now),1);
+ assert.deepEqual(d.sqlite.prepare("SELECT player_id FROM pp_paper_forecasts").all().map(r=>r.player_id),["p2"]);
+ d.sqlite.close();
+ assert.equal(paperForecastRows({topTen:[offer,same]},now).length,1);
+ assert.equal(paperForecastRows({topTen:[offer,{...conflict,market:"Assists"}]},now).length,0);
+ assert.equal(paperForecastRows({topTen:[offer,{...conflict,eventId:"game2"}]},now).length,2);
+});
 test("reuse final box, reject mismatches, preserve correction history and separate tier Brier",async()=>{
  const d=db();await archivePaperForecasts(d,board,now);
  const after=now+6*3600000;
@@ -287,6 +299,8 @@ test("cached game log recovery rejects stale, ambiguous, wrong-time and previous
  const conflicted={key:eventKey({...offer,capturedAt:now}),sport:offer.sport,eventId:offer.eventId,
    start:Date.parse(offer.eventStart),observed:at-1000,values:[],blockedPlayers:[offer.playerId]};
  assert.equal((await recoverFromGameLogs(d,withLog(),[conflicted],at,settle)).saved,0);
+ assert.equal((await recoverFromGameLogs(d,withLog(),[{...conflicted,
+   values:[["other","other","shots_on_goal","malformed"]]}],at,settle)).saved,0);
  for(const kv of [
    withLog(log,at-6*3600000),withLog({...log,player_id:"other"}),withLog({...log,player_name:"Another Player"}),
    withLog({...log,games:[{...game,commence_time:iso(3600001)}]}),
