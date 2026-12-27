@@ -329,4 +329,9 @@ test("paper report distinguishes newly recovered entry-study legs from archive g
  assert.match(paperPage(d,new URLSearchParams()),/1 distinct entry-study legs recovered from cache/);
  d.lastGradeRun.cachedPairedRecovered=0;
  assert.match(paperPage(d,new URLSearchParams()),/0 distinct entry-study legs recovered from cache/);
+ assert.doesNotMatch(paperPage(d,new URLSearchParams()),/distinct entry-study legs newly graded from the live final/);
+ d.lastGradeRun.livePairedRecovered=2;
+ assert.match(paperPage(d,new URLSearchParams()),/2 distinct entry-study legs newly graded from the live final/);
+ d.lastGradeRun.livePairedRecovered=0;
+ assert.match(paperPage(d,new URLSearchParams()),/0 distinct entry-study legs newly graded from the live final/);
 });

@@ -903,3 +903,10 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Only outstanding frozen entry-study legs can join an already occupied D1 grading slot; a settled outcome on the frozen leg is sufficient to avoid nominating an unnecessary lookup even without a separate outcome-map entry. Pending and unresolved legs remain eligible, with the result map rechecked after cache replay. Preserve existing event validation, cooldown, and live lookup cap.
 - Regression fixture reproduced displacement of the pending event by a settled older entry. All 115 focused offline tests passed after the fix. No extra provider calls or paid credits. Full CI and production verification pending; original numbering and 9/94 certification unchanged.
+
+- PR #451 merged, passed all four main workflows, and verified the production Worker with 806/806 release tests. Ordinary scheduled grading evidence remains pending.
+
+## Dec 27 — distinguish fresh entry-study grades from cache replay (#42, #43)
+
+- Add a separate count of distinct outstanding entry-study legs newly settled by the exact final already returned through the existing live grading slot. Exclude earlier outcomes, frozen settled legs, duplicate legs shared by ranking methods, and recoveries completed before the lookup. Preserve current correction behavior, D1 settlement counts, existing mismatch receipts, and provider limits.
+- Persist the count in the full-scan grading receipt and paper report, without implying zero for legacy receipts. The new regression fixture failed before the change; 116 focused tests passed after repair. No additional provider calls or paid credits. CI and ordinary production evidence remain pending; 9/94 certification unchanged.
