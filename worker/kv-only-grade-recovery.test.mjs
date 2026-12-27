@@ -63,3 +63,45 @@ test('exact cached game logs recover KV-only pending forecasts without correspon
  assert.deepEqual(kv.state().topTenRows.map(r=>r.result),['win','win','win','unresolved','unresolved']);
  assert.equal(reads,2);
 });
+
+test('isolated paired study forecasts recover from exact cached logs without a D1 binding',async()=>{
+ const {identity,studyKey}=await import('./entry-study.js');
+ const a=fixture('paired-only'),wrong={...a,player:'Different Player'},missing={...a,market:'Rebounds'},
+   settled={...a,line:9.5},other={...a,eventStart:iso(Date.parse(a.eventStart)+60000)};
+ const legs=[a,wrong,missing,settled,other];
+ const kv=cache({rows:[],entryGrades:{[identity(settled)]:'loss'}});
+ const get=kv.get;let reads=0;
+ kv.get=async key=>{
+   if(key===studyKey)return [{books:legs,probability:legs}];
+   if(key==='free-history/v1'){
+     reads++;
+     return [[JSON.stringify([a.sport,'next',a.playerId,'fixtureplayer']),{time:now-1000,log:{
+       sport_key:a.sport,player_id:a.playerId,player_name:a.player,games:[{
+         event_id:a.eventId,commence_time:a.eventStart,status:'final',season_type:'regular',stats:{points:14}
+       }]}}]];
+   }
+   return get(key);
+ };
+ const snap=snapshot(now);
+ await track(kv,snap,()=>assert.fail('unexpected provider read'),now,true,null,false);
+ assert.equal(kv.state().entryGrades[identity(a)],'win');
+ assert.equal(kv.state().entryGrades[identity(settled)],'loss');
+ for(const r of [wrong,missing,other])assert.equal(kv.state().entryGrades[identity(r)],undefined);
+ assert.equal(reads,1);
+ assert.equal(snap.models.gradingQueue.attempted,false);
+});
+
+test('isolated paired study forecasts recover from retained exact box without a D1 binding',async()=>{
+ const {identity,studyKey}=await import('./entry-study.js');
+ const a=fixture('paired-retained'),settled={...a,line:9.5},historical={...a,line:8.5,result:'loss'};
+ const state={rows:[],entryGrades:{[identity(settled)]:'loss'}};
+ assert.equal(retainFinal(state,box(a),a,now-1000),true);
+ const kv=cache(state),get=kv.get;
+ kv.get=async key=>key===studyKey?[{books:[a,settled,historical],probability:[a,settled,historical]}]:get(key);
+ const snap=snapshot(now);
+ await track(kv,snap,()=>assert.fail('unexpected provider read'),now,true,null,false);
+ assert.equal(kv.state().entryGrades[identity(a)],'win');
+ assert.equal(kv.state().entryGrades[identity(settled)],'loss');
+ assert.equal(kv.state().entryGrades[identity(historical)],undefined);
+ assert.equal(snap.models.gradingQueue.attempted,false);
+});

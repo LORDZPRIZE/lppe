@@ -871,3 +871,8 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - [PR #445](https://github.com/LORDZPRIZE/lppe/pull/445) passed all PR and main workflows and deployed Worker tag `ccd311ba1a38349cc8b44cd77f45d06bb6cd8dda`. At 15:24 PT a valid Pages edition returned HTTP 502 with the new `upstream_transport` receipt. Direct copies of the 15:00 and 15:15 editions each decoded to 140 rows, including nine Available designations.
 - Call the official NBA host through the platform fetch receiver in Pages, matching the Worker-side fix in PR #444. A synthetic receiver-sensitive Pages relay failed before repair and recovers the exact edition afterward. All ten focused tests passed. No new requests, credits or certification. Live Pages delivery and scheduled eligibility checks remain pending.
+
+## Dec 27 — recover isolated cached entry-study grades (#42, #43)
+
+- Load the existing KV entry-study records independently of the optional D1 archive and include outstanding exact eligible legs in the existing bounded game-log recovery. Retained exact final boxes can recover missing study grades even when there is no rolling or D1 forecast row. Preserve existing outcomes and exact event, player and market evidence; do not add a provider lookup or expand the live queue.
+- Two regression tests fail on the pre-change implementation and pass after repair; all 74 focused entry-study, tracker and paper-history tests passed offline. No additional paid API credits. Full CI and ordinary production evidence remain pending; the original 9/94 certification is unchanged.
