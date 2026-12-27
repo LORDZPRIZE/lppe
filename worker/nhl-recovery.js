@@ -78,7 +78,7 @@ export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minA
 
 // Nightly pass over already retained finals only. No network, no new KV write,
 // no corrections and no inference from missing records. Bound D1 work per run.
-import {archivePaperSettlements} from "./paper-history-d1.js";
+import {archiveRetainedPaperSettlements} from "./paper-history-d1.js";
 export const replayHockey=(db,kv,now)=>replayCachedFinals(db,kv,now,"hockey_nhl");
 export async function replayCachedFinals(db,kv,now,sport=null){
   if(!db||!kv)return 0;
@@ -116,12 +116,12 @@ export async function replayCachedFinals(db,kv,now,sport=null){
       if(!recoveryEvidence(rows,[g],now,now,null,5*3600000).ready)continue;
       attempted++;
       const box=cachedFinal(g,now);
-      if(box)saved+=await archivePaperSettlements(db,box,now,(row,final,at)=>{
+      if(box)saved+=await archiveRetainedPaperSettlements(db,box,now,(row,final,at)=>{
         if(!row.playerId)return;
         const stats=final.stats.filter(s=>String(s.player_id)===String(row.playerId));
         if(row.sport!=="hockey_nhl"&&(!stats.length||!stats.every(s=>normal(s.player_name)===normal(row.player))))return;
         settle(row,final,at);
-      },true);
+      });
     }catch{console.log("Cached final replay unavailable");}
   }
   return saved;

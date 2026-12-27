@@ -18,7 +18,7 @@ import {audit,assists} from "./prop-insights.js";
 import {normal,statFor,historyValue,nhlScoringStats,validNhlScoring,nbaRelatedStats,validNbaComponents} from "./sport-checks.js";
 import {latestScheduledEvidence} from "./prop-audit.js";
 import {publishPicks} from "./prop-research-feed.js";
-import {paperForecastRows,archivePaperForecasts,archivePaperSettlements,recoverFromGameLogs,settleCachedLog} from "./paper-history-d1.js";
+import {paperForecastRows,archivePaperForecasts,archivePaperSettlements,archiveRetainedPaperSettlements,recoverFromGameLogs,settleCachedLog} from "./paper-history-d1.js";
 const key="prop-tracker/v1",hour=3600000;
 // Diagnose an already fetched mismatched final without exposing athlete or
 // provider-event identities, raw payloads, or adding another lookup.
@@ -327,7 +327,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     const box=cachedFinal(games[index],now);
     if(box){
       cachedTrackerRecovered+=recoverCachedTrackers(state,box,now);
-      if(historyDb)recovered=await archivePaperSettlements(historyDb,box,now,settle,true);
+      if(historyDb)recovered=await archiveRetainedPaperSettlements(historyDb,box,now,settle);
     }
   }catch{cacheError=true;console.log("Cached grade recovery unavailable");}
   if(grade&&allowTopTenOnly&&historyDb){
