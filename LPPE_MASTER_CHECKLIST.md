@@ -870,7 +870,10 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 ## Dec 27 — preserve the Pages injury-report fetch receiver (#7)
 
 - [PR #445](https://github.com/LORDZPRIZE/lppe/pull/445) passed all PR and main workflows and deployed Worker tag `ccd311ba1a38349cc8b44cd77f45d06bb6cd8dda`. At 15:24 PT a valid Pages edition returned HTTP 502 with the new `upstream_transport` receipt. Direct copies of the 15:00 and 15:15 editions each decoded to 140 rows, including nine Available designations.
-- Call the official NBA host through the platform fetch receiver in Pages, matching the Worker-side fix in PR #444. A synthetic receiver-sensitive Pages relay failed before repair and recovers the exact edition afterward. All ten focused tests passed. No new requests, credits or certification. Live Pages delivery and scheduled eligibility checks remain pending.
+- Call the official NBA host through the platform fetch receiver in Pages, matching the Worker-side fix in PR #444. A synthetic receiver-sensitive Pages relay failed before repair and recovers the exact edition afterward. All ten focused tests passed. No new requests, credits or certification.
+
+- [PR #447](https://github.com/LORDZPRIZE/lppe/pull/447) passed all three PR and four main workflows. The Worker reported tag `b6c4c01c33c954d4070a1fbf873d931407db7bb4` and revision `19a1bf16-f7d9-40b5-8d8b-69cbae6bab17`. A valid 15:15 PT edition directly probed through Pages at 15:28 PT still returned HTTP 502 with `upstream_transport`. The 15:30 PT scheduled NBA refresh logged transport failures on the primary and Pages paths and zero official-report confirmations.
+- Participation was independently confirmed for 34 NBA Standard sides in the public funnel. The exact scheduled comparison held 486 sides constant and found 30 confirmation gains, zero losses and unchanged history coverage. Across the full public funnel 508 sides had exact two-book prices, 347 also had usable history, nine passed the statistical checks, and zero reached the 60% verification threshold. Official NBA report delivery and repeatable coverage remain open for checklist #7. Certification stays at 9/94.
 
 ## Dec 27 — recover isolated cached entry-study grades (#42, #43)
 
