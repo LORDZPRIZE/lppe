@@ -361,15 +361,40 @@ export function targetedEvidence(previous,sport,slot,attempts={}) {
   // missing game; looking up one player's history cannot resolve that shared
   // gap. Same-player sides/markets do not count twice. These are only
   // near-start scheduling hints; no status is changed without actual proof.
-  const missingGames=new Map();
-  if(league==="nhl")for(const o of candidates){
-    if(o.confirmedUntil>slot || !((o.consensus?.probability??o.reference)>=.55) ||
-       !["game_not_listed","no_lineup_feed","lineup_request_failed","lineup_malformed"].includes(o.rosterIssue))continue;
+  const missingGames=new Map(),priorDayGames=new Map();
+  // A successful transport can still return exclusively prior-day NHL
+  // game labels, with zero exact matches to today's odds events. Once a
+  // current game approaches, the same reserved lineup read can recover
+  // evidence for multiple priced athletes even if their market consensus
+  // is below the research-priority threshold. This diagnoses missing
+  // coverage, not an outage or player clearance. Never reuse the old rows.
+  const receipt=previous?.historyStats?.rosterCoverage?.nhl, labels=receipt?.providerDateLabels;
+  const observed=Date.parse(receipt?.evaluatedAt);
+  const priorDayOnly=league==="nhl"&&receipt?.status==="listed"&&
+    Number.isFinite(observed)&&observed<=slot&&slot-observed<=7200000&&
+    rotationDay.format(observed)===rotationDay.format(slot)&&
+    Number.isSafeInteger(receipt.oddsGames)&&receipt.oddsGames>0&&
+    receipt.matchedEvents===0&&receipt.missingEvents===receipt.oddsGames&&
+    receipt.timeConflicts===0&&receipt.sameStartOtherId===0&&
+    Number.isSafeInteger(receipt.providerGames)&&receipt.providerGames>0&&
+    labels?.beforeToday===receipt.providerGames&&labels.today===0&&
+    labels.afterToday===0&&labels.unknownOrConflicting===0;
+  const addAthlete=(games,o)=>{
     const game=JSON.stringify([String(o.eventId),Date.parse(o.eventStart)]);
-    if(!missingGames.has(game))missingGames.set(game,new Set());
-    missingGames.get(game).add(String(o.playerId));
+    if(!games.has(game))games.set(game,new Set());
+    games.get(game).add(String(o.playerId));
+  };
+  if(league==="nhl")for(const o of candidates){
+    if(o.confirmedUntil>slot)continue;
+    if((o.consensus?.probability??o.reference)>=.55&&
+       ["game_not_listed","no_lineup_feed","lineup_request_failed","lineup_malformed"].includes(o.rosterIssue))
+      addAthlete(missingGames,o);
+    if(priorDayOnly&&rotationDay.format(Date.parse(o.eventStart))===rotationDay.format(slot)&&
+       ["game_not_listed","starting_goalie_unconfirmed"].includes(o.rosterIssue))
+      addAthlete(priorDayGames,o);
   }
   const sharedRoster=[...missingGames.values()].some(players=>players.size>=2);
+  const priorDayRoster=[...priorDayGames.values()].some(players=>players.size>=2);
   // A different sport's intervening publication must not erase the last
   // actual optional NFL or NHL evidence attempt. Both sports can have a
   // shared unresolved roster gap alongside athletes needing history. Use
@@ -381,7 +406,11 @@ export function targetedEvidence(previous,sport,slot,attempts={}) {
   const justTriedRoster=["nfl","nhl"].includes(league)&&(recent?attempt.kind==="roster":
     previous?.focus===sport&&previous.historyStats?.evidenceRefresh==="roster"&&
     previous.historyStats?.evidenceAttempted===true);
-  if((rosterReady||sharedRoster)&&!(justTriedRoster&&historyReady))return "roster";
+  // Do not repeatedly spend the special prior-day recovery opportunity
+  // on the same roster before a new filing has had time to arrive.
+  const recentPriorDayRetry=recent&&attempt.kind==="roster"&&slot-attempt.slot<1800000;
+  if((rosterReady||sharedRoster||priorDayRoster&&!recentPriorDayRetry)&&
+     !(justTriedRoster&&historyReady))return "roster";
   if(historyReady)return "history";
   // NBA history arrives from the existing cached-box-score context, not
   // the optional history path. A strong near-start side should not lose
