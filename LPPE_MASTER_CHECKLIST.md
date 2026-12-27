@@ -884,3 +884,10 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - PR #446 passed the full release suite and production deployment verification. Record a separate count of newly recovered entry-study legs during the existing cached replay, before any live lookup. Shared legs are counted once, previous outcomes and subsequent repeat scans are excluded, and legacy receipts do not imply a zero count.
 - All 96 focused offline tracker, paper and entry-study tests passed. No additional provider reads, paid API credits, or newly certified objectives. Full CI and next ordinary production grading evidence remain pending.
+
+- PR #448 merged; all four main workflows passed and the Worker deployment verified 804/804 tests with no failures. Ordinary grading evidence remains pending.
+
+## Dec 27 — withdraw disputed cross-log rolling research (#25)
+
+- Detect different final-event IDs sharing a start across retained and current exact logs for the supported team sports. Withdraw the affected rolling segment even during a short withdrawal-only audit; a later sparse response cannot resurrect that disputed segment. A new complete, internally consistent response can rebuild it. No change to verification thresholds, provider requests, or paid credit allocation.
+- Reproduced the defect before the fix; 99 focused offline tests passed afterward, including direct cache and scheduled enrichment regression coverage. Full CI and production evidence remain pending. Original checklist numbering and 9/94 certification unchanged.
