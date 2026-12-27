@@ -534,6 +534,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   const rosterPath=sport=>sport+"/lineups"+(dateScopedRoster&&sport==="hockey_nhl"&&rosterSport===sport?
     "?date="+rotationDay.format(slot):"");
   const retained=new Set();
+  let saveRosterHolds=true;
   let previous=focus&&!only?await env.PRIZEPICKS_BOARD.get(key,"json"):null;
   const priorToday=todaySportEnds(previous,slot);
   if(focus==="coverage") {
@@ -1203,8 +1204,14 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       else {offers.push(o);retained.add(o);}
     }
     for(const [k,v] of Object.entries(previous.reports??{})) if(!Object.hasOwn(reports,k)) reports[k]=v;
-    const priorHolds=await env.PRIZEPICKS_BOARD.get("roster-holds/v1","json");
-    for(const [k,v] of Object.entries(priorHolds??{})) if(!holds[k]) holds[k]=v;
+    try {
+      const priorHolds=await env.PRIZEPICKS_BOARD.get("roster-holds/v1","json");
+      for(const [k,v] of Object.entries(priorHolds??{})) if(!holds[k]) holds[k]=v;
+    } catch {
+      // Preserve the shared supplement when unrefreshed league holds could not be read.
+      saveRosterHolds=false;
+      console.log("Prior roster supplement unavailable");
+    }
   }
   let lastSportsGameOdds,priorEvidence;
   try {
@@ -1253,8 +1260,10 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   const snapshot={checkedAt,offers,reports,slot,historyStats,lastSportsGameOdds,focus,rotation,coverageChecks,rotationCheck,
     evidenceMeasuredAt,evidenceComparison,
     todaySportEnds:todaySportEnds({todaySportEnds:priorToday,offers},slot),quota:{freeHeadroom:headroom===true},version:4};
-  try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
-  catch {console.log("Roster supplement unavailable");}
+  if(saveRosterHolds) {
+    try {await env.PRIZEPICKS_BOARD.put("roster-holds/v1",JSON.stringify(holds),{expirationTtl:1800});}
+    catch {console.log("Roster supplement unavailable");}
+  }
   progress.stage="publish";
   // Make current lines durable before potentially expensive archive grading.
   // If the isolate resets afterwards, the public reader still has the board.
