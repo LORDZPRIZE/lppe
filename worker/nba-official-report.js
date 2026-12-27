@@ -73,7 +73,7 @@ export function parseOfficialNBAReport(pages,at){
   }
   return {publishedAt:new Date(at).toISOString(),rows};
 }
-async function bytes(response) {
+export async function readOfficialReportBytes(response) {
   if(!response.ok)return {status:"http_error"};
   if(!/^application\/pdf\b/i.test(response.headers.get("content-type")??""))return {status:"invalid_content_type"};
   if(Number(response.headers.get("content-length"))>maxBytes)return {status:"too_large"};
@@ -104,30 +104,32 @@ export async function decodeOfficialNBAReport(data,at){
 }
 // Retain only bounded, aggregate diagnostics. Never store URLs, exception
 // text or document contents; they are not participation evidence.
-export async function loadOfficialNBAReport(now=Date.now(),{read=fetch,decode=decodeOfficialNBAReport,onDiagnostic=()=>{}}={}){
+export async function loadOfficialNBAReport(now=Date.now(),{read=fetch,decode=decodeOfficialNBAReport,onDiagnostic=()=>{},relayOrigin}={}){
   const slot=Math.floor(now/quarter)*quarter,attempts=[];
   const finish=(report,status)=>{
     onDiagnostic({status,attempts});
     return report;
   };
-  // Share the two free reads between the same edition on the other NBA
-  // host and the previous edition. Only a 404 can advance to an older report.
+  // Share the two free reads between same-edition recovery and the previous
+  // edition. Only a 404 can advance to an older report.
   let at=slot,useOfficialHost=false;
   while(attempts.length<2&&now-at<2*quarter){
-    const location=new URL(officialReportLocation(at).url);
-    if(useOfficialHost)location.hostname="official.nba.com";
-    const attempt={reportAt:new Date(at).toISOString(),source:useOfficialHost?"official_nba":"primary",status:"fetch_error"};
+    const relay=useOfficialHost&&relayOrigin;
+    const location=relay?new URL("/api/nba/injury-report?edition="+at,relayOrigin):new URL(officialReportLocation(at).url);
+    if(useOfficialHost&&!relay)location.hostname="official.nba.com";
+    const attempt={reportAt:new Date(at).toISOString(),source:relay?"pages":useOfficialHost?"official_nba":"primary",status:"fetch_error"};
     attempts.push(attempt);
     let r;
-    try{r=await read(location.href,{redirect:"error",signal:AbortSignal.timeout(6000)});}
-    catch{
+    try{r=await read(location.href,{redirect:"error",signal:AbortSignal.timeout(relay?8000:6000)});}
+    catch(error){
+      attempt.failure=error?.name==="TimeoutError"?"timeout":error?.name==="AbortError"?"aborted":"transport";
       if(attempts.length<2){useOfficialHost=true;continue;}
       return finish(null,attempt.status);
     }
     attempt.httpStatus=r.status;
     if(r.status===404){attempt.status="not_found";at-=quarter;continue;}
     let result;
-    try{result=await bytes(r);}
+    try{result=await readOfficialReportBytes(r);}
     catch{attempt.status="body_read_error";return finish(null,attempt.status);}
     if(!result.data){attempt.status=result.status;return finish(null,attempt.status);}
     let report;
