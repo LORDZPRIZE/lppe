@@ -385,6 +385,9 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
       due.set(k,{row:r,checked,primary:false});
     }
   }catch{console.log("Entry grade queue unavailable");}
+  // Count distinct newly graded entry legs before the live lookup.
+  // The same forecast shared by entry methods counts only once.
+  const cachedPairedRecovered=missingPaired.filter(r=>["win","loss","push","void"].includes(state.entryGrades?.[entryId(r)])).length;
   const queued=[...due.values()].sort((a,b)=>a.checked-b.checked||
     Date.parse(a.row.eventStart)-Date.parse(b.row.eventStart)||Number(b.primary)-Number(a.primary));
   // Reallocate one in four already scheduled, free-headroom grading reads.
@@ -422,7 +425,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   const first=queued[0]?.row;
   const boardCheckedAt=typeof snapshot.checkedAt==="string"&&Date.parse(snapshot.checkedAt)<=now
     ?new Date(snapshot.checkedAt).toISOString():undefined;
-  const grading={boardCheckedAt,archive,recovered,logRecovered,cachedTrackerRecovered,cacheError,dueEvents:queued.length,attempted:false,topTenOnly:false};
+  const grading={boardCheckedAt,archive,recovered,logRecovered,cachedTrackerRecovered,cachedPairedRecovered,cacheError,dueEvents:queued.length,attempted:false,topTenOnly:false};
   if(grade && first) {
     grading.attempted=true;grading.topTenOnly=!queued[0].primary;
     paperChecks[eventKey(first)]=now;
@@ -519,7 +522,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   try {ageConfidence(state.confidenceStudy,now);state.confidenceStudySummary=confidenceSummary(state.confidenceStudy,now);}
   catch {console.log("Confidence paper summary unavailable");}
   const retained=attachSettledHistory(state,snapshot.offers,now);
-  if(grade)state.lastGradeRun={at:now,boardCheckedAt,status:retryStatus,lookup:grading.lookup??"idle",cacheError,settlementError:!!grading.settlementError,recovered,logRecovered,cachedTrackerRecovered,saved:grading.settlements??0,
+  if(grade)state.lastGradeRun={at:now,boardCheckedAt,status:retryStatus,lookup:grading.lookup??"idle",cacheError,settlementError:!!grading.settlementError,recovered,logRecovered,cachedTrackerRecovered,cachedPairedRecovered,saved:grading.settlements??0,
     exactSiblingSettlements:grading.exactSiblingSettlements??0,exactSiblingTrackerRecovered:grading.exactSiblingTrackerRecovered??0,
     exactSiblingPairedRecovered:grading.exactSiblingPairedRecovered??0,exactSiblingRetained:grading.exactSiblingRetained===true,
     ...(grading.eventMismatch?{eventMismatch:grading.eventMismatch}:{})};

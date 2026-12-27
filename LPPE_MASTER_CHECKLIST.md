@@ -879,3 +879,8 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Load the existing KV entry-study records independently of the optional D1 archive and include outstanding exact eligible legs in the existing bounded game-log recovery. Retained exact final boxes can recover missing study grades even when there is no rolling or D1 forecast row. Preserve existing outcomes and exact event, player and market evidence; do not add a provider lookup or expand the live queue.
 - Two regression tests fail on the pre-change implementation and pass after repair; all 74 focused entry-study, tracker and paper-history tests passed offline. No additional paid API credits. Full CI and ordinary production evidence remain pending; the original 9/94 certification is unchanged.
+
+## Dec 27 — measure distinct cached entry-study recoveries (#42, #43)
+
+- PR #446 passed the full release suite and production deployment verification. Record a separate count of newly recovered entry-study legs during the existing cached replay, before any live lookup. Shared legs are counted once, previous outcomes and subsequent repeat scans are excluded, and legacy receipts do not imply a zero count.
+- All 96 focused offline tracker, paper and entry-study tests passed. No additional provider reads, paid API credits, or newly certified objectives. Full CI and next ordinary production grading evidence remain pending.

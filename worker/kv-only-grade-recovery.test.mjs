@@ -88,6 +88,8 @@ test('isolated paired study forecasts recover from exact cached logs without a D
  assert.equal(kv.state().entryGrades[identity(settled)],'loss');
  for(const r of [wrong,missing,other])assert.equal(kv.state().entryGrades[identity(r)],undefined);
  assert.equal(reads,1);
+ assert.equal(snap.models.gradingQueue.cachedPairedRecovered,1);
+ assert.equal(kv.state().lastGradeRun.cachedPairedRecovered,1);
  assert.equal(snap.models.gradingQueue.attempted,false);
 });
 
@@ -103,5 +105,11 @@ test('isolated paired study forecasts recover from retained exact box without a 
  assert.equal(kv.state().entryGrades[identity(a)],'win');
  assert.equal(kv.state().entryGrades[identity(settled)],'loss');
  assert.equal(kv.state().entryGrades[identity(historical)],undefined);
+ assert.equal(snap.models.gradingQueue.cachedPairedRecovered,1);
+ assert.equal(kv.state().lastGradeRun.cachedPairedRecovered,1);
  assert.equal(snap.models.gradingQueue.attempted,false);
+ const again=snapshot(now+1000);
+ await track(kv,again,()=>assert.fail('unexpected provider read'),now+1000,true,null,false);
+ assert.equal(again.models.gradingQueue.cachedPairedRecovered,0);
+ assert.equal(kv.state().lastGradeRun.cachedPairedRecovered,0);
 });

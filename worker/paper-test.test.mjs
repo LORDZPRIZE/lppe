@@ -319,3 +319,14 @@ test("forward holdout audit separates a rejected prior record from valid prior e
  assert.equal(both.overlapRejectedPrior,0);
  assert.equal(both.overlap,1);
 });
+
+test("paper report distinguishes newly recovered entry-study legs from archive grades and old receipts",async()=>{
+ const {paperPage}=await import("./paper-page.js");
+ const d=report([row],now);
+ d.lastGradeRun={at:now,status:"regular rotation",recovered:2,logRecovered:1,cachedTrackerRecovered:4,saved:3};
+ assert.doesNotMatch(paperPage(d,new URLSearchParams()),/distinct entry-study legs recovered from cache/);
+ d.lastGradeRun.cachedPairedRecovered=1;
+ assert.match(paperPage(d,new URLSearchParams()),/1 distinct entry-study legs recovered from cache/);
+ d.lastGradeRun.cachedPairedRecovered=0;
+ assert.match(paperPage(d,new URLSearchParams()),/0 distinct entry-study legs recovered from cache/);
+});
