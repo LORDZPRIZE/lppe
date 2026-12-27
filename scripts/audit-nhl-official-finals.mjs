@@ -127,9 +127,14 @@ export function auditOfficialNhlFinals(rows,manifest,now){
     const start=clock(group[0].event_start),possible=[...schedule.values()].filter(s=>s.event.start===start);
     // Same-start schedule completeness is necessary to prove uniqueness.
     if(conflictedStarts.has(start)||!possible.length||possible.some(s=>!finals.has(s.event.id))){counts.noExactFinal+=pendingCount(group);continue;}
-    const boxes=possible.map(s=>finals.get(s.event.id)),anchors=new Map(),ids=new Set();
+    const boxes=possible.map(s=>finals.get(s.event.id)),anchors=new Map(),ids=new Set(),namesById=new Map();
     let conflict=false,nameConflict=false;
     for(const r of group){
+      // Two distinct full forecast labels can both match the same official
+      // abbreviation. Check archive identity across markets/editions first.
+      const name=normal(r.player),previous=namesById.get(r.player_id);
+      if(previous&&previous!==name){nameConflict=true;break;}
+      namesById.set(r.player_id,name);
       const row=rowFor(r),matches=boxes.filter(b=>b.players.has(r.player_id));
       if(matches.length>1){conflict=true;break;}
       if(matches.some(b=>!hockeyIdentity(row,b.identities))){nameConflict=true;break;}
