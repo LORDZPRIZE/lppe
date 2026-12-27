@@ -188,6 +188,22 @@ function rosterClock(team,player,now) {
   const p=when(player.updated_at);
   return Number.isFinite(p)&&p<=now?Math.min(t,p):NaN;
 }
+const rosterDay=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
+export function validRosterDate(d){
+  return typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&
+    Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+}
+// A calendar label is not an event timestamp or positive clearance. An
+// explicitly incompatible label is negative schedule evidence, however.
+// Accept either Pacific or UTC calendar day for North American events;
+// require the exact zoned instant whenever a start is supplied.
+export function rosterScheduleConflict(game,start){
+  const t=typeof start==="number"?start:when(start);
+  if(game.commence_time!=null&&(!Number.isFinite(t)||when(game.commence_time)!==t))return "event_time_conflict";
+  if(game.game_date!=null&&(!Number.isFinite(t)||!validRosterDate(game.game_date)||
+    (game.game_date!==rosterDay.format(t)&&game.game_date!==new Date(t).toISOString().slice(0,10))))return "event_date_conflict";
+  return null;
+}
 export function confirmed(line,roster,injuries,now,{officialGameStart=null}={}) {
   const officialTip=game=>officialTipMatches(line,game,officialGameStart,now);
   const malformed=Array.isArray(injuries?.records)&&injuries.records.some(r=>!r||typeof r!=="object");
@@ -221,8 +237,8 @@ export function confirmed(line,roster,injuries,now,{officialGameStart=null}={}) 
       const sameId=line.playerId && String(player.player_id)===String(line.playerId);
       if(!sameId && normal(player.player_name)!==normal(line.player)) continue;
       const token=x=>String(x??"").trim().toLowerCase().replace(/[ -]+/g,"_");
-      if(game.commence_time!=null && when(game.commence_time)!==when(line.eventStart))
-        return {reason:"availability_unverified",detail:"event_time_conflict"};
+      const conflict=rosterScheduleConflict(game,line.eventStart);
+      if(conflict)return {reason:"availability_unverified",detail:conflict};
       if(player.minutes_limit!=null && Number(player.minutes_limit)>0 ||
           player.workload_restriction===true || player.snap_count_limit>0 || player.pitch_count_limit>0 ||
           availabilityReportHold({statusCategory:"active",status:player.status,details:player.details,note:player.note})==="workload_restriction")

@@ -676,12 +676,13 @@ test("failed game logs cannot supply history from a lookup or the retained cache
 test("scheduled roster supplement forwards definitive status holds to DFS only for the matching game",async t=>{
   t.mock.timers.enable({apis:["Date"],now});
   const headers={"X-Daily-Limit":"1000","X-Daily-Remaining":"100"};
-  for(const [patch,offset,expected] of [
+  for(const [patch,offset,expected,gameDate] of [
     [{status:"out"},0,true],[{active:false},0,true],[{injury_status:"not playing"},0,true],
-    [{status:"questionable"},0,false],[{role:"inactive"},60000,false],[{status:"confirmed"},0,false]
+    [{status:"questionable"},0,false],[{role:"inactive"},60000,false],[{status:"confirmed"},0,false],
+    [{status:"out"},0,false,"2026-12-21"],[{status:"out"},0,true,"2026-12-22"]
   ]) {
     const f=fixture({records:[]});
-    const roster={games:[{event_id:event,commence_time:new Date(Date.parse(start)+offset).toISOString(),
+    const roster={games:[{event_id:event,commence_time:new Date(Date.parse(start)+offset).toISOString(),game_date:gameDate,
       teams:[{team_abbr:"BOS",updated_at:iso(-1000),status:"confirmed",players:[
         {player_id:id,player_name:player,status:"confirmed",role:"starter",...patch}
       ]}]}]};
@@ -740,7 +741,8 @@ test("prior-day NHL retry reuses the reserved second read; old roster stays unco
    updated_at:iso(-1000),players:[{player_id:id,player_name:player,role:"active",status:"confirmed"}]}]}]};
  const a={...quote,reference:.53,consensus:{n:2,probability:.53},rosterIssue:"game_not_listed",blockers:["availability_unverified","history_unverified"]};
  const receipt=rosterObservation([{eventId:event,eventStart:start,sides:[{tier:"standard"}]}],old,true,now-900000);
- for(const [payload,headroom,reserved,clear] of [[old,true,true,false],[current,true,true,true],[current,false,true,false],[current,true,false,false]]) {
+ const wrongDate={games:[{...old.games[0],event_id:event}]};
+ for(const [payload,headroom,reserved,clear] of [[old,true,true,false],[wrongDate,true,true,false],[current,true,true,true],[current,false,true,false],[current,true,false,false]]) {
   const f=fixture({prior:a,records:[],history:true});
   const before=f.kv.get("free-board/v1");before.offers.push({...a,player:"Other Skater",playerId:"p2"});
   before.historyStats={rosterCoverage:{nhl:receipt}};

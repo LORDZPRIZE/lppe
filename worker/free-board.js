@@ -13,7 +13,7 @@ import {researchQuality} from "./research-quality.js";
 import {measurements,firstPublications} from "./prop-performance.js";
 import {track,replayThresholds} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
-import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,clubKey,reportClubConflict,eventApplies,rosterPayloadIssue,rosterPlayerHold,officialTipMatches} from "./sport-checks.js";
+import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,clubKey,reportClubConflict,eventApplies,rosterPayloadIssue,rosterPlayerHold,officialTipMatches,validRosterDate,rosterScheduleConflict} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {slotHasFreeQuota,latestLiveAvailability,latestLiveAvailabilitySnapshot,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team,canonicalPropBook,independentBookPairs,matchingNBAEvent,nbaExplicitGameClearance} from "./prop-evidence.js";
@@ -354,7 +354,7 @@ export function targetedEvidence(previous,sport,slot,attempts={}) {
   const rosterReady=["nba","nhl","nfl"].includes(league)&&candidates.some(o=>
     o.history?.games>=(league==="nba"?4:8) && !(o.confirmedUntil>slot) &&
     ["lineup_expected","lineup_timestamp_stale","lineup_request_failed","lineup_malformed","no_lineup_feed","game_not_listed",
-      "player_not_listed","starting_goalie_unconfirmed"].includes(o.rosterIssue));
+      "player_not_listed","starting_goalie_unconfirmed","event_time_conflict","event_date_conflict"].includes(o.rosterIssue));
   const historyReady=league!=="nba"&&league!=="esports"&&candidates.some(o=>!(o.history?.games>=8) &&
     (o.confirmedUntil>slot || (o.consensus?.probability??o.reference)>=.55));
   // A single NHL roster request can address multiple exact athletes in a
@@ -374,8 +374,8 @@ export function targetedEvidence(previous,sport,slot,attempts={}) {
     Number.isFinite(observed)&&observed<=slot&&slot-observed<=7200000&&
     rotationDay.format(observed)===rotationDay.format(slot)&&
     Number.isSafeInteger(receipt.oddsGames)&&receipt.oddsGames>0&&
-    receipt.matchedEvents===0&&receipt.missingEvents===receipt.oddsGames&&
-    receipt.timeConflicts===0&&receipt.sameStartOtherId===0&&
+    receipt.matchedEvents===0&&receipt.missingEvents+(receipt.dateConflicts??0)===receipt.oddsGames&&
+    receipt.timeConflicts===(receipt.dateConflicts??0)&&receipt.sameStartOtherId===0&&
     Number.isSafeInteger(receipt.providerGames)&&receipt.providerGames>0&&
     labels?.beforeToday===receipt.providerGames&&labels.today===0&&
     labels.afterToday===0&&labels.unknownOrConflicting===0;
@@ -387,10 +387,10 @@ export function targetedEvidence(previous,sport,slot,attempts={}) {
   if(league==="nhl")for(const o of candidates){
     if(o.confirmedUntil>slot)continue;
     if((o.consensus?.probability??o.reference)>=.55&&
-       ["game_not_listed","no_lineup_feed","lineup_request_failed","lineup_malformed"].includes(o.rosterIssue))
+       ["game_not_listed","no_lineup_feed","lineup_request_failed","lineup_malformed","event_time_conflict","event_date_conflict"].includes(o.rosterIssue))
       addAthlete(missingGames,o);
     if(priorDayOnly&&rotationDay.format(Date.parse(o.eventStart))===rotationDay.format(slot)&&
-       ["game_not_listed","starting_goalie_unconfirmed"].includes(o.rosterIssue))
+       ["game_not_listed","starting_goalie_unconfirmed","event_date_conflict"].includes(o.rosterIssue))
       addAthlete(priorDayGames,o);
   }
   const sharedRoster=[...missingGames.values()].some(players=>players.size>=2);
@@ -418,7 +418,7 @@ export function targetedEvidence(previous,sport,slot,attempts={}) {
   // currently short. It still must independently pass both gates.
   if(league==="nba"&&candidates.some(o=>!(o.confirmedUntil>slot)&&
     (o.consensus?.probability??o.reference)>=.55&&
-    ["lineup_expected","lineup_timestamp_stale","lineup_request_failed","lineup_malformed","no_lineup_feed","game_not_listed","player_not_listed"].includes(o.rosterIssue)))return "roster";
+    ["lineup_expected","lineup_timestamp_stale","lineup_request_failed","lineup_malformed","no_lineup_feed","game_not_listed","player_not_listed","event_time_conflict","event_date_conflict"].includes(o.rosterIssue)))return "roster";
   return null;
 }
 
@@ -441,17 +441,15 @@ export function rosterObservation(lines,roster,scheduled,now) {
   if(roster==null)return {...base,status:"unavailable"};
   const games=new Map(),starts=new Set(),dated=new Map(),dateLabels=new Map();
   const hasDateLabels=roster.games.some(g=>Object.hasOwn(g,"game_date"));
-  const validDateLabel=d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&
-    Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
   for(const g of roster.games) {
     const id=String(g.event_id),t=Date.parse(g.commence_time);
     if(!games.has(id))games.set(id,[]);
-    games.get(id).push(g.commence_time==null?null:t);
-    if(Number.isFinite(t))starts.add(t);
+    games.get(id).push(g);
+    if(typeof g.commence_time==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time)&&Number.isFinite(t))starts.add(t);
     if(!dated.has(id))dated.set(id,new Set());
     if(hasDateLabels){
       if(!dateLabels.has(id))dateLabels.set(id,new Set());
-      dateLabels.get(id).add(validDateLabel(g.game_date)?g.game_date:null);
+      dateLabels.get(id).add(validRosterDate(g.game_date)?g.game_date:null);
     }
     // Zone-less timestamps cannot reliably establish a Pacific slate date.
     dated.get(id).add(typeof g.commence_time==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time)&&Number.isFinite(t)?t:null);
@@ -468,8 +466,13 @@ export function rosterObservation(lines,roster,scheduled,now) {
   for(const [id,start] of odds.values()) {
     const listed=games.get(id);
     if(!listed){counts.missingEvents++;if(starts.has(start))counts.sameStartOtherId++;}
-    else if(listed.some(t=>t!==null&&t!==start))counts.timeConflicts++;
-    else counts.matchedEvents++;
+    else {
+      const conflicts=listed.map(g=>rosterScheduleConflict(g,start)).filter(Boolean);
+      if(conflicts.length){
+        counts.timeConflicts++;
+        if(conflicts.every(c=>c==="event_date_conflict"))counts.dateConflicts=(counts.dateConflicts??0)+1;
+      }else counts.matchedEvents++;
+    }
   }
   // NHL lineup responses can give only a source calendar label (game_date),
   // not a time or timezone. Count those labels separately; neither an
@@ -735,8 +738,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         for(const game of roster.games) for(const club of game.teams??[]) {
           const start=starts.get(String(game.event_id));
           if(!club.team_abbr || !(Date.parse(start)>Date.now()) || !fresh(club.updated_at,Date.now()) ||
-            (game.commence_time!=null && (typeof game.commence_time!=="string" ||
-              !/(?:Z|[+-]\d\d:\d\d)$/.test(game.commence_time)||Date.parse(game.commence_time)!==Date.parse(start)))) continue;
+            rosterScheduleConflict(game,start)) continue;
           for(const player of club.players??[]) {
             const hold=rosterPlayerHold(player,{definiteOnly:true});
             if(!player.player_name||!hold) continue;
@@ -877,7 +879,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
           if(Number.isFinite(model)&&Number.isFinite(price.score)) offer.modelGap=Math.abs(model-price.score);
           // An independent starter feed can supplement an expected roster,
           // but cannot resolve contradictory game times or malformed evidence.
-          const rosterVeto=["event_time_conflict","lineup_malformed"].includes(availability.detail) ||
+          const rosterVeto=["event_time_conflict","event_date_conflict","lineup_malformed"].includes(availability.detail) ||
             availability.reason==="injury_report_unavailable";
           if(rosterVeto)extraHolds.push(availability.reason);
           if(!rosterVeto && assessment?.availableUntil>Date.now()) {
