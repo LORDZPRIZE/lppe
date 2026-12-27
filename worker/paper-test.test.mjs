@@ -60,7 +60,7 @@ test("D1-only alternate games share one scheduled free lookup, cooldown and fina
 test("Worker renders the independent rolling sample even with an empty D1 cohort",async t=>{
  t.mock.method(Date,"now",()=>now);
  const env={PRIZEPICKS_HISTORY_DB:{prepare:()=>({bind:()=>({all:()=>({results:[]})})})},
- PRIZEPICKS_BOARD:{get:k=>k==="prop-tracker/v1"?{topTenRows:[{sport:"hockey_nhl",eventId:"x",league:"NHL",consensus:.65,capturedAt:start,eventStart:iso(5000),observedAt:iso(-1),result:"win",actual:3,gradedAt:now}]}:null}};
+ PRIZEPICKS_BOARD:{get:k=>k==="prop-tracker/v1"?{topTenRows:[{sport:"hockey_nhl",eventId:"x",league:"NHL",market:"Shots on goal",side:"MORE",line:2.5,consensus:.65,capturedAt:start,eventStart:iso(5000),observedAt:iso(-1),result:"win",actual:3,gradedAt:now}]}:null}};
  const page=await worker.fetch(new Request("https://fixture.example/paper-test"),env);
  const html=await page.text();
  assert.match(html,/Separate 30-day Standard tracker/);

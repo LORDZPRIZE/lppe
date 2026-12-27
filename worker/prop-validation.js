@@ -15,6 +15,11 @@ export function marketStrength(price,side) {
 // Enumerate all observed combinations of playing time and production rate.
 // Recent games receive double weight. Percentiles are scenarios, not confidence intervals.
 export function roleScenarios(games,indices,offer) {
+  if(!Array.isArray(indices)||!indices.length||new Set(indices).size!==indices.length||
+     !indices.every(i=>Number.isSafeInteger(i)&&i>=0))return;
+  const workload=offer.workload;
+  const pooled=Number.isFinite(workload?.minutes)&&workload.minutes>0&&workload.minutes<=65&&
+    Number.isFinite(workload?.forecast)&&workload.forecast>=0?workload.forecast/workload.minutes:NaN;
   const sample=games.filter(g=>Number.isFinite(g.minutes)&&g.minutes>0&&g.minutes<=65&&
     indices.every(i=>Number.isFinite(g.values?.[i])&&g.values[i]>=0)).slice(0,20);
   if(sample.length<5) return;
@@ -36,7 +41,6 @@ export function roleScenarios(games,indices,offer) {
     minutes.push(m);
     for(const g of pool) {
       const rate=indices.reduce((v,i)=>v+g.values[i],0)/g.minutes;
-      const pooled=offer.workload?.forecast/offer.workload?.minutes;
       const smoothed=Number.isFinite(pooled)?(rate*g.minutes+pooled*10)/(g.minutes+10):rate;
       neutral.push(Math.round(m*smoothed));
       baseline.push(Math.round(m*smoothed*pace));
@@ -58,7 +62,7 @@ export function roleScenarios(games,indices,offer) {
 
 export const propModelVersion="pregame-v4";
 const group=r=>JSON.stringify([r.league,r.market,r.period??"legacy",r.side,r.kind,r.modelVersion??"legacy"]);
-const valid=(r,now)=>["win","loss"].includes(r.result)&&r.eventId&&r.gradedAt<=now&&
+const valid=(r,now)=>["win","loss"].includes(r.result)&&r.eventId&&Number.isSafeInteger(r.gradedAt)&&r.gradedAt<=now&&
   Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart)&&
   Date.parse(r.eventStart)<r.gradedAt&&Number.isFinite(r.consensus)&&r.consensus>0&&r.consensus<1;
 const loss=(p,y)=>-Math.log(y?p:1-p);
@@ -69,7 +73,7 @@ const adjusted=(p,delta)=>clamp(p+clamp(delta,-.05,.05),.01,.99);
 // One observation per event in each league/market/side/kind to limit correlation.
 export function validateHistory(rows,now) {
   const sets=new Map();
-  for(const r of rows.filter(r=>r.eventId&&Number.isFinite(r.consensus)&&r.consensus>0&&r.consensus<1&&
+  for(const r of rows.filter(r=>r.eventId&&Number.isSafeInteger(r.capturedAt)&&Number.isFinite(r.consensus)&&r.consensus>0&&r.consensus<1&&
     Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart)&&r.capturedAt<=now&&r.playerId&&r.tier==="standard"&&Number.isFinite(r.line)&&r.line%1===.5&&r.period).sort((a,b)=>a.capturedAt-b.capturedAt)) {
     const k=group(r);
     if(!sets.has(k)) sets.set(k,new Map());
@@ -117,6 +121,7 @@ export function attachValidation(offers,summary){
   for(const o of offers) {
     delete o.calibrated;
     const row=lookup.get(group({...o,modelVersion:propModelVersion,kind:Number.isFinite(o.score)?"verified":"lean"}));
-    if(row?.eligible && o.tier==="standard" && o.line%1===.5 && o.playerId && Number.isFinite(o.reference)) o.calibrated={estimate:adjusted(o.reference,row.delta),n:row.n};
+    if(row?.eligible===true && Number.isSafeInteger(row.n)&&row.n>=50&&Number.isFinite(row.delta)&&Math.abs(row.delta)<=.05&&
+      o.tier==="standard" && o.line%1===.5 && o.playerId && Number.isFinite(o.reference)&&o.reference>0&&o.reference<1) o.calibrated={estimate:adjusted(o.reference,row.delta),n:row.n};
   }
 }

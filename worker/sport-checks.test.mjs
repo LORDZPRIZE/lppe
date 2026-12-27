@@ -240,3 +240,12 @@ test("a competing athlete ID cannot turn name-only quotes into a two-book exact 
   const expiringRival=pair("fanatics","athlete-2","athlete-2",iso(-1799999));
   assert.equal(calculate([...ambiguous,...partial,...expiringRival],now+1).prices.length,2);
 });
+
+test("fresh team lineup cannot refresh an older or future explicit athlete declaration",()=>{
+ const input=stamp=>({games:[{...roster.games[0],teams:[{...roster.games[0].teams[0],
+   players:[{...roster.games[0].teams[0].players[0],updated_at:stamp}]}]}]});
+ for(const stamp of [iso(-1800000),iso(1000),"2026-12-12T16:59:00"])
+   assert.equal(confirmed(line,input(stamp),injuries,now).reason,"availability_unverified");
+ assert.equal(confirmed(line,input(iso(-120000)),injuries,now).until,now+1680000);
+ assert.equal(confirmed(line,roster,injuries,now).until,now+1790000);
+});

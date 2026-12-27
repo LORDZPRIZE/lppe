@@ -1,7 +1,7 @@
 // Prospective paper record for the scheduled free-board Top 10, not payouts.
 // Never fetch results here. Reuse the existing tracker's final box only.
 import {wilsonInterval} from "../fanduel-contest-metrics.js";
-import {mappedStat} from "./propline-markets.js";
+import {mappedStat,validPropStat} from "./propline-markets.js";
 const validP=p=>Number.isFinite(p)&&p>0&&p<1;
 const key=r=>JSON.stringify([r.sport,String(r.eventId),Date.parse(r.eventStart),String(r.playerId),r.market,r.period,r.side,r.line,r.tier]);
 export function captureTopTen(state,board,now) {
@@ -31,14 +31,16 @@ export function captureTopTen(state,board,now) {
 export function topTenPerformance(rows,now) {
   const sets=new Map();
   for(const r of [...rows].sort((a,b)=>a.capturedAt-b.capturedAt||a.rank-b.rank)) {
-    if(!validP(r.consensus)||!(Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart))||
+    if(!validP(r.consensus)||!Number.isSafeInteger(r.capturedAt)||!(Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart))||
       r.capturedAt>now||now-r.capturedAt>=30*86400000) continue;
     const band=Math.floor(r.consensus*10)*10;
-    for(const label of ["All Top 10 recorded sides","Sport · "+r.league,r.verified?"Verified at capture":"Unverified at capture",
+    for(const label of ["All Top 10 recorded sides","Sport · "+r.league,"Market · "+r.league+" "+r.market,r.verified?"Verified at capture":"Unverified at capture",
       "Probability · "+band+"–"+(band+10)+"%"]) {
       const g=sets.get(label)??{label,recorded:0,wins:0,losses:0,void:0,pending:0,unresolved:0,push:0,events:new Map(),paired:new Map()};
       g.recorded++;
-      const final=["win","loss"].includes(r.result)&&Number.isFinite(r.actual)&&
+      const final=["win","loss"].includes(r.result)&&Number.isSafeInteger(r.gradedAt)&&
+        validPropStat(r.sport,r.market,r.actual)&&Number.isFinite(r.line)&&r.actual!==r.line&&
+        ["MORE","LESS"].includes(r.side)&&r.result===((r.actual>r.line)===(r.side==="MORE")?"win":"loss")&&
         Date.parse(r.eventStart)<r.gradedAt&&r.gradedAt<=now;
       const id=JSON.stringify([r.sport,String(r.eventId)]);
       const hit=Number(r.result==="win");

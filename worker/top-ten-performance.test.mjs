@@ -71,3 +71,19 @@ test("first forecast per game stays fixed even if only a later side settles",()=
   const all=topTenPerformance(state.topTenRows,now+21600000)[0];
   assert.equal(all.losses,1);assert.equal(all.n,0);assert.equal(all.eventCount,1);
 });
+
+test("Top Ten market accuracy excludes contradictory and future final statistics",()=>{
+ const state={};
+ captureTopTen(state,{topTen:[offer,{...offer,eventId:"game2"},{...offer,eventId:"game3"},{...offer,eventId:"game4"}]},now);
+ const gradedAt=now+21600000;
+ Object.assign(state.topTenRows[0],{result:"win",actual:3,gradedAt});
+ Object.assign(state.topTenRows[1],{result:"win",actual:1,gradedAt});
+ Object.assign(state.topTenRows[2],{result:"loss",actual:-1,gradedAt});
+ Object.assign(state.topTenRows[3],{result:"win",actual:3,gradedAt:gradedAt+1});
+ const groups=topTenPerformance(state.topTenRows,gradedAt);
+ const market=groups.find(g=>g.label==="Market · NHL Shots on goal");
+ assert.equal(market.recorded,4);
+ assert.equal(market.wins,1);assert.equal(market.losses,0);
+ assert.equal(market.pending,3);assert.equal(market.n,1);
+ assert.equal(groups[0].n,1);
+});

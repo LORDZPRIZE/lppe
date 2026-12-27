@@ -91,3 +91,29 @@ test("calibration isolates period and model version and excludes unverified hist
   attachValidation([current,alternate],groups.filter(g=>g.period==="Full game"));
   assert.ok(current.calibrated);assert.equal(alternate.calibrated,undefined);
 });
+
+test("role scenarios ignore malformed workload baselines and reject empty or repeated stat components",()=>{
+ const games=Array.from({length:5},()=>({minutes:30,values:[20]}));
+ const base=roleScenarios(games,[0],offer);
+ for(const workload of [{minutes:0,forecast:20},{minutes:-30,forecast:20},{minutes:30,forecast:-500},
+   {minutes:100,forecast:20},{minutes:"30",forecast:20},{minutes:30,forecast:"20"}])
+   assert.deepEqual(roleScenarios(games,[0],{...offer,workload}),base);
+ assert.equal(roleScenarios(games,[],offer),undefined);
+ assert.equal(roleScenarios(games,[0,0],offer),undefined);
+ assert.ok(roleScenarios(games,[0],{...offer,workload:{minutes:30,forecast:30}}).mean>base.mean);
+});
+
+test("walk-forward calibration rejects malformed capture and grade clocks and invalid cached deltas",()=>{
+ const t=now-10000;
+ const row={...offer,eventId:"clock",observedAt:iso(-11000),kind:"lean",capturedAt:t,
+  eventStart:iso(-9000),gradedAt:t+2000,result:"win",consensus:.60};
+ assert.equal(validateHistory([row],now)[0].size,1);
+ assert.deepEqual(validateHistory([{...row,capturedAt:String(t)}],now),[]);
+ assert.deepEqual(validateHistory([{...row,gradedAt:String(t+2000)}],now),[]);
+ const trial={...offer,score:undefined};
+ const summary={...offer,kind:"lean",eligible:true,n:50,delta:0.5};
+ attachValidation([trial],[summary]);assert.equal(trial.calibrated,undefined);
+ attachValidation([trial],[{...summary,delta:-.03}]);assert.ok(trial.calibrated);
+ const invalid={...trial,reference:1.5};
+ attachValidation([invalid],[{...summary,delta:-.03}]);assert.equal(invalid.calibrated,undefined);
+});

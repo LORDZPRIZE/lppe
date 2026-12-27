@@ -371,3 +371,15 @@ test("an old provider attempt remains stale and a missing successful receipt sta
  assert.equal(data.providers.sportsGameOdds.evidenceState,"stale");
  assert.equal(data.providers.sportsGameOdds.successFreshness,"unknown");
 });
+
+test("system health dashboard is an accessible cache-only HTML view with no provider calls",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("network prohibited"));
+ const response=await worker.fetch(new Request("https://worker.test/health-dashboard"),{});
+ assert.equal(response.status,200);assert.match(response.headers.get("content-type"),/text\/html/);
+ assert.equal(response.headers.get("cache-control"),"no-store");
+ assert.match(response.headers.get("content-security-policy"),/default-src 'none'/);
+ const html=await response.text();
+ for(const phrase of ["Data health","PropLine odds","SportsGameOdds","Sport coverage","not observed","Health JSON","Paper testing"])
+   assert.match(html,new RegExp(phrase,"i"));
+ assert.doesNotMatch(html,/<script|<iframe/i);
+});
