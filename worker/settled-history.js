@@ -2,7 +2,7 @@
 // Box observations lack complete schedule/team/season context: never use them
 // as a consecutive game log, approval input or a pregame probability.
 import {propLineMarkets,mappedStat,validPropStat} from "./propline-markets.js";
-import {normal} from "./sport-checks.js";
+import {normal,nhlScoringStats,validNhlScoring} from "./sport-checks.js";
 const day=86400000, maxEvents=45, maxStats=600;
 const safeSport=s=>typeof s==="string"&&/^[a-z0-9_]+$/.test(s);
 const safeEvent=s=>s!=null&&/^[a-z0-9_-]+$/i.test(String(s));
@@ -74,7 +74,16 @@ export function attachSettledHistory(state,offers,now) {
     // Legacy cache values predate the numeric-unit guard. Revalidate them
     // through the same replay path; never display a withdrawn stat in research.
     const box=cachedFinal(game,now);
+    // Keep contradictory tuples retained as a veto for any future replay,
+    // but never display the disputed scoring bundle as a research result.
+    const scoring=new Map();
+    if(game.sport==="hockey_nhl")for(const s of box?.stats??[])if(nhlScoringStats.includes(s.stat_type)){
+      if(!scoring.has(String(s.player_id)))scoring.set(String(s.player_id),Object.create(null));
+      scoring.get(String(s.player_id))[s.stat_type]=s.stat_value;
+    }
+    const disputed=new Set([...scoring].filter(([,values])=>!validNhlScoring(values)).map(([id])=>id));
     for(const {player_id:id,player_name:name,stat_type:stat,stat_value:value} of box?.stats??[]) {
+      if(disputed.has(String(id))&&nhlScoringStats.includes(stat))continue;
       const key=JSON.stringify([game.sport,id,name,stat]);
       if(!index.has(key))index.set(key,[]);
       index.get(key).push({game,value});

@@ -15,7 +15,7 @@ import {validateHistory,attachValidation,propModelVersion} from "./prop-validati
 // selection's first publication. Never reconstruct past lines from results.
 import {lastLines,compareModels} from "./board-review.js";
 import {audit,assists} from "./prop-insights.js";
-import {normal,statFor,historyValue} from "./sport-checks.js";
+import {normal,statFor,historyValue,nhlScoringStats,validNhlScoring} from "./sport-checks.js";
 import {latestScheduledEvidence} from "./prop-audit.js";
 import {publishPicks} from "./prop-research-feed.js";
 import {paperForecastRows,archivePaperForecasts,archivePaperSettlements,recoverFromGameLogs,settleCachedLog} from "./paper-history-d1.js";
@@ -106,6 +106,14 @@ export function settle(row,box,now) {
   if(row.playerId&&playerStats.some(s=>s.did_not_play===true||s.played===false)) {
     if(playerStats.some(s=>s.did_not_play===false||s.played===true||Number.isFinite(s.stat_value)&&s.stat_value!==0)) return;
     delete row.actual;row.result="void";row.gradedAt=now;row.reason="did_not_play";return;
+  }
+  if(row.sport==="hockey_nhl"&&row.period==="Full game"&&nhlScoringStats.includes(statFor(row))) {
+    const scoring=Object.create(null);
+    for(const s of playerStats)if(nhlScoringStats.includes(s.stat_type)){
+      if(Object.hasOwn(scoring,s.stat_type))return;
+      scoring[s.stat_type]=s.stat_value;
+    }
+    if(!validNhlScoring(scoring))return;
   }
   if(row.league==="NBA" && row.period==="Full game" && row.playerId && row.market==="Steals + Blocks" && !matches.length) {
     const components=["steals","blocks"].map(stat=>playerStats.filter(s=>s.stat_type===stat));
