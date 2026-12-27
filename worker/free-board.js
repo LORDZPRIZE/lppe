@@ -444,7 +444,8 @@ export function rosterObservation(lines,roster,scheduled,now) {
   if(malformedField)return {...base,status:"malformed",malformedField};
   if(roster?.failure)return {...base,status:"failed"};
   if(roster==null)return {...base,status:"unavailable"};
-  const games=new Map(),starts=new Set(),dated=new Map(),dateLabels=new Map();
+  const games=new Map(),starts=new Set(),dated=new Map(),dateLabels=new Map(),readClocks=new Map();
+  const trackReadClocks=lines.some(l=>l.league==="NBA")||roster.games.some(g=>g.checked_at!=null);
   const hasDateLabels=roster.games.some(g=>Object.hasOwn(g,"game_date"));
   for(const g of roster.games) {
     const id=String(g.event_id),t=Date.parse(g.commence_time);
@@ -452,6 +453,11 @@ export function rosterObservation(lines,roster,scheduled,now) {
     games.get(id).push(g);
     if(typeof g.commence_time==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time)&&Number.isFinite(t))starts.add(t);
     if(!dated.has(id))dated.set(id,new Set());
+    if(trackReadClocks){
+      if(!readClocks.has(id))readClocks.set(id,new Set());
+      const checked=typeof g.checked_at==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(g.checked_at)?Date.parse(g.checked_at):NaN;
+      readClocks.get(id).add(Number.isFinite(checked)&&checked<=now?checked:null);
+    }
     if(hasDateLabels){
       if(!dateLabels.has(id))dateLabels.set(id,new Set());
       dateLabels.get(id).add(validRosterDate(g.game_date)?g.game_date:null);
@@ -490,7 +496,17 @@ export function rosterObservation(lines,roster,scheduled,now) {
     else if(d===today)providerDateLabels.today++;
     else providerDateLabels.afterToday++;
   }
-  return {...base,status:games.size?"listed":"empty",...counts,providerTiming,...(hasDateLabels?{providerDateLabels}:{})};
+  // Documented NBA file-reread times are separate evidence from the
+  // last lineup change. These aggregate counts are not player confirmations.
+  const providerCheckClocks={fresh:0,stale:0,unknownOrConflicting:0};
+  for(const times of readClocks.values()){
+    const t=[...times][0];
+    if(times.size!==1||t===null)providerCheckClocks.unknownOrConflicting++;
+    else if(now-t<1800000)providerCheckClocks.fresh++;
+    else providerCheckClocks.stale++;
+  }
+  return {...base,status:games.size?"listed":"empty",...counts,providerTiming,...(hasDateLabels?{providerDateLabels}:{}),
+    ...(trackReadClocks?{providerCheckClocks}:{})};
 }
 
 // One coordinated poll per selected slot. Never use the synthetic DFS price

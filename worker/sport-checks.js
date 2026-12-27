@@ -179,11 +179,16 @@ export function officialTipMatches(line,game,officialGameStart,now) {
     Math.abs(officialStart-start)<=15*60000&&when(game)===officialStart;
 }
 // An explicitly timed athlete declaration cannot be renewed just because the
-// enclosing team row was refreshed. Missing player clocks retain the older
-// documented team-level behavior; malformed and future clocks fail closed.
-function rosterClock(team,player,now) {
-  const t=when(team.updated_at);
-  if(!Number.isFinite(t)||t>now)return NaN;
+// enclosing team row was refreshed. NBA game.checked_at is documented as a
+// reread of the actual lineup file, even when the confirmed roster did not
+// change. Accept that explicit, exact-game observation only for confirmed
+// team/player rows with coherent clocks. Other sports retain their current
+// team-level behavior; a distinct athlete clock still bounds the result.
+function rosterClock(team,player,now,checkedAt=null) {
+  const changed=when(team.updated_at);
+  if(!Number.isFinite(changed)||changed>now)return NaN;
+  const checked=when(checkedAt);
+  const t=team.status==="confirmed"&&player.status==="confirmed"&&checked>=changed&&checked<=now?checked:changed;
   if(!Object.hasOwn(player,"updated_at"))return t;
   const p=when(player.updated_at);
   return Number.isFinite(p)&&p<=now?Math.min(t,p):NaN;
@@ -243,7 +248,8 @@ export function confirmed(line,roster,injuries,now,{officialGameStart=null}={}) 
           player.workload_restriction===true || player.snap_count_limit>0 || player.pitch_count_limit>0 ||
           availabilityReportHold({statusCategory:"active",status:player.status,details:player.details,note:player.note})==="workload_restriction")
         return {reason:"availability_hold",detail:"workload_restriction"};
-      entries.push({team:{...team,status:token(team.status)},player:{...player,status:token(player.status),role:token(player.role)}});
+      entries.push({team:{...team,status:token(team.status)},player:{...player,status:token(player.status),role:token(player.role)},
+        checkedAt:line.league==="NBA"?game.checked_at:null});
     }
   }
   // A matching name with a conflicting provider ID must not clear
@@ -265,18 +271,18 @@ export function confirmed(line,roster,injuries,now,{officialGameStart=null}={}) 
   // Expected rows still need independent positive evidence below.
   // The adverse, event-time and identity checks above still run on every row.
   if(exact.length>1 && exact.length===entries.length) {
-    const first=exact[0], at=rosterClock(first.team,first.player,now);
+    const first=exact[0], at=rosterClock(first.team,first.player,now,first.checkedAt);
     if(["expected","confirmed"].includes(first.team.status) && ["expected","confirmed"].includes(first.player.status) &&
-       Number.isFinite(at) && exact.every(({team,player})=>
+       Number.isFinite(at) && exact.every(({team,player,checkedAt})=>
          sameClub(line.league,team.team_abbr,first.team.team_abbr) &&
          team.status===first.team.status && player.status===first.player.status &&
-         player.role===first.player.role && when(team.updated_at)===when(first.team.updated_at) && rosterClock(team,player,now)===at))
+         player.role===first.player.role && when(team.updated_at)===when(first.team.updated_at) && rosterClock(team,player,now,checkedAt)===at))
       entries.splice(0,entries.length,first);
   } else if(exact.length===1) entries.splice(0,entries.length,exact[0]);
   // A general injury-list entry, return date or projected starter cannot
   // confirm participation. Accept explicit current game-specific clearance.
   const entry=entries.length===1 ? entries[0] : null;
-  const rosterTime=entry?rosterClock(entry.team,entry.player,now):NaN;
+  const rosterTime=entry?rosterClock(entry.team,entry.player,now,entry.checkedAt):NaN;
   if(entry && entry.team.team_abbr && !inMatchup(line,entry.team.team_abbr))
     return {reason:"player_id_conflict",detail:"wrong_matchup"};
   if(entry && line.playerId && String(entry.player.player_id)!==String(line.playerId))
@@ -344,7 +350,7 @@ export function confirmed(line,roster,injuries,now,{officialGameStart=null}={}) 
     }
   }
   if(entries.length!==1) return {reason:entries.length?"ambiguous_player":"availability_unverified",detail:roster?.failure?"lineup_request_failed":!roster?.games?"no_lineup_feed":roster.games.some(g=>String(g.event_id)===String(line.eventId))?"player_not_listed":"game_not_listed"};
-  const {team,player}=entries[0],t=rosterClock(team,player,now);
+  const {team,player,checkedAt}=entries[0],t=rosterClock(team,player,now,checkedAt);
   if(normal(player.player_name)!==normal(line.player)) return {reason:"player_id_conflict"};
   if(line.playerId && String(line.playerId)!==String(player.player_id)) return {reason:"player_id_conflict"};
   if(["inactive","scratch","scratched","out","injured"].includes(player.role)) return {reason:"availability_hold"};
