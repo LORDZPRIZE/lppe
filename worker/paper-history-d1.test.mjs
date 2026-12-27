@@ -726,3 +726,52 @@ test("a corrected archived athlete grade vetoes pending sibling recovery from a 
    assert.equal(latest.find(r=>r.player_id===teammate.playerId).actual,3);
  });
 });
+
+test("retained D1 replay withholds a stale athlete box after an archived correction",async()=>{
+ const {replayCachedFinals}=await import("./nhl-recovery.js");
+ const {retainFinal}=await import("./settled-history.js");
+ const d=db(),at=now+96*3600000;
+ const sibling={...offer,market:"Assists",line:0.5};
+ const teammate={...sibling,playerId:"p2",player:"Other Player"};
+ await archivePaperForecasts(d,{topTen:[offer,sibling,teammate]},now);
+ const corrected={...final,stats:[{...final.stats[0],stat_value:4}]};
+ assert.equal(await archivePaperSettlements(d,corrected,at-1000,settle),1);
+ const old={...final,stats:[...final.stats,{...final.stats[0],stat_type:"assists",stat_value:1},
+   {player_id:teammate.playerId,player_name:teammate.player,stat_type:"assists",stat_value:2}]};
+ const state={};
+ assert.ok(retainFinal(state,old,{...offer,capturedAt:now},at-2000));
+ const kv=new Map([["prop-tracker/v1",state]]);
+ assert.equal(await replayCachedFinals(d,kv,at),1);
+ const rows=d.sqlite.prepare("SELECT player_id,market,result,actual FROM pp_paper_latest_results ORDER BY player_id,market").all();
+ assert.deepEqual(rows.map(r=>[r.player_id,r.market,r.result,r.actual]),[
+  ["p1","Assists",null,null],["p1","Shots on goal","win",4],["p2","Assists","win",2]
+ ]);
+ assert.equal(await replayCachedFinals(d,kv,at+1000),0);
+ d.sqlite.close();
+});
+
+test("retained D1 replay blocks an athlete corrected between the peer read and the insert",async()=>{
+ const {archiveRetainedPaperSettlements}=await import("./paper-history-d1.js");
+ const d=db(),at=now+96*3600000;
+ const sibling={...offer,market:"Assists",line:0.5};
+ const teammate={...sibling,playerId:"p2",player:"Other Player"};
+ await archivePaperForecasts(d,{topTen:[offer,sibling,teammate]},now);
+ const old={...final,stats:[...final.stats,{...final.stats[0],stat_type:"assists",stat_value:1},
+   {player_id:teammate.playerId,player_name:teammate.player,stat_type:"assists",stat_value:2}]};
+ assert.equal(await archivePaperSettlements(d,final,at-2000,settle),1);
+ const corrected={...final,stats:[{...final.stats[0],stat_value:4}]};
+ let insertedCorrection=false;
+ const racing={...d,batch:async stmts=>{
+  if(!insertedCorrection){
+   insertedCorrection=true;
+   assert.equal(await archivePaperSettlements(d,corrected,at-1000,settle),1);
+  }
+  return d.batch(stmts);
+ }};
+ assert.equal(await archiveRetainedPaperSettlements(racing,old,at,settle),1);
+ const rows=d.sqlite.prepare("SELECT player_id,market,result,actual FROM pp_paper_latest_results ORDER BY player_id,market").all();
+ assert.deepEqual(rows.map(r=>[r.player_id,r.market,r.result,r.actual]),[
+  ["p1","Assists",null,null],["p1","Shots on goal","win",4],["p2","Assists","win",2]
+ ]);
+ d.sqlite.close();
+});

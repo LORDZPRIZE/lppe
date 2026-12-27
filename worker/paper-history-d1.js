@@ -4,6 +4,7 @@ import {mappedStat} from "./propline-markets.js";
 import {cachedFinal,validTrackedEvent} from "./settled-history.js";
 import {normal,historyValue,statFor} from "./sport-checks.js";
 import {propModelVersion} from "./prop-validation.js";
+import {hockeyIdentity} from "./nhl-identity.js";
 const probability=p=>Number.isFinite(p)&&p>0&&p<1;
 const timestamp=x=>typeof x==="string"&&Number.isFinite(Date.parse(x));
 const key=(o,model)=>JSON.stringify([o.sport,String(o.eventId),Date.parse(o.eventStart),String(o.playerId),o.market,o.period,o.tier,o.side,o.line,model]);
@@ -47,9 +48,11 @@ export async function archivePaperForecasts(db,board,now){
   const results=await db.batch(chunks(rows,4).map(group=>db.prepare("INSERT INTO pp_paper_forecasts("+forecastColumns+") VALUES "+values(group,20)+" ON CONFLICT(prediction_key) DO NOTHING").bind(...group.flat())));
   return results.reduce((sum,r)=>sum+(r.meta?.changes??0),0);
 }
-export async function archivePaperSettlements(db,box,now,settle,pendingOnly=false,diagnostic=null){
+export const archiveRetainedPaperSettlements=(db,box,now,settle)=>archivePaperSettlements(db,box,now,settle,true,null,true);
+export async function archivePaperSettlements(db,box,now,settle,pendingOnly=false,diagnostic=null,retained=false){
   if(!db||!box||!["final","cancelled","canceled"].includes(box.status)||!box.sport_key||!box.id||
      !timestamp(box.commence_time)||!(Date.parse(box.commence_time)<now))return 0;
+  if(retained&&(box.status!=="final"||!Array.isArray(box.stats)))return 0;
   // This only reuses the exact already-returned box, never calls a provider.
   const event=[box.sport_key,String(box.id),new Date(box.commence_time).toISOString()];
   // Retained final replays can skip athletes absent from the final and scan
@@ -62,12 +65,36 @@ export async function archivePaperSettlements(db,box,now,settle,pendingOnly=fals
     ?await db.prepare(base+" AND result IS NULL AND player_id IN (SELECT value FROM json_each(?)) ORDER BY captured_at,prediction_key LIMIT 5000")
       .bind(...event,JSON.stringify(playerIds)).all()
     :await db.prepare(base+" ORDER BY (result IS NULL) DESC,captured_at,prediction_key LIMIT 1024").bind(...event).all();
+  const blocked=new Set();
+  let revision;
+  if(retained&&results.length){
+    const ids=[...new Set(results.map(r=>r.player_id))];
+    const peerQuery=base+" AND result IS NOT NULL AND period='Full game' AND player_id IN (SELECT value FROM json_each(?)) LIMIT 5001";
+    const {results:peers=[]}=await db.prepare(`WITH peers AS (${peerQuery}),
+      snapshot AS (SELECT COALESCE(MAX(rowid),0) AS revision FROM pp_paper_settlements)
+      SELECT peers.*,snapshot.revision FROM snapshot LEFT JOIN peers ON TRUE`)
+      .bind(...event,JSON.stringify(ids)).all();
+    revision=peers[0]?.revision;
+    if(peers.length>5000||!Number.isSafeInteger(revision))return 0;
+    const labels=new Map(box.stats.filter(s=>s?.player_id!=null).map(s=>[String(s.player_id),normal(s.player_name)]));
+    for(const peer of peers){
+      if(peer.player_id==null)continue;
+      const row=settlementCandidate(peer);
+      const identity=row.sport==="hockey_nhl"?hockeyIdentity(row,box.stats):labels.get(String(row.playerId))===normal(row.player);
+      if(!identity||peer.result==="void"){
+        blocked.add(peer.player_id);
+        continue;
+      }
+      settle(row,box,now);
+      if(row.gradedAt===now&&row.result!=="pending"&&
+        (row.result!==peer.result||(row.actual??null)!==peer.actual))blocked.add(peer.player_id);
+    }
+  }
   const writes=[];
   if(diagnostic)Object.assign(diagnostic,{pending:0,missingPlayer:0,incomplete:0});
   for(const r of results){
-    if(pendingOnly&&r.result!=null)continue;
-    const row={sport:r.sport,league:r.league,eventId:r.event_id,eventStart:r.event_start,playerId:r.player_id,player:r.player,
-      market:r.market,period:r.period,side:r.side,line:r.line,capturedAt:r.captured_at,result:"pending"};
+    if(pendingOnly&&r.result!=null||retained&&(r.period!=="Full game"||blocked.has(r.player_id)))continue;
+    const row=settlementCandidate(r);
     settle(row,box,now);
     if(diagnostic&&r.result==null){
       diagnostic.pending++;
@@ -86,7 +113,11 @@ export async function archivePaperSettlements(db,box,now,settle,pendingOnly=fals
   }
   // Bound each batch, and avoid starving the production tracker if a game has many editions.
   if(!writes.length)return 0;
-  return writeSettlements(db,writes,pendingOnly);
+  return retained?writePendingPeerSettlements(db,writes,revision):writeSettlements(db,writes,pendingOnly);
+}
+function settlementCandidate(r){
+  return {sport:r.sport,league:r.league,eventId:r.event_id,eventStart:r.event_start,playerId:r.player_id,player:r.player,
+    market:r.market,period:r.period,side:r.side,line:r.line,capturedAt:r.captured_at,result:"pending"};
 }
 async function writeSettlements(db,writes,pendingOnly=false){
   if(!writes.length)return 0;
@@ -141,14 +172,14 @@ async function checkCachedLogPeers(db,keys,logs){
   }
   return results[0].revision;
 }
-async function writeCachedLogSettlements(db,writes,revision){
+async function writePendingPeerSettlements(db,writes,revision){
   if(!writes.length)return 0;
   // Materialize decisions before inserting any row from this replay. Reject
   // an athlete whose archive changed between the peer read and this write.
   const sql=`WITH approved AS MATERIALIZED (
     SELECT f.prediction_key,json_extract(c.value,'$[1]') AS graded_at,
       json_extract(c.value,'$[2]') AS actual,json_extract(c.value,'$[3]') AS result,
-      'cached_final_game_log' AS reason
+      json_extract(c.value,'$[4]') AS reason
     FROM json_each(?) c CROSS JOIN pp_paper_forecasts f ON f.prediction_key=json_extract(c.value,'$[0]')
     WHERE NOT EXISTS (SELECT 1 FROM pp_paper_settlements s WHERE s.prediction_key=f.prediction_key)
       AND NOT EXISTS (
@@ -299,12 +330,12 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle,trackerRows=
     const row={sport:r.sport,league:r.league,eventId:r.event_id,eventStart:r.event_start,playerId:r.player_id,player:r.player,
       market:r.market,period:r.period,side:r.side,line:r.line,capturedAt:r.captured_at,result:"pending"};
     const update=match(row,item);if(!update)continue;
-    writes.push([r.prediction_key,now,row.actual,row.result]);
+    writes.push([r.prediction_key,now,row.actual,row.result,"cached_final_game_log"]);
     updates.push(update);
     used.add(event);
     if(writes.length>=120)break;
   }
-  const saved=await writeCachedLogSettlements(db,writes,revision);
+  const saved=await writePendingPeerSettlements(db,writes,revision);
   let usable=updates;
   if(saved!==writes.length)try{
     const confirmed=saved?await confirmedCachedLogWrites(db,writes):new Set();
