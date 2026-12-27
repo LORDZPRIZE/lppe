@@ -23,7 +23,7 @@ export async function onRequestGet({request}) {
   source.hostname="official.nba.com";
   let response;
   try {
-    response=await fetch(source.href,{redirect:"error",signal:AbortSignal.timeout(6000)});
+    response=await globalThis.fetch(source.href,{redirect:"error",signal:AbortSignal.timeout(6000)});
   } catch(error) {
     if(error?.name==="TimeoutError")return unavailable(504,"upstream_timeout");
     return unavailable(502,error?.name==="AbortError"?"upstream_aborted":"upstream_transport");
