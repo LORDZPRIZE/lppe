@@ -305,11 +305,14 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   let recovered=0,logRecovered=0,cachedTrackerRecovered=0,cacheError=false,logUpdates=[];
   // Alternate cache-log recovery with the existing retained-box replay.
   // The same full grading slot is used; no new provider lookup or cooldown.
-  if(grade&&historyDb)try{
+  if(grade)try{
     const turn=state.logReplayTurn??0;
     state.logReplayTurn=(turn+1)%2;
     if(turn===0){
-      const result=await recoverFromGameLogs(historyDb,kv,state.settledHistory,now,settle);
+      const trackerRows=[...fullRows,...topRows,...(state.confidenceStudy?.events??[]).flatMap(e=>[e.baseline,e.challenger])]
+        .filter(r=>r?.playerId&&["pending","unresolved"].includes(r.result)&&r.period==="Full game")
+        .sort((a,b)=>Date.parse(a.eventStart)-Date.parse(b.eventStart)||a.capturedAt-b.capturedAt);
+      const result=await recoverFromGameLogs(historyDb,kv,state.settledHistory,now,settle,trackerRows);
       logRecovered=result.saved;logUpdates=result.updates;recovered+=logRecovered;
       for(const {box,game,retained} of logUpdates)cachedTrackerRecovered+=recoverCachedTrackers(state,box,now,
         (row,box,at)=>settleCachedLog(row,box,at,game,retained,settle));
@@ -317,7 +320,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   }catch{cacheError=true;console.log("Cached game-log grading unavailable");}
   // Retained KV tracker recovery does not depend on an optional D1 binding.
   // Keep the existing one-box replay and only archive to D1 when bound.
-  if(grade&&!logRecovered&&state.settledHistory?.length)try{
+  if(grade&&!logRecovered&&!logUpdates.length&&state.settledHistory?.length)try{
     const games=state.settledHistory;
     const index=(state.replayIndex??0)%games.length;
     state.replayIndex=(index+1)%games.length;

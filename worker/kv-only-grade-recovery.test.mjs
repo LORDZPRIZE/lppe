@@ -30,3 +30,36 @@ test('unbound D1 does not prevent bounded exact cached KV paper-grade recovery',
  assert.deepEqual(kv.state().topTenRows.map(r=>r.result),['win','win','unresolved']);
  assert.equal(second.models.gradingQueue.cachedTrackerRecovered,1);
 });
+
+test('exact cached game logs recover KV-only pending forecasts without corresponding archive rows or provider calls',async()=>{
+ const a=fixture('log-game'),b=fixture('other-log-game',1),c=fixture('third-log-game',2);
+ const settled={...a,kind:'lean',result:'loss',actual:8,gradedAt:now-79*hour};
+ const missing={...a,market:'Rebounds'},wrong={...a,player:'Different Player'};
+ const kv=cache({rows:[settled],topTenRows:[a,b,c,missing,wrong]});
+ const logs=[a,b,c].map((r,i)=>({event_id:r.eventId,commence_time:r.eventStart,status:'final',
+   season_type:'regular',team_abbr:'BOS',stats:{points:14+i}}));
+ let reads=0;
+ const get=kv.get;
+ kv.get=async key=>{
+   if(key==='free-history/v1'){
+     reads++;
+     return [[JSON.stringify([a.sport,'next',a.playerId,'fixtureplayer']),{
+       time:now-1000,log:{sport_key:a.sport,player_id:a.playerId,player_name:a.player,games:logs}}]];
+   }
+   return get(key);
+ };
+ const run=async(at,grade=true)=>{
+   const snap=snapshot(at);
+   await track(kv,snap,()=>assert.fail('unexpected provider read'),at,grade,null,false);
+   return snap.models.gradingQueue;
+ };
+ await run(now,false);assert.equal(reads,0);
+ const first=await run(now);assert.equal(first.cachedTrackerRecovered,2);
+ assert.equal(first.recovered,0);assert.equal(reads,1);
+ assert.equal(kv.state().topTenRows.filter(r=>r.result==='win').length,2);
+ assert.equal(kv.state().rows[0].actual,8);
+ await run(now+1000);
+ const last=await run(now+2000);assert.equal(last.cachedTrackerRecovered,1);
+ assert.deepEqual(kv.state().topTenRows.map(r=>r.result),['win','win','win','unresolved','unresolved']);
+ assert.equal(reads,2);
+});

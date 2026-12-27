@@ -663,3 +663,26 @@ test("cached NBA game log cannot derive an explicitly invalid split for secondar
  }
  assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE market='Offensive rebounds'").get().result,null);
 });
+
+test("an independently recovered rolling log respects already-settled archive corrections",async()=>{
+ const {recoverFromGameLogs}=await import("./paper-history-d1.js");
+ const d=db(),at=now+96*3600000,stamp=at-1000;
+ const row={...offer,result:"unresolved",capturedAt:now};
+ const log={sport_key:offer.sport,player_id:offer.playerId,player_name:offer.player,games:[{
+   event_id:offer.eventId,commence_time:offer.eventStart,team_abbr:"BOS",status:"final",season_type:"regular",stats:{shots_on_goal:3}
+ }]};
+ const key=JSON.stringify([offer.sport,"next",offer.playerId,"fixtureplayer"]);
+ const kv=new Map([["free-history/v1",[[key,{time:stamp,log}]]]]);
+ const run=async()=>recoverFromGameLogs(d,kv,[],at,settle,[row]);
+ let result=await run();
+ assert.equal(result.saved,0);assert.equal(result.updates.length,1);assert.equal(result.updates[0].row.actual,3);
+ await archivePaperForecasts(d,{topTen:[offer]},now);
+ await archivePaperSettlements(d,final,at-2000,settle);
+ result=await run();assert.equal(result.saved,0);assert.equal(result.updates.length,1);
+ const corrected={...final,stats:[{...final.stats[0],stat_value:1}]};
+ await archivePaperSettlements(d,corrected,at-1000,settle);
+ result=await run();assert.equal(result.saved,0);assert.equal(result.updates.length,0);
+ assert.equal(d.sqlite.prepare("SELECT actual FROM pp_paper_latest_results").get().actual,1);
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_settlements").get().n,2);
+ d.sqlite.close();
+});
