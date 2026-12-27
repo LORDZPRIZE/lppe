@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assessOffers,propAvailabilityExpiry} from './prop-evidence.js';
+import {assessOffers,nbaExplicitGameClearance,propAvailabilityExpiry} from './prop-evidence.js';
 const now=Date.parse('2026-12-26T19:00:00Z'),m=60000,iso=delta=>new Date(now+delta).toISOString();
 const offer={player:'Fixture Player',playerId:'odds-athlete',eventId:'odds-game',team:'BOS',opponent:'MIA',eventStart:iso(90*m),observedAt:iso(-m),market:'Points',period:'Full game',line:9.5,sides:[{side:'more',tier:'standard'}]};
 const game={id:'nba-game',start:offer.eventStart,teams:['BOS','MIA']},athlete={id:'55',player:offer.player,team:'BOS',games:[]};
@@ -16,6 +16,25 @@ test('supported NBA game report needs explicit instants for event and source obs
  }
  // A malformed clock cannot manufacture positive proof or erase the hold.
  assert.equal(assessment([report,{...report,updatedAt:naive(report.updatedAt),status:'Out'}]).availableUntil,0);
+});
+test('only a current or undated adverse report for the exact NBA game can veto clearance',()=>{
+ const check=changes=>{
+  const gameReports=[report,{...report,status:'Out',...changes}];
+  const model=assessment(gameReports);
+  const independent=nbaExplicitGameClearance(offer,{schedule:[game],players:[athlete],gameReports},now);
+  return [model.availableUntil,independent?.until??0];
+ };
+ for(const updatedAt of [undefined,'invalid',naive(report.updatedAt),report.updatedAt]){
+  assert.deepEqual(check({updatedAt}),[0,0]);
+ }
+ for(const changes of [
+  {updatedAt:iso(-30*m)}, {updatedAt:iso(m)}, {eventStart:iso(91*m)},
+  {eventStart:naive(game.start)}, {eventStart:undefined},
+  {updatedAt:'invalid',id:'different'}, {updatedAt:'invalid',player:'Different Player'},
+  {updatedAt:'invalid',team:'MIA'}
+ ]){
+  assert.deepEqual(check(changes),[now+25*m,now+25*m],JSON.stringify(changes));
+ }
 });
 test('general availability source and row clocks must all carry explicit timezone',()=>{
  const check=(report,checkedAt)=>propAvailabilityExpiry({checkedAt,reports:[report]},offer.player,'BOS',Date.parse(game.start),now);

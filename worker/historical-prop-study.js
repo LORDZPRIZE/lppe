@@ -1,30 +1,47 @@
 // Retained publication evidence only, not a live board or a recreated historical slate.
 const days=30*86400000;
 const validP=p=>Number.isFinite(p)&&p>0&&p<1;
-const captured=(r,now)=>!!(r.league&&r.sport&&r.eventId&&r.player&&r.market&&
+const captured=(r,now,observed=Date.parse(r.observedAt),start=Date.parse(r.eventStart))=>!!(r.league&&r.sport&&r.eventId&&r.player&&r.market&&
   Number.isFinite(r.line)&&["MORE","LESS"].includes(r.side)&&Number.isFinite(r.capturedAt)&&
-  Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart)&&r.capturedAt<=now&&now-r.capturedAt<days);
-const graded=(r,now)=>["win","loss"].includes(r.result)&&Number.isFinite(r.actual)&&
-  Date.parse(r.eventStart)<r.gradedAt&&r.gradedAt<=now&&
+  observed<=r.capturedAt&&r.capturedAt<start&&r.capturedAt<=now&&now-r.capturedAt<days);
+const graded=(r,now,start=Date.parse(r.eventStart))=>["win","loss"].includes(r.result)&&Number.isFinite(r.actual)&&
+  start<r.gradedAt&&r.gradedAt<=now&&
   (r.actual!==r.line)&&((r.actual>r.line)===(r.side==="MORE"))===(r.result==="win");
-const key=r=>JSON.stringify([r.sport,String(r.eventId),Date.parse(r.eventStart),r.playerId??r.player,r.market,r.period,r.tier,r.line,r.side]);
-const event=r=>JSON.stringify([r.sport,String(r.eventId),Date.parse(r.eventStart)]);
+const key=(r,start=Date.parse(r.eventStart))=>JSON.stringify([r.sport,String(r.eventId),start,r.playerId??r.player,r.market,r.period,r.tier,r.line,r.side]);
+const event=(r,start=Date.parse(r.eventStart))=>JSON.stringify([r.sport,String(r.eventId),start]);
 const sort=(a,b)=>a.capturedAt-b.capturedAt||key(a).localeCompare(key(b));
 export function historicalCoverage(rows,now) {
   const groups=new Map();
-  for(const r of [...rows].filter(r=>captured(r,now)).sort(sort)){
-    const g=groups.get(r.league)??{league:r.league,firstObserved:r.observedAt,lastObserved:r.observedAt,rows:new Map()};
-    if(Date.parse(r.observedAt)<Date.parse(g.firstObserved))g.firstObserved=r.observedAt;
-    if(Date.parse(r.observedAt)>Date.parse(g.lastObserved))g.lastObserved=r.observedAt;
-    const id=key(r),prev=g.rows.get(id);
-    if(!prev||!graded(prev,now)&&graded(r,now))g.rows.set(id,r);
-    groups.set(r.league,g);
+  // Reduce exact sides in one pass. Prefer a valid grade, then the earliest
+  // capture with original input order as the tie-break for the same side.
+  // Observation bounds also preserve the former timestamp/key tie-break.
+  const earlier=(a,b)=>a.row.capturedAt-b.row.capturedAt||a.id.localeCompare(b.id);
+  for(const row of rows){
+    const observed=Date.parse(row.observedAt),start=Date.parse(row.eventStart);
+    if(!captured(row,now,observed,start))continue;
+    const id=key(row,start),settled=graded(row,now,start);
+    const candidate={row,id,start,observed,settled};
+    let group=groups.get(row.league);
+    if(!group){
+      group={first:candidate,last:candidate,sides:new Map()};
+      groups.set(row.league,group);
+    }
+    if(observed<group.first.observed||observed===group.first.observed&&earlier(candidate,group.first)<0)group.first=candidate;
+    if(observed>group.last.observed||observed===group.last.observed&&earlier(candidate,group.last)<0)group.last=candidate;
+    const previous=group.sides.get(id);
+    if(!previous||settled&&!previous.settled||settled===previous.settled&&row.capturedAt<previous.row.capturedAt)
+      group.sides.set(id,candidate);
   }
-  return [...groups.values()].map(({rows,...g})=>{
-    const values=[...rows.values()];
-    return {...g,exactSides:values.length,events:new Set(values.map(event)).size,
-      settled:values.filter(r=>graded(r,now)).length,priced:values.filter(r=>validP(r.consensus)).length,
-      markets:[...new Set(values.map(r=>r.market))].sort()};
+  return [...groups].map(([league,{first,last,sides}])=>{
+    const events=new Set(),markets=new Set();
+    let settled=0,priced=0;
+    for(const candidate of sides.values()){
+      events.add(event(candidate.row,candidate.start));markets.add(candidate.row.market);
+      if(candidate.settled)settled++;
+      if(validP(candidate.row.consensus))priced++;
+    }
+    return {league,firstObserved:first.row.observedAt,lastObserved:last.row.observedAt,
+      exactSides:sides.size,events:events.size,settled,priced,markets:[...markets].sort()};
   }).sort((a,b)=>a.league.localeCompare(b.league));
 }
 // Fixed, versioned shadow study. Each market/side group keeps the first

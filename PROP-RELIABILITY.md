@@ -353,3 +353,11 @@ History/settlement (31–41, 46–54): rejecting contradictory known rebound tot
 ## December 27 — retained research appearance counts
 
 - Reliability items 31–41: retained final-box research excludes ambiguous appearances at the offer's own observation cutoff. Separate exact box receipts remain usable for grading, and clean research history stays available. The combined offline suite passed 789 tests. No additional paid API credits.
+
+## December 27 — ordinary refresh and endpoint reliability
+
+- [Production receipt](https://github.com/LORDZPRIZE/lppe/pull/435#issuecomment-8127815208): the 10:45 PT full refresh failed at the coordinator. NBA retained usable prices from 10:30 and expired NHL prices were withheld. Coverage intermittently hit Cloudflare's resource limit. A 10:47 PT recheck returned HTTP 200 on all five read-only endpoints. Provider-specific cause and full-refresh recovery remain open under items 8–12.
+
+## December 27 — report clocks and coverage processing
+
+- Reliability items 1–5 and 31–41: exact-game NBA reports now apply consistent freshness and identity rules across host time zones. Coverage selects exact sides in one pass and preserves its archive output. A 17.0 MB synthetic archive produced identical results and reduced local processing from 463.8 ms to 135.1 ms including decoding. The complete offline suite passed 791 tests.

@@ -121,6 +121,15 @@ const confirmsAvailability = status => /^(?:available|active|confirmed available
 // Positive availability must identify a real instant, not an implicit local clock.
 const qualifiedReportClock=value=>typeof value==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(value);
 
+export function currentNBAGameReport(report,{start,athleteId,player,club},now) {
+  if(!report||!qualifiedReportClock(report.eventStart)||Date.parse(report.eventStart)!==start)return false;
+  if(qualifiedReportClock(report.updatedAt)&&Number.isFinite(Date.parse(report.updatedAt)))return fresh(report.updatedAt,now);
+  // Without an observation clock, only an exact athlete and game adverse
+  // declaration can affect clearance. Never guess a timezone or freshness.
+  return !!athleteId&&String(report.id??"")===String(athleteId)&&name(report.player)===name(player)&&
+    team(report.team)===club&&riskyAvailabilityStatus(report.status);
+}
+
 export function propAvailabilityExpiry(availability,player,club,gameStart,now) {
   if (!qualifiedReportClock(availability?.checkedAt) || !fresh(availability.checkedAt,now) || !Array.isArray(availability.reports)) return 0;
   const verified = availability.reports.filter(report=>report && name(report.player)===name(player) &&
@@ -222,15 +231,14 @@ export function nbaExplicitGameClearance(offer,context,now) {
   const known=(context.players??[]).filter(p=>p.id&&name(p.player)===athlete&&game.teams.map(team).includes(team(p.team)));
   if(known.length!==1||team(known[0].team)!==club)return null;
   const id=String(known[0].id),start=Date.parse(game.start);
-  const qualified=t=>typeof t==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(t);
-  const reports=(context.gameReports??[]).filter(r=>r&&qualified(r.eventStart)&&Date.parse(r.eventStart)===start&&
+  const reports=(context.gameReports??[]).filter(r=>currentNBAGameReport(r,{start,athleteId:id,player:offer.player,club},now)&&
     (String(r.id??"")===id||name(r.player)===athlete));
   if(reports.some(r=>String(r.id??"")!==id||name(r.player)!==athlete||team(r.team)!==club||
      riskyAvailabilityStatus(r.status)))return null;
   // Never overturn adverse independent injury evidence with a research
   // clearance; the supported model retains its existing separate gates.
   if((context.availability?.reports??[]).some(r=>r&&name(r.player)===athlete&&team(r.team)===club&&riskyAvailabilityStatus(r.status)))return null;
-  const clocks=reports.filter(r=>confirmsAvailability(r.status)&&qualified(r.updatedAt)&&fresh(r.updatedAt,now))
+  const clocks=reports.filter(r=>confirmsAvailability(r.status)&&qualifiedReportClock(r.updatedAt)&&fresh(r.updatedAt,now))
     .map(r=>Date.parse(r.updatedAt));
   const reportUntil=clocks.length?Math.max(...clocks)+ageLimit:0;
   // A complete confirmed five is another independent positive source.
@@ -285,12 +293,11 @@ export function assessOffers(lines,context,now) {
     const injuryStatus=injury?.status ?? "";
     // Game reports carry their own source timestamps. Keep them separate so a
     // positive roster listing cannot supersede a conflicting injury report.
-    // Check all fresh same-game evidence tied to this name OR athlete ID
-    // before narrowing to exact positive reports. Otherwise the narrowing
-    // discards conflicting identities and can leave a false clearance.
-    const relatedReports=(context.gameReports??[]).filter(report=>report &&
-      (String(report.id??"")===row.playerId || name(report.player)===name(offer.player)) &&
-      Date.parse(report.eventStart)===row.start && fresh(report.updatedAt,now));
+    // Check related current evidence before narrowing to exact reports.
+    // An exact adverse declaration also vetoes with an unknown source clock.
+    const evidence={start:row.start,athleteId:row.playerId,player:offer.player,club};
+    const relatedReports=(context.gameReports??[]).filter(report=>currentNBAGameReport(report,evidence,now)&&
+      (String(report.id??"")===row.playerId || name(report.player)===name(offer.player)));
     const gameReports=relatedReports.filter(report=>String(report.id??"")===row.playerId &&
       team(report.team)===club && name(report.player)===name(offer.player));
     const reportIdentityConflict=relatedReports.length!==gameReports.length;

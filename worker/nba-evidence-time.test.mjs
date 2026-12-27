@@ -125,6 +125,13 @@ test("exact independent NBA game report confirms supported and research-only mar
  }
  const held=await read([report,{...report,status:"Out"}]);
  assert.ok(held.every(o=>!o.confirmedUntil&&o.blockers.includes("availability_hold")));
+ const undated=await read([report,{...report,status:"Out",updatedAt:undefined}]);
+ assert.ok(undated.every(o=>!o.confirmedUntil&&o.blockers.includes("availability_hold")));
+ for(const patch of [{updatedAt:iso(-1800000)},{eventStart:iso(60*60000)},
+   {updatedAt:"invalid",id:"other"},{eventStart:scheduledStart.replace(/Z$/,""),updatedAt:"invalid"}]){
+  const rows=await read([report,{...report,status:"Out",...patch}]);
+  assert.ok(rows.every(o=>o.confirmedUntil>now&&!o.blockers.includes("availability_hold")),JSON.stringify(patch));
+ }
  const heldByRoster=await read([report],[],"out");
  assert.ok(heldByRoster.every(o=>!o.confirmedUntil&&o.blockers.includes("availability_hold")));
  const conflicting=await read([report,{...report,id:"competing"}]);
