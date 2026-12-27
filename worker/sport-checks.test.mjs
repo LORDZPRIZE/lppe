@@ -14,13 +14,14 @@ const quotes=["fanduel","draftkings"].flatMap(bookmakerKey=>["MORE","LESS"].map(
   ...line,bookmakerKey,side,americanOdds:side==="MORE"?-180:155,updatedAt:iso(-30000)})));
 const price=consensus(line,priceIndex(quotes,now),now);
 const injuries={status:"ok",observedAt:iso(-1000),records:[]};
+const rosterLine={...line,playerId:"p1"};
 const roster={games:[{event_id:"game",teams:[{team_abbr:"ABC",updated_at:iso(-10000),status:"confirmed",
-  players:[{player_name:"A Player",role:"active",status:"confirmed"}]}]}]};
+  players:[{player_id:"p1",player_name:"A Player",role:"active",status:"confirmed"}]}]}]};
 const log={player_name:"A Player",sport_key:"hockey_nhl",games:Array.from({length:11},(_,i)=>({
   event_id:String(i),team_abbr:"ABC",commence_time:iso((i-9)*86400000),season_type:"regular",status:"final",stats:{shots_on_goal:i<3?1:4}}))};
 test("NHL exact independent prices plus confirmed roster and prior results",()=>{
   assert.equal(price.prices.length,2);
-  const availability=confirmed(line,roster,injuries,now);
+  const availability=confirmed(rosterLine,roster,injuries,now);
   const history=historyCheck(line,log,"hockey_nhl",now,"ABC");
   assert.equal(history.games,9);
   assert.equal(history.windows,4);
@@ -197,11 +198,11 @@ test("a competing same-name roster ID cannot clear a player for that game",()=>{
 });
 
 test("a failed roster response cannot confirm players from its embedded games",()=>{
- assert.ok(confirmed(line,roster,injuries,now).until>now);
+ assert.ok(confirmed(rosterLine,roster,injuries,now).until>now);
  const failed={...roster,failure:"provider_unavailable"};
- assert.equal(confirmed(line,failed,injuries,now).detail,"lineup_malformed");
- assert.equal(confirmed(line,{failure:"provider_unavailable"},injuries,now).detail,"lineup_request_failed");
- assert.equal(confirmed(line,failed,{...injuries,records:[{athlete:line.player,statusCategory:"out"}]},now).reason,"availability_hold");
+ assert.equal(confirmed(rosterLine,failed,injuries,now).detail,"lineup_malformed");
+ assert.equal(confirmed(rosterLine,{failure:"provider_unavailable"},injuries,now).detail,"lineup_request_failed");
+ assert.equal(confirmed(rosterLine,failed,{...injuries,records:[{athlete:line.player,statusCategory:"out"}]},now).reason,"availability_hold");
 });
 
 
@@ -245,7 +246,7 @@ test("fresh team lineup cannot refresh an older or future explicit athlete decla
  const input=stamp=>({games:[{...roster.games[0],teams:[{...roster.games[0].teams[0],
    players:[{...roster.games[0].teams[0].players[0],updated_at:stamp}]}]}]});
  for(const stamp of [iso(-1800000),iso(1000),"2026-12-12T16:59:00"])
-   assert.equal(confirmed(line,input(stamp),injuries,now).reason,"availability_unverified");
- assert.equal(confirmed(line,input(iso(-120000)),injuries,now).until,now+1680000);
- assert.equal(confirmed(line,roster,injuries,now).until,now+1790000);
+   assert.equal(confirmed(rosterLine,input(stamp),injuries,now).reason,"availability_unverified");
+ assert.equal(confirmed(rosterLine,input(iso(-120000)),injuries,now).until,now+1680000);
+ assert.equal(confirmed(rosterLine,roster,injuries,now).until,now+1790000);
 });

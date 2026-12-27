@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {historyCheck} from "./sport-checks.js";
+import {evaluate,historyCheck} from "./sport-checks.js";
 
 const sport="basketball_nba",now=Date.parse("2026-12-01T18:00:00Z");
 const line={sport,league:"NBA",eventId:"next",eventStart:new Date(now+3600000).toISOString(),
@@ -157,4 +157,61 @@ test("invalidating one rolling athlete-market-club segment preserves independent
  assert.equal(run(other,games.slice(0,5)).n,30);
  assert.equal(run(line,games.slice(0,5)),undefined);
  assert.equal(run(line,games).n,30);
+});
+
+test("same-start final IDs cannot complete last-N research windows",()=>{
+  for(const [key,league,market,stats,club] of [
+    ["basketball_nba","NBA","Rebounds",{rebounds:6},"BKN"],
+    ["hockey_nhl","NHL","Shots on goal",{shots_on_goal:4},"NYR"],
+    ["football_nfl","NFL","Receptions",{receptions:4},"KC"]
+  ]){
+    const offer={...line,id:"offer",observedAt:new Date(now).toISOString(),sport:key,league,market};
+    const price={score:.9,prices:[{more:.9},{more:.89}],spread:.01,until:now+600000};
+    const availability={until:now+600000};
+    const run=games=>historyCheck(offer,{sport_key:key,player_id:42,player_name:line.player,games},key,now,club);
+    for(const n of [5,10,15,20]){
+      const sample=rows.slice(0,n-1).map(g=>({...g,team_abbr:club,stats}));
+      const last=sample.at(-1);
+      // Both clocks identify the same instant, despite the different offsets.
+      const alias={...last,event_id:"alternate",commence_time:last.commence_time.replace("18:00:00.000Z","13:00:00-05:00")};
+      assert.ok(!run(sample).rates.some(rate=>rate.n===n),league);
+      assert.ok(!run([...sample,{...alias,event_id:last.event_id}]).rates.some(rate=>rate.n===n),league);
+      for(const colliding of [[...sample,alias],[alias,...sample]]){
+        const result=run(colliding);
+        assert.deepEqual(Object.keys(result).sort(),["rates","reason"],league);
+        assert.equal(result.reason,"conflicting_history",league);
+        assert.ok(!result.rates.some(rate=>rate.n===n),league);
+        if(n===20){
+          assert.deepEqual(result.rates.map(w=>w.n),[5,10,15],league);
+          assert.deepEqual(evaluate(offer,price,availability,result,now),{blockers:["conflicting_history"]},league);
+        }
+      }
+      const clean=run([...sample,{...rows[n-1],team_abbr:club,stats}]);
+      assert.equal(clean.games,n,league);
+      assert.ok(clean.rates.some(rate=>rate.n===n),league);
+      if(n>=10){
+        assert.ok(Number.isFinite(clean.support),league);
+        assert.equal(evaluate(offer,price,availability,clean,now).score,.9,league);
+      }
+    }
+  }
+});
+
+test("same-start final IDs cannot be retained or stitched into cached research windows",()=>{
+  const games=Array.from({length:30},(_,i)=>({...rows[0],event_id:String(i+1),
+    commence_time:new Date(now-(i+1)*86400000).toISOString()}));
+  const alias={...games[7],event_id:"alternate"};
+  const samples=new Map();
+  const run=games=>rollingRates(samples,line,sport,{sport_key:sport,player_id:42,player_name:line.player,games},"BKN",now);
+  assert.equal(run(games).n,30);
+  assert.equal(run([...games.slice(0,8),alias]),undefined);
+  assert.equal(samples.size,0);
+  assert.equal(run(games.slice(0,8)),undefined);
+
+  // A legacy cache with simultaneous finals cannot extend a clean response.
+  const sampleKey=[...samples.keys()][0];
+  const retained=games.slice(0,29).concat(alias).map(g=>[g.event_id,[Date.parse(g.commence_time),6]]);
+  samples.set(sampleKey,retained);
+  assert.equal(run(games.slice(0,8)),undefined);
+  assert.equal(run(games).n,30);
 });

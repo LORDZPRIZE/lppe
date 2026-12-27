@@ -30,6 +30,26 @@ test("minutes restrictions in roster status veto an otherwise confirmed starter"
   assert.ok(check([{...row,status:"Active - no minutes restriction"}]).until>now);
 });
 
+test("a name-only odds outcome cannot inherit positive roster confirmation",async()=>{
+  const {parseSport}=await import("./free-board.js");
+  for(const [league,sport,market,home,away,club,role] of [
+    ["nba","basketball_nba","player_points","Boston Celtics","New York Knicks","BOS","starter"],
+    ["nhl","hockey_nhl","player_saves","Los Angeles Kings","New York Rangers","LAK","starting_goalie"]
+  ]){
+    const event={id:line.eventId,sport_key:sport,commence_time:line.eventStart,home_team:home,away_team:away,
+      bookmakers:[{key:"prizepicks",markets:[{key:market,last_update:at,
+        outcomes:[{name:"Over",description:line.player,point:2.5,dfs_odds_type:"standard"}]}]}]};
+    const [offer]=parseSport([event],league,now).lines;
+    const roster=role=>({games:[{event_id:line.eventId,commence_time:line.eventStart,teams:[{
+      team_abbr:club,updated_at:at,status:"confirmed",players:[{...player,role}]
+    }]}]});
+    assert.deepEqual(confirmed(offer,roster(role),injuries,now),
+      {reason:"availability_unverified",detail:"player_id_missing"},league);
+    assert.ok(confirmed({...offer,playerId:"p"},roster(role),injuries,now).until>now,league);
+    assert.equal(confirmed(offer,roster("scratch"),injuries,now).reason,"availability_hold",league);
+  }
+});
+
 test("a confirmed starter cannot override a different club on an exact player and event report",()=>{
   const report={athlete:line.player,athleteId:"p",eventId:"e",team:"NYK",
     statusCategory:"active",status:"Active",sourceUpdatedAt:at};

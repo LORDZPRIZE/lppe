@@ -341,3 +341,11 @@ History/settlement (31–41, 46–54): rejecting contradictory known rebound tot
 ## December 27 — priority 1 / historical windows / automatic grading evidence
 
 - [Master checklist Dec 27 rolling evidence](LPPE_MASTER_CHECKLIST.md#dec-27--1015-pt-nhl-source-specific-recovery-7): original reliability items 1–10, 31–41 and historical sample coverage remain open pending relevant real outcomes. PRs #428–#430 address contradictory cached club history, explicit roster date conflicts, and exact cached-log rolling grades. The ordinary 10:15 Pacific retry still received zero of seven exact NHL events; no verified props or accuracy gains claimed. Next change targets the documented free date-filtered lineup path using the already-reserved request rather than an additional call. Offline suite 778/778; no paid requests initiated or renumbering. See original 94-item master for release and same-side production receipts; this separate 135-item list remains intact.
+
+## December 27 — targeted board publication
+
+- [PR #433 production receipt](https://github.com/LORDZPRIZE/lppe/pull/433#issuecomment-8127663735) covers reliability items 1–15. A failed supplemental roster-cache read can no longer abort the targeted board publication. The regression preserves known holds and original clocks on fresh offers from other sports. The live Worker ran the tested release at 10:40 PT. The live board at that time still came from the 10:30 refresh with zero verified props. Production failure-path evidence remains pending. No additional paid API credits.
+
+## December 27 — exact player, sample and settlement checks
+
+- Reliability items 1–5 and 31–41 received stricter evidence checks. A name-only odds row cannot inherit direct roster clearance. Conflicting simultaneous final IDs cannot qualify a historical sample. Archived corrections veto contradictory game-log replay before it can settle a sibling. The offline suite passed 787 tests. Production evidence for these scenarios is pending.

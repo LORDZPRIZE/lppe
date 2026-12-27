@@ -1,5 +1,5 @@
 import {splits} from "./prop-insights.js";
-import {normal,historyCheck,evaluate,statFor,historyValue,clubKey} from "./sport-checks.js";
+import {normal,historyCheck,evaluate,statFor,historyValue,clubKey,latestSimultaneousFinal} from "./sport-checks.js";
 
 const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 const key="free-history/v1";
@@ -40,11 +40,15 @@ function rollingResearchWindows(samples,line,sport,log,club,now,allowExtend=true
      log.sport_key!==sport || normal(log.player_name)!==normal(line.player)) return;
   const stat=statFor({...line,sport});
   const k=JSON.stringify([sport,String(line.playerId),normal(line.player),clubKey(line.league,club),line.period,stat]);
-  const prior=samples.get(k)??[],priorIndex=new Map(prior);
+  const saved=samples.get(k)??[];
   // Persist the withdrawal of a stale segment. Merely declining to extend
   // on this scan leaves it available to a later shorter provider response
   // that omits the disputed final.
   const invalidate=()=>{samples.delete(k);};
+  const hasSimultaneousFinal=rows=>Number.isFinite(latestSimultaneousFinal(sport,Array.from(rows,([id,[at]])=>[id,at])));
+  const badPrior=hasSimultaneousFinal(saved);
+  if(badPrior)invalidate();
+  const prior=badPrior?[]:saved,priorIndex=new Map(prior);
   const fresh=new Map(),dnp=new Set(),incomplete=[];
   for(const g of log.games) {
     if(!g||typeof g!=="object")continue;
@@ -71,7 +75,7 @@ function rollingResearchWindows(samples,line,sport,log,club,now,allowExtend=true
   }
   // Only a complete duplicate for the same event and time can fill a gap
   // in the current response. The older rolling cache cannot fill it.
-  if(incomplete.some(([id,t])=>fresh.get(id)?.[0]!==t))return invalidate();
+  if(incomplete.some(([id,t])=>fresh.get(id)?.[0]!==t)||hasSimultaneousFinal(fresh))return invalidate();
   const agrees=(pair,t,v)=>pair?.[0]===t&&pair[1]===v;
   // Even an exact log with fewer than five usable games can withdraw an
   // earlier stat, time or participation observation. It cannot seed or
