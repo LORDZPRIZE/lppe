@@ -50,9 +50,9 @@ export function measurements(rows,now) {
 export function firstPublications(rows) {
   const out=[];
   for(const parent of rows) {
-    const seen=new Set();
+    const seen=new Set(),start=Date.parse(parent.eventStart);
     for(const e of [parent,...(parent.editions??[])].sort((a,b)=>a.capturedAt-b.capturedAt)) {
-      if(seen.has(e.kind)||!(Date.parse(e.observedAt)<=e.capturedAt&&e.capturedAt<Date.parse(parent.eventStart))) continue;
+      if(seen.has(e.kind)||!(Date.parse(e.observedAt)<=e.capturedAt&&e.capturedAt<start)) continue;
       seen.add(e.kind);
       if(e===parent) out.push(parent);
       else out.push({...e,league:parent.league,market:parent.market,player:parent.player,eventId:parent.eventId,

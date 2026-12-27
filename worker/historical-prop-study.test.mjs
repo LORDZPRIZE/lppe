@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
+import {firstPublications} from "./prop-performance.js";
 const start=Date.parse("2026-12-01T12:00Z"),day=86400000,now=start+25*day;
 function row(i,patch={}){
   const at=start+i*3600000;
@@ -11,6 +12,31 @@ test("retained coverage counts actual unique historical sides, not unobserved sp
   const a=row(1),b=row(2,{league:"NFL",sport:"football_nfl",market:"Receptions"});
   const g=historicalCoverage([a,a,b,row(3,{observedAt:new Date(now).toISOString()})],now);
   assert.equal(g.length,2);assert.equal(g.find(x=>x.league==="NBA").exactSides,1);assert.deepEqual(g.find(x=>x.league==="NFL").markets,["Receptions"]);
+});
+test("coverage preserves historical coverage and first-publication tie rules for an unsorted archive",()=>{
+  const at=row(1).capturedAt;
+  const observedAt=new Date(at-1000).toISOString();
+  const observedWithOffset=observedAt.replace("Z","+00:00");
+  const inProgress=row(1,{observedAt,capturedAt:at-500,result:"pending",consensus:.7});
+  const earliestGrade=row(1,{observedAt,capturedAt:at+1,consensus:undefined});
+  const laterGrade=row(1,{observedAt,capturedAt:at+2,consensus:.8});
+  const tiedGrade=row(1,{observedAt,capturedAt:at+1,consensus:.8});
+  const boundary=row(1,{eventId:"g0",observedAt:observedWithOffset,result:"pending",consensus:.5});
+  const expired=row(0,{capturedAt:now-30*day,observedAt:new Date(now-30*day-1).toISOString()});
+  assert.deepEqual(historicalCoverage([laterGrade,earliestGrade,tiedGrade,inProgress,boundary,expired],now),[{
+    league:"NBA",firstObserved:observedAt,lastObserved:observedAt,exactSides:2,events:2,settled:1,priced:1,markets:["Points"]
+  }]);
+  assert.equal(historicalCoverage([laterGrade,boundary,earliestGrade],now)[0].firstObserved,observedWithOffset);
+
+  const parent={...row(1,{kind:"lean",capturedAt:at+4,observedAt}),editions:[
+    {kind:"research",capturedAt:at+3,observedAt,line:11.5,side:"MORE",probability:.6},
+    {kind:"verified",capturedAt:at+2,observedAt,line:10.5,side:"LESS",probability:.7},
+    {kind:"research",capturedAt:at+2,observedAt,line:11.5,side:"MORE",probability:.65},
+    {kind:"verified",capturedAt:at+1,observedAt:new Date(at+2).toISOString(),line:10.5,side:"MORE",probability:.9}
+  ]};
+  assert.deepEqual(firstPublications([parent]).map(r=>[r.kind,r.consensus,r.result]),[
+    ["verified",.7,"win"],["research",.65,"loss"],["lean",.6,"loss"]
+  ]);
 });
 test("walk-forward learns only strictly earlier settlements, retains ungraded first forecasts",()=>{
   const rows=Array.from({length:15},(_,i)=>row(i));

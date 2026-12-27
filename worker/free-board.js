@@ -16,7 +16,7 @@ import {enrich} from "./history-cache.js";
 import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,clubKey,reportClubConflict,eventApplies,rosterPayloadIssue,rosterPlayerHold,officialTipMatches,validRosterDate,rosterScheduleConflict} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {slotHasFreeQuota,latestLiveAvailability,latestLiveAvailabilitySnapshot,PROPLINE_SPORTS} from "./player-availability.js";
-import {assessOffers,team,canonicalPropBook,independentBookPairs,matchingNBAEvent,nbaExplicitGameClearance} from "./prop-evidence.js";
+import {assessOffers,team,canonicalPropBook,independentBookPairs,matchingNBAEvent,nbaExplicitGameClearance,currentNBAGameReport} from "./prop-evidence.js";
 import {readPropResearchFeed} from "./prop-research-feed.js";
 import {exactEvidenceCohort,compareExactEvidence,latestScheduledEvidence} from "./prop-audit.js";
 import {retainedPairs} from "./sport-views.js";
@@ -27,11 +27,13 @@ const fresh=(at,now)=>typeof at==="string" && /(?:Z|[+-]\d\d:\d\d)$/.test(at) &&
 const active=o=>o && !o.suspended_at && !o.suspended && !o.is_suspended && !o.restricted && !o.is_restricted &&
   o.available!==false && !o.is_live && !o.started && (!o.status || ["active","scheduled","open","upcoming","pre"].includes(o.status));
 
-function contextHold(line,holds) {
+function contextHold(line,holds,now) {
+  const athlete={athleteId:line.nbaIdentity?.athleteId,player:line.player,club:line.team};
+  const oddsTime={...athlete,start:Date.parse(line.eventStart)};
+  const officialTime={...athlete,start:Date.parse(line.canonicalStart)};
+  const clubs=[line.homeName,line.awayName].map(team);
   return holds.some(r=>normal(r.player)===normal(line.player)&&
-    (Date.parse(r.eventStart)===Date.parse(line.eventStart)||
-     (line.canonicalStart&&Date.parse(r.eventStart)===Date.parse(line.canonicalStart)&&
-      [line.homeName,line.awayName].map(team).includes(team(r.team)))));
+    (currentNBAGameReport(r,oddsTime,now)||clubs.includes(team(r.team))&&currentNBAGameReport(r,officialTime,now)));
 }
 
 // Retained odds can survive a single-sport refresh, while an independent
@@ -858,7 +860,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
               a.reason!=="availability_unverified"||
               !["lineup_expected","player_not_listed","game_not_listed","no_lineup_feed","lineup_timestamp_stale"].includes(a.detail)||
               injuries?.status!=="ok"||!Array.isArray(injuries.records)||!fresh(injuries.observedAt,at)||
-              row.matchFailure||!row.canonicalStart||contextHold(row,gameHolds))continue;
+              row.matchFailure||!row.canonicalStart||contextHold(row,gameHolds,at))continue;
             const identity=JSON.stringify([row.eventId,row.eventStart,row.playerId,normal(row.player),row.team,row.opponent]);
             const rosterConflict=(roster?.games??[]).filter(g=>String(g.event_id)===String(row.eventId)).some(g=>
               (g.teams??[]).some(t=>(t.players??[]).some(p=>String(p.player_id)===String(row.playerId)&&team(t.team_abbr)!==row.team)));
@@ -910,7 +912,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         }
         if(league==="nba"&&!line.expanded) {
           const extraHolds=[];
-          if(contextHold(line,gameHolds)) extraHolds.push("availability_hold");
+          if(contextHold(line,gameHolds,Date.now())) extraHolds.push("availability_hold");
           const model=assessment?.forecasts?.stats?.[line.sides[0].side];
           if(Number.isFinite(model)&&Number.isFinite(price.score)) offer.modelGap=Math.abs(model-price.score);
           // An independent starter feed can supplement an expected roster,
@@ -983,7 +985,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
           }
         } else {
           Object.assign(offer,evaluate(line,price,availability,null,Date.now()));
-          if(league==="nba"&&contextHold(line,gameHolds)) {
+          if(league==="nba"&&contextHold(line,gameHolds,Date.now())) {
             availability.reason="availability_hold";delete availability.until;
             offer.blockers=[...new Set([...offer.blockers,"availability_hold"])];
             delete offer.confirmedUntil;delete offer.clearance;delete offer.clearanceEvidenceAt;
