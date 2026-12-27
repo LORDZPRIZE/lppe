@@ -110,16 +110,18 @@ export async function loadOfficialNBAReport(now=Date.now(),{read=fetch,decode=de
     onDiagnostic({status,attempts});
     return report;
   };
-  // Share the two free reads between a same-edition transport retry and
-  // the previous edition fallback. Only a 404 can advance to an older report.
-  let at=slot;
+  // Share the two free reads between the same edition on the other NBA
+  // host and the previous edition. Only a 404 can advance to an older report.
+  let at=slot,useOfficialHost=false;
   while(attempts.length<2&&now-at<2*quarter){
-    const attempt={reportAt:new Date(at).toISOString(),status:"fetch_error"};
+    const location=new URL(officialReportLocation(at).url);
+    if(useOfficialHost)location.hostname="official.nba.com";
+    const attempt={reportAt:new Date(at).toISOString(),source:useOfficialHost?"official_nba":"primary",status:"fetch_error"};
     attempts.push(attempt);
     let r;
-    try{r=await read(officialReportLocation(at).url,{redirect:"error",signal:AbortSignal.timeout(6000)});}
+    try{r=await read(location.href,{redirect:"error",signal:AbortSignal.timeout(6000)});}
     catch{
-      if(attempts.length<2)continue;
+      if(attempts.length<2){useOfficialHost=true;continue;}
       return finish(null,attempt.status);
     }
     attempt.httpStatus=r.status;

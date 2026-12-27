@@ -75,23 +75,26 @@ test("official acquisition retains distinct bounded failure stages without grant
  assert.equal(report.publishedAt,new Date(at-900000).toISOString());
 });
 
-test("a transient official report fetch failure retries the same edition within the existing two-read cap",async()=>{
+test("a primary NBA transport failure retries the same edition on the NBA alternate host",async()=>{
  const valid=()=>new Response(pdf(),{headers:{"content-type":"application/pdf"}});
  const requested=[];
+ const primary=officialReportLocation(at).url;
+ const alternate=primary.replace("ak-static.cms.nba.com","official.nba.com");
  let diagnostic;
  const report=await loadOfficialNBAReport(now,{read:async url=>{
   requested.push(url);
   if(requested.length===1)throw new TypeError("temporary transport failure");
   return valid();
  },onDiagnostic:d=>{diagnostic=d;}});
- assert.deepEqual(requested,[officialReportLocation(at).url,officialReportLocation(at).url]);
+ assert.deepEqual(requested,[primary,alternate]);
+ assert.deepEqual(diagnostic.attempts.map(a=>a.source),["primary","official_nba"]);
  assert.deepEqual(diagnostic.attempts.map(a=>a.status),["fetch_error","observed"]);
  assert.equal(report.publishedAt,new Date(at).toISOString());
  assert.equal(officialGameReports(offer,game,athlete,report,now)[0].status,"Available");
 
  for(const statuses of [["failure","failure"],["failure",404],[404,"failure"]]){
   requested.length=0;
-  const secondEdition=statuses[0]===404?at-900000:at;
+  const secondUrl=statuses[0]===404?officialReportLocation(at-900000).url:alternate;
   const missing=await loadOfficialNBAReport(now,{read:async url=>{
    requested.push(url);
    const status=statuses.shift();
@@ -99,6 +102,6 @@ test("a transient official report fetch failure retries the same edition within 
    return new Response(null,{status});
   }});
   assert.equal(missing,null);
-  assert.deepEqual(requested,[officialReportLocation(at).url,officialReportLocation(secondEdition).url]);
+  assert.deepEqual(requested,[primary,secondUrl]);
  }
 });
