@@ -891,3 +891,8 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Detect different final-event IDs sharing a start across retained and current exact logs for the supported team sports. Withdraw the affected rolling segment even during a short withdrawal-only audit; a later sparse response cannot resurrect that disputed segment. A new complete, internally consistent response can rebuild it. No change to verification thresholds, provider requests, or paid credit allocation.
 - Reproduced the defect before the fix; 99 focused offline tests passed afterward, including direct cache and scheduled enrichment regression coverage. Full CI and production evidence remain pending. Original checklist numbering and 9/94 certification unchanged.
+
+## Dec 27 — reject different final IDs at one played start across exact history copies (#25)
+
+- Extend the existing exact-history conflict audit to detect simultaneous played finals with different event IDs across cached copies and targeted retry results in NBA, NHL, and NFL. Withdraw disputed athlete logs and affected assessments before either copy can supply model evidence; retain independent athletes. No extra provider calls, retry slots, or paid credits.
+- Both existing conflict regression cases reproduced the new gap before the change, then passed with exact cache and targeted-retry fixtures. All 99 focused offline tests passed; full CI and production verification pending. Original 94 checklist items and 9/94 certification unchanged.
