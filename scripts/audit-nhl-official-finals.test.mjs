@@ -120,3 +120,9 @@ test("CLI uses real immutable SQLite archive schema, creates private report once
   assert.notEqual(spawnSync(process.execPath,args,{encoding:"utf8"}).status,0);
   assert.deepEqual(JSON.parse(readFileSync(out)),report);
 });
+
+test("same stable athlete with two different forecast names sharing one NHL abbreviation is quarantined",()=>{
+  const r=audit([a(),b(),mkrow("nhl:111","Adam Sample","Points")]);
+  assert.equal(r.counts.ready,0);
+  assert.equal(r.counts.identityConflict,3);
+});
