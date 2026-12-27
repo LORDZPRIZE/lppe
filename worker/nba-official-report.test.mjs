@@ -112,11 +112,14 @@ test("a report transport failure recovers the exact edition through Pages",async
  const relayOrigin="https://pages.example";
  const primary=officialReportLocation(at).url;
  const alternate=primary.replace("ak-static.cms.nba.com","official.nba.com");
- t.mock.method(globalThis,"fetch",async(input,options)=>{
+ t.mock.method(globalThis,"fetch",async function(input,options){
   calls.push(input);
   assert.equal(options.redirect,"error");
   if(input===primary)throw new DOMException("secret transport detail","TimeoutError");
-  if(input===alternate)return new Response(pdf(),{headers:{"content-type":"application/pdf"}});
+  if(input===alternate){
+    assert.equal(this,globalThis,"Pages must preserve the runtime fetch receiver");
+    return new Response(pdf(),{headers:{"content-type":"application/pdf"}});
+  }
   assert.equal(input,relayOrigin+"/api/nba/model?part=injury-report&edition="+at);
   const {onRequestGet}=await import("../functions/api/nba/model.js");
   return onRequestGet({request:new Request(input)});
