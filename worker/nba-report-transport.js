@@ -1,4 +1,14 @@
 // Lightweight report transport shared by the Worker and Pages. No PDF parser dependency.
+export const relayFailureHeader="X-LPPE-NBA-Report-Failure";
+const relayFailures=new Set([
+  "upstream_transport","upstream_timeout","upstream_aborted","upstream_http_error",
+  "invalid_content_type","too_large","missing_body","invalid_signature","body_read_error",
+]);
+export function officialReportRelayFailure(response){
+  if(response.headers.get("X-LPPE-NBA-Report")!=="v1")return;
+  const failure=response.headers.get(relayFailureHeader);
+  return relayFailures.has(failure)?failure:undefined;
+}
 const maxBytes=1024*1024;
 const east=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:true});
 export function reportClockParts(at){
