@@ -1286,6 +1286,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
 const lateNBAKey=snapshot=>"free-board/late-nba-v1/"+snapshot.slot+"/"+snapshot.evidenceMeasuredAt;
 const lateNBAReasons=new Set(["lineup_expected","player_not_listed","game_not_listed","no_lineup_feed","lineup_timestamp_stale"]);
 const lateNBAHolds=new Set(["availability_hold","player_id_conflict","ambiguous_player","refresh_failed","injury_report_unavailable"]);
+const lateNBACheckWindow=75*60000;
 const lateNBAIdentity=o=>JSON.stringify([o.sport,o.eventId,o.eventStart,o.playerId,normal(o.player),o.market,o.period,o.side,o.line,o.observedAt,o.quoteExpiry,
   o.team,o.availabilityContext?.homeName,o.availabilityContext?.awayName,o.availabilityContext?.officialGameStart,
   o.availabilityContext?.nbaIdentity?.eventId,o.availabilityContext?.nbaIdentity?.athleteId]);
@@ -1293,14 +1294,14 @@ const lateNBAIdentity=o=>JSON.stringify([o.sport,o.eventId,o.eventStart,o.player
 // independent recheck. All exclusion counters are aggregate only.
 function lateNBAHistorical(o,now) {
   const start=Date.parse(o.eventStart);
-  return o.league==="NBA"&&o.tier==="standard"&&start>now&&start-now<=75*60000&&
+  return o.league==="NBA"&&o.tier==="standard"&&start>now&&start-now<=lateNBACheckWindow&&
     fresh(o.observedAt,now)&&o.quoteExpiry>now&&retainedPairs(o,now).length>=2&&o.history?.games>=4;
 }
 function lateNBAExclusion(o,now) {
   const m=o.availabilityContext,canonical=Date.parse(m?.officialGameStart),start=Date.parse(o.eventStart);
   if(o.blockers?.some(b=>lateNBAHolds.has(b)))return "adverse_or_conflict";
   if(!o.eventId||!o.playerId||!o.team||!m?.nbaIdentity?.eventId||!m.nbaIdentity.athleteId||!m.homeName||!m.awayName)return "independent_identity_missing";
-  if(!(canonical>now&&canonical-now<=60*60000&&Math.abs(canonical-start)<=15*60000))return "outside_exact_tip_window";
+  if(!(canonical>now&&canonical-now<=lateNBACheckWindow&&Math.abs(canonical-start)<=15*60000))return "outside_exact_tip_window";
   if(!(o.confirmedUntil>now)&&!lateNBAReasons.has(o.rosterIssue))return "other_roster_blocker";
   return null;
 }
