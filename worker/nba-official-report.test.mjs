@@ -170,3 +170,56 @@ test("deployed NBA model dispatch rejects invalid report editions before any ups
    assert.equal(response.headers.get("Cache-Control"),"no-store");
  }
 });
+
+test("failed Pages report receipts distinguish upstream transport and invalid documents",async t=>{
+ t.mock.method(Date,"now",()=>now);
+ const {onRequestGet}=await import("../functions/api/nba/injury-report.js");
+ const relayOrigin="https://pages.example";
+ const primary=officialReportLocation(at).url;
+ const alternate=primary.replace("ak-static.cms.nba.com","official.nba.com");
+ const replies=[
+   new TypeError("private transport detail"),
+   new DOMException("private timeout detail","TimeoutError"),
+   new Response(null,{status:403}),
+   new Response("invalid",{headers:{"content-type":"application/pdf"}}),
+   new Response(new ReadableStream({start(controller){controller.error(new Error("private body detail"));}}),{
+     headers:{"content-type":"application/pdf"}
+   }),
+ ];
+ let upstreamCalls=0;
+ t.mock.method(globalThis,"fetch",async url=>{
+   assert.equal(url,alternate);
+   upstreamCalls++;
+   const reply=replies.shift();
+   if(reply instanceof Error)throw reply;
+   return reply;
+ });
+ for(const [httpStatus,reason] of [[502,"upstream_transport"],[504,"upstream_timeout"],
+   [502,"upstream_http_error"],[502,"invalid_signature"],[502,"body_read_error"]]){
+   let reads=0, diagnostic;
+   const result=await loadOfficialNBAReport(now,{relayOrigin,onDiagnostic:d=>{diagnostic=d;},read:async url=>{
+     reads++;
+     if(url===primary)throw new TypeError("private primary detail");
+     assert.equal(url,relayOrigin+"/api/nba/model?part=injury-report&edition="+at);
+     const response=await onRequestGet({request:new Request(url)});
+     assert.equal(response.headers.get("Cache-Control"),"no-store");
+     assert.equal(await response.clone().text(),"");
+     return response;
+   }});
+   assert.equal(result,null);
+   assert.equal(reads,2);
+   assert.equal(diagnostic.attempts[1].httpStatus,httpStatus);
+   assert.equal(diagnostic.attempts[1].relayFailure,reason);
+   assert.doesNotMatch(JSON.stringify(diagnostic),/private|https/);
+ }
+ assert.equal(upstreamCalls,5);
+ for(const headers of [{"X-LPPE-NBA-Report-Failure":"upstream_transport"},
+   {"X-LPPE-NBA-Report":"v1","X-LPPE-NBA-Report-Failure":"private unexpected detail"}]){
+   let diagnostic;
+   await loadOfficialNBAReport(now,{relayOrigin,onDiagnostic:d=>{diagnostic=d;},read:async url=>{
+     if(url===primary)throw new TypeError("private primary detail");
+     return new Response(null,{status:502,headers});
+   }});
+   assert.equal(diagnostic.attempts[1].relayFailure,undefined);
+ }
+});

@@ -1,7 +1,11 @@
-import {officialReportLocation,readOfficialReportBytes} from "../../../worker/nba-report-transport.js";
+import {officialReportLocation,readOfficialReportBytes,relayFailureHeader} from "../../../worker/nba-report-transport.js";
 
 const quarter=15*60000;
-const unavailable=status=>new Response(null,{status,headers:{"Cache-Control":"no-store","X-LPPE-NBA-Report":"v1"}});
+const unavailable=(status,failure)=>{
+  const headers={"Cache-Control":"no-store","X-LPPE-NBA-Report":"v1"};
+  if(failure)headers[relayFailureHeader]=failure;
+  return new Response(null,{status,headers});
+};
 
 export async function onRequestGet({request}) {
   const url=new URL(request.url),edition=url.searchParams.get("edition"),at=Number(edition),now=Date.now();
@@ -17,18 +21,23 @@ export async function onRequestGet({request}) {
 
   const source=new URL(officialReportLocation(at).url);
   source.hostname="official.nba.com";
+  let response;
   try {
-    const response=await fetch(source.href,{redirect:"error",signal:AbortSignal.timeout(6000)});
-    if(response.status===404)return unavailable(404);
-    const {data}=await readOfficialReportBytes(response);
-    if(!data)return unavailable(502);
-    const seconds=Math.min(60,Math.floor((at+2*quarter-Date.now())/1000));
-    if(seconds<=0)return unavailable(400);
-    const result=new Response(data,{headers:{"Content-Type":"application/pdf","X-LPPE-NBA-Report":"v1","Cache-Control":"public, max-age="+seconds}});
-    try {await cache?.put(key,result.clone());} catch { /* Delivery can proceed without a cached copy. */ }
-    return result;
+    response=await fetch(source.href,{redirect:"error",signal:AbortSignal.timeout(6000)});
   } catch(error) {
-    return unavailable(error?.name==="TimeoutError"?504:502);
+    if(error?.name==="TimeoutError")return unavailable(504,"upstream_timeout");
+    return unavailable(502,error?.name==="AbortError"?"upstream_aborted":"upstream_transport");
   }
+  if(response.status===404)return unavailable(404);
+  if(!response.ok)return unavailable(502,"upstream_http_error");
+  let bytes;
+  try {bytes=await readOfficialReportBytes(response);}
+  catch {return unavailable(502,"body_read_error");}
+  if(!bytes.data)return unavailable(502,bytes.status);
+  const seconds=Math.min(60,Math.floor((at+2*quarter-Date.now())/1000));
+  if(seconds<=0)return unavailable(400);
+  const result=new Response(bytes.data,{headers:{"Content-Type":"application/pdf","X-LPPE-NBA-Report":"v1","Cache-Control":"public, max-age="+seconds}});
+  try {await cache?.put(key,result.clone());} catch { /* Delivery can proceed without a cached copy. */ }
+  return result;
 }
 

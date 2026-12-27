@@ -2,7 +2,7 @@
 // table game date/time, matchup, club and full athlete name. A listed Available
 // designation is positive evidence; absence of an athlete is never evidence.
 import {team,name} from "./prop-evidence.js";
-import {reportClockParts as parts,officialReportLocation,readOfficialReportBytes} from "./nba-report-transport.js";
+import {reportClockParts as parts,officialReportLocation,readOfficialReportBytes,officialReportRelayFailure} from "./nba-report-transport.js";
 export {officialReportLocation,readOfficialReportBytes} from "./nba-report-transport.js";
 const quarter=15*60000;
 const pacificDay=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
@@ -107,6 +107,10 @@ export async function loadOfficialNBAReport(now=Date.now(),{read=fetch,decode=de
       return finish(null,attempt.status);
     }
     attempt.httpStatus=r.status;
+    if(relay&&!r.ok){
+      const failure=officialReportRelayFailure(r);
+      if(failure)attempt.relayFailure=failure;
+    }
     if(r.status===404){attempt.status="not_found";at-=quarter;continue;}
     let result;
     try{result=await readOfficialReportBytes(r);}
