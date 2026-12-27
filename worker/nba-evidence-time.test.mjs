@@ -387,3 +387,37 @@ test("late official NBA hold withdraws an already scored exact side even when ES
  assert.equal((await combinedFeed(f.env,()=>assert.fail(),now+1000)).historyStats.lateNBA.officialHeld,1);
  assert.equal(f.calls.length,1);
 });
+
+test("late NBA checks use the full 75-minute window for an independently matched tip",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const f=nbaFixture([],"expected");t.mock.method(globalThis,"fetch",f.fetch);
+ const result=await collectFreeBoard(f.env,slot,async()=>base,f.storage,null,{only:"nba",oddsOnly:true});
+ const points=result.offers.find(o=>o.market==="Points"&&o.side==="MORE");
+ assert.ok(points);
+ const oddsStart=iso(75*60000),matchedTip=iso(65*60000);
+ f.kv.get("free-roster/v1/basketball_nba").games[0].commence_time=oddsStart;
+ const side=tip=>({...points,eventStart:oddsStart,availabilityContext:{...points.availabilityContext,officialGameStart:tip}});
+ const snapshot={slot,checkedAt:iso(-1000),evidenceMeasuredAt:now-500,offers:[side(matchedTip)]};
+ f.kv.set("free-board/v1",snapshot);
+ let calls=0;
+ const load=async()=>{
+  calls++;
+  return {...base,starters:[],gameReports:[{id:player.id,player:athlete,team:"DEN",eventStart:matchedTip,status:"Active",updatedAt:iso(-2000)}]};
+ };
+ await recheckLateSupplementalNBA(f.env,load,now);
+ assert.equal(calls,1);
+ const output=structuredClone(snapshot.offers);
+ const receipt=await applyLateSupplementalNBA(f.env,snapshot,output,now);
+ assert.equal(receipt.applied.size,1);
+ assert.equal(output[0].confirmedUntil,Math.min(now+1798000,points.quoteExpiry));
+ assert.ok(output[0].blockers.includes("full_reassessment_required"));
+ assert.equal(output[0].score,undefined);
+ const outside={...snapshot,evidenceMeasuredAt:now-400,offers:[side(iso(75*60000+1))]};
+ f.kv.set("free-board/v1",outside);
+ await recheckLateSupplementalNBA(f.env,load,now);
+ assert.equal(calls,1);
+ const excluded=await applyLateSupplementalNBA(f.env,outside,structuredClone(outside.offers),now);
+ assert.equal(excluded.exclusions.outside_exact_tip_window,1);
+ assert.equal(excluded.applied.size,0);
+ assert.equal(f.calls.length,1);
+});
