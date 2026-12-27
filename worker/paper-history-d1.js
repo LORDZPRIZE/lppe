@@ -117,6 +117,59 @@ async function writeSettlements(db,writes,pendingOnly=false){
 // existing player's contradictory box with a less detailed source.
 const eventKey=(sport,id,start)=>JSON.stringify([sport,String(id),start]);
 const playerKey=(event,id)=>JSON.stringify([event,String(id)]);
+async function checkCachedLogPeers(db,keys,logs){
+  // Read the revision cursor in the same SQL snapshot as peer grades, even
+  // when none of these athletes already have a grade. Settlements append.
+  const {results=[]}=await db.prepare(`WITH peers AS (
+    SELECT DISTINCT f.sport,f.league,f.event_id,f.event_start,f.player_id,
+      f.player,f.market,f.period,f.actual,f.result FROM json_each(?) AS c
+    CROSS JOIN pp_paper_latest_results f
+      ON f.sport=json_extract(c.value,'$[0]') AND f.event_id=json_extract(c.value,'$[1]')
+      AND f.event_start=json_extract(c.value,'$[2]') AND f.player_id=json_extract(c.value,'$[3]')
+    WHERE f.period='Full game' AND f.result IS NOT NULL LIMIT 5001
+  ), snapshot AS (
+    SELECT COALESCE(MAX(rowid),0) AS revision FROM pp_paper_settlements
+  ) SELECT peers.*,snapshot.revision FROM snapshot LEFT JOIN peers ON TRUE`).bind(JSON.stringify(keys)).all();
+  if(results.length>5000||!Number.isSafeInteger(results[0]?.revision))return;
+  for(const r of results){
+    const k=playerKey(eventKey(r.sport,r.event_id,Date.parse(r.event_start)),r.player_id),item=logs.get(k);
+    if(!item)continue;
+    const current=historyValue(item.g,{sport:r.sport,league:r.league,market:r.market,period:r.period,
+      playerId:r.player_id,expanded:true},r.sport);
+    if(normal(r.player)!==normal(item.log.player_name)||r.result==="void"||
+      Number.isFinite(current)&&(!Number.isFinite(r.actual)||current!==r.actual))logs.set(k,null);
+  }
+  return results[0].revision;
+}
+async function writeCachedLogSettlements(db,writes,revision){
+  if(!writes.length)return 0;
+  // Materialize decisions before inserting any row from this replay. Reject
+  // an athlete whose archive changed between the peer read and this write.
+  const sql=`WITH approved AS MATERIALIZED (
+    SELECT f.prediction_key,json_extract(c.value,'$[1]') AS graded_at,
+      json_extract(c.value,'$[2]') AS actual,json_extract(c.value,'$[3]') AS result,
+      'cached_final_game_log' AS reason
+    FROM json_each(?) c CROSS JOIN pp_paper_forecasts f ON f.prediction_key=json_extract(c.value,'$[0]')
+    WHERE NOT EXISTS (SELECT 1 FROM pp_paper_settlements s WHERE s.prediction_key=f.prediction_key)
+      AND NOT EXISTS (
+        SELECT 1 FROM pp_paper_forecasts peer JOIN pp_paper_settlements s ON s.prediction_key=peer.prediction_key
+        WHERE peer.sport=f.sport AND peer.event_id=f.event_id AND peer.event_start=f.event_start
+          AND peer.player_id=f.player_id AND peer.period=f.period AND s.rowid>?
+      )
+  ) INSERT INTO pp_paper_settlements(prediction_key,graded_at,actual,result,reason)
+    SELECT prediction_key,graded_at,actual,result,reason FROM approved
+    WHERE TRUE ON CONFLICT(prediction_key,graded_at) DO NOTHING`;
+  const [result]=await db.batch([db.prepare(sql).bind(JSON.stringify(writes),revision)]);
+  return result?.meta?.changes??0;
+}
+async function confirmedCachedLogWrites(db,writes){
+  const {results=[]}=await db.prepare(`SELECT r.prediction_key
+    FROM json_each(?) c CROSS JOIN pp_paper_latest_results r
+      ON r.prediction_key=json_extract(c.value,'$[0]')
+    WHERE r.graded_at=json_extract(c.value,'$[1]') AND r.actual=json_extract(c.value,'$[2]')
+      AND r.result=json_extract(c.value,'$[3]') AND r.reason='cached_final_game_log'`).bind(JSON.stringify(writes)).all();
+  return new Set(results.map(r=>r.prediction_key));
+}
 // Every market credited from an already-retrieved game log must pass both
 // the original log arithmetic and exact box settlement. A synthetic box
 // omits malformed stats; it must not turn a disputed direct value into an
@@ -215,6 +268,22 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle,trackerRows=
     WHERE f.result IS NULL AND f.period='Full game'
     ORDER BY f.event_start,f.captured_at,f.prediction_key LIMIT 1024`)
     .bind(JSON.stringify(candidates)).all():{};
+  // Apply the same archive veto before writing pending D1 grades or returning
+  // rolling updates. A prior live correction can contradict the cached stat
+  // for an athlete even when the prediction being recovered has no grade.
+  let peerKeys,revision;
+  if(db){
+    const pending=new Set(results.map(r=>
+      playerKey(eventKey(r.sport,r.event_id,Date.parse(r.event_start)),r.player_id)));
+    for(const r of trackerRows){
+      if(!r?.playerId||r.period!=="Full game"||!["pending","unresolved"].includes(r.result)||!validTrackedEvent(r,now))continue;
+      pending.add(playerKey(eventKey(r.sport,r.eventId,Date.parse(r.eventStart)),r.playerId));
+    }
+    peerKeys=candidates.filter(([sport,id,start,player])=>pending.has(playerKey(eventKey(sport,id,Date.parse(start)),player)));
+    if(!peerKeys.length)return empty;
+    revision=await checkCachedLogPeers(db,peerKeys,logs);
+    if(revision==null)return empty;
+  }
   const writes=[],updates=[],used=new Set();
   const match=(row,item)=>{
     const stats=Object.entries(item.g.stats).filter(([,v])=>Number.isFinite(v)).map(([stat_type,stat_value])=>({
@@ -230,13 +299,19 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle,trackerRows=
     const row={sport:r.sport,league:r.league,eventId:r.event_id,eventStart:r.event_start,playerId:r.player_id,player:r.player,
       market:r.market,period:r.period,side:r.side,line:r.line,capturedAt:r.captured_at,result:"pending"};
     const update=match(row,item);if(!update)continue;
-    writes.push([r.prediction_key,now,row.actual,row.result,"cached_final_game_log"]);
+    writes.push([r.prediction_key,now,row.actual,row.result]);
     updates.push(update);
     used.add(event);
     if(writes.length>=120)break;
   }
-  const saved=await writeSettlements(db,writes,true);
-  const usable=saved===writes.length?updates:[];
+  const saved=await writeCachedLogSettlements(db,writes,revision);
+  let usable=updates;
+  if(saved!==writes.length)try{
+    const confirmed=saved?await confirmedCachedLogWrites(db,writes):new Set();
+    if(await checkCachedLogPeers(db,peerKeys,logs)==null)return {saved,updates:[]};
+    usable=updates.filter(({row},i)=>confirmed.has(writes[i][0])&&
+      logs.get(playerKey(eventKey(row.sport,row.eventId,Date.parse(row.eventStart)),row.playerId)));
+  }catch{return {saved,updates:[]};}
   // Rolling/KV-only paper forecasts may predate D1 capture, or the D1
   // sibling may already be settled. Independently validate their exact
   // cached player final; D1 write success is not participation evidence.
@@ -253,32 +328,13 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle,trackerRows=
     const update=match(row,item);if(!update)continue;
     independent.push(update);seen.add(k);used.add(event);
   }
-  if(!db||!independent.length)return {saved,updates:[...usable,...independent]};
-  // Unlike a new archived grade, an independent rolling recovery has no
-  // D1 write to reconcile it with a previous correction. A bounded exact
-  // archive read may veto it; a grade never supplies a missing statistic.
-  try{
+  // The write guarded its own athlete tuples. A rolling-only athlete can
+  // acquire a conflicting archive correction during an unrelated write.
+  if(saved&&saved===writes.length&&independent.length)try{
     const keys=independent.map(({row})=>[row.sport,String(row.eventId),new Date(row.eventStart).toISOString(),String(row.playerId)]);
-    const {results:peers=[]}=await db.prepare(`SELECT DISTINCT f.sport,f.league,f.event_id,f.event_start,f.player_id,
-        f.player,f.market,f.period,f.actual,f.result FROM json_each(?) AS c
-      CROSS JOIN pp_paper_latest_results f
-        ON f.sport=json_extract(c.value,'$[0]') AND f.event_id=json_extract(c.value,'$[1]')
-        AND f.event_start=json_extract(c.value,'$[2]') AND f.player_id=json_extract(c.value,'$[3]')
-      WHERE f.period='Full game' AND f.result IS NOT NULL LIMIT 5001`).bind(JSON.stringify(keys)).all();
-    if(peers.length>5000)return {saved,updates:usable};
-    const vetoed=new Set();
-    for(const r of peers){
-      const k=playerKey(eventKey(r.sport,r.event_id,Date.parse(r.event_start)),r.player_id),item=logs.get(k);
-      if(!item)continue;
-      const current=historyValue(item.g,{sport:r.sport,league:r.league,market:r.market,period:r.period,
-        playerId:r.player_id,expanded:true},r.sport);
-      if(normal(r.player)!==normal(item.log.player_name)||r.result==="void"||
-        Number.isFinite(current)&&(!Number.isFinite(r.actual)||current!==r.actual))vetoed.add(k);
-    }
-    return {saved,updates:[...usable,...independent.filter(({row})=>!vetoed.has(playerKey(
-      eventKey(row.sport,row.eventId,Date.parse(row.eventStart)),row.playerId)))]};
-  }catch{
-    // Do not bypass a possibly corrected archive when the scoped read fails.
-    return {saved,updates:usable};
-  }
+    if(await checkCachedLogPeers(db,keys,logs)==null)return {saved,updates:usable};
+    return {saved,updates:[...usable,...independent.filter(({row})=>
+      logs.get(playerKey(eventKey(row.sport,row.eventId,Date.parse(row.eventStart)),row.playerId)))]};
+  }catch{return {saved,updates:usable};}
+  return {saved,updates:[...usable,...independent]};
 }

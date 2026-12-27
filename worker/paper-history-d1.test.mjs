@@ -686,3 +686,43 @@ test("an independently recovered rolling log respects already-settled archive co
  assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_settlements").get().n,2);
  d.sqlite.close();
 });
+
+test("a corrected archived athlete grade vetoes pending sibling recovery from a conflicting cached log",async t=>{
+ const {recoverFromGameLogs}=await import("./paper-history-d1.js");
+ const cases=[
+   {name:"correction exists at peer validation"},
+   {name:"archived sibling is corrected after peer validation",concurrent:true},
+   {name:"rolling-only sibling is corrected during an unrelated archive write",concurrent:true,rollingOnly:true},
+ ];
+ for(const {name,concurrent,rollingOnly} of cases)await t.test(name,async st=>{
+   const d=db(),at=now+8*3600000;
+   st.after(()=>d.sqlite.close());
+   const pending={...offer,side:"LESS"};
+   const teammate={...offer,playerId:"p2",player:"Teammate"};
+   await archivePaperForecasts(d,{topTen:[offer]},now);
+   assert.equal(await archivePaperSettlements(d,final,at-3000,settle),1);
+   const corrected={...final,stats:[{...final.stats[0],stat_value:1}]};
+   if(!concurrent)assert.equal(await archivePaperSettlements(d,corrected,at-2000,settle),1);
+   await archivePaperForecasts(d,{topTen:rollingOnly?[teammate]:[pending,teammate]},now);
+   const entries=[pending,teammate].map(row=>[
+     JSON.stringify([row.sport,"next",row.playerId,row.player.toLowerCase().replaceAll(" ","")]),
+     {time:at-1000,log:{sport_key:row.sport,player_id:row.playerId,player_name:row.player,games:[{
+       event_id:row.eventId,commence_time:row.eventStart,status:"final",season_type:"regular",stats:{shots_on_goal:3}
+     }]}}
+   ]);
+   const kv=new Map([["free-history/v1",entries]]);
+   const target=concurrent?{...d,batch:stmts=>{
+     d.sqlite.prepare(`INSERT INTO pp_paper_settlements
+       SELECT prediction_key,?,1,'loss','official' FROM pp_paper_forecasts WHERE player_id=? AND side='MORE'`)
+       .run(at-1,offer.playerId);
+     return d.batch(stmts);
+   }}:d;
+   const result=await recoverFromGameLogs(target,kv,[],at,settle,[{...pending,capturedAt:now,result:"pending"}]);
+   assert.equal(result.saved,1);
+   assert.deepEqual(result.updates.map(({row})=>row.playerId),[teammate.playerId]);
+   const latest=d.sqlite.prepare("SELECT player_id,side,actual,result FROM pp_paper_latest_results").all();
+   assert.equal(latest.find(r=>r.player_id===offer.playerId&&r.side==="MORE").actual,1);
+   assert.equal(latest.find(r=>r.player_id===offer.playerId&&r.side==="LESS")?.result,rollingOnly?undefined:null);
+   assert.equal(latest.find(r=>r.player_id===teammate.playerId).actual,3);
+ });
+});

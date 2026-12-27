@@ -354,6 +354,10 @@ export function confirmed(line,roster,injuries,now,{officialGameStart=null}={}) 
   if(normal(player.player_name)!==normal(line.player)) return {reason:"player_id_conflict"};
   if(line.playerId && String(line.playerId)!==String(player.player_id)) return {reason:"player_id_conflict"};
   if(["inactive","scratch","scratched","out","injured"].includes(player.role)) return {reason:"availability_hold"};
+  // A matching name can carry an adverse hold, but positive roster proof
+  // requires the same provider athlete ID on the odds and lineup records.
+  if(!line.playerId||!String(line.playerId).trim())
+    return {reason:"availability_unverified",detail:"player_id_missing"};
   if(!team.team_abbr||player.status!=="confirmed"||team.status!=="confirmed" ||
     !["active","starter","starting_goalie","goalie_starter","bench"].includes(player.role) || !(t<=now&&now-t<age))
     return {reason:"availability_unverified",detail:team.status!=="confirmed"||player.status!=="confirmed"?"lineup_expected":!(t<=now&&now-t<age)?"lineup_timestamp_stale":"role_unconfirmed"};
@@ -450,6 +454,18 @@ export function historyValue(g,line,sport) {
   const value=direct??derived;
   return validPropStat(sport,line.market,value)&&(value>=0||signedStat(sport,line.market))?value:undefined;
 }
+// Different IDs at the same start cannot establish distinct appearances
+// for an athlete in these team sports.
+export function latestSimultaneousFinal(sport,events) {
+  if(!["basketball_nba","hockey_nhl","football_nfl"].includes(sport))return -Infinity;
+  const seen=new Map();
+  let latest=-Infinity;
+  for(const [id,at] of events){
+    if(seen.has(at)&&seen.get(at)!==id)latest=Math.max(latest,at);
+    else seen.set(at,id);
+  }
+  return latest;
+}
 export function historyCheck(line,log,sport,now,club) {
   if(log?.player_id && line.playerId && String(log.player_id)!==String(line.playerId)) return {reason:"player_id_conflict"};
   if(log?.sport_key!==sport||normal(log?.player_name)!==normal(line.player)||!Array.isArray(log.games))
@@ -494,17 +510,21 @@ export function historyCheck(line,log,sport,now,club) {
     games.set(id,{value,at,...gameFeatures(g,line)});
   }
   const rows=[...games.values()].sort((a,b)=>a.at-b.at).slice(-30);
-  const all=rows.map(g=>g.value);
-  const values=all.slice(-20);
   // A valid-observation count is not a consecutive last-N window. Only
   // the same final at the same time can fill an observed gap.
-  let gap=-Infinity;
+  const simultaneous=latestSimultaneousFinal(sport,Array.from(games,([id,g])=>[id,g.at]));
+  let gap=simultaneous;
   for(const [id,times] of missing){
     const exact=games.get(id)?.at;
     for(const at of times)if(at!==exact)gap=Math.max(gap,at);
   }
   const consecutive=rows.filter(g=>g.at>gap).map(g=>g.value);
   const rates=splits(consecutive,line.sides[0].side.toUpperCase(),line.line);
+  // Keep descriptive windows wholly after the disputed event. An
+  // ambiguous appearance cannot enter a statistical or approval sample.
+  if(Number.isFinite(simultaneous))return {reason:"conflicting_history",rates};
+  const all=rows.map(g=>g.value);
+  const values=all.slice(-20);
   if(values.length<8) return {reason:"insufficient_games",games:values.length,rates};
   // Rolling-origin forecast error in stat units. Today's line is never used
   // as a historical sportsbook line. Compare a 5-game mean to expanding mean.
