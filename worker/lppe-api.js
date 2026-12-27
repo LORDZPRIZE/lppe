@@ -183,7 +183,7 @@ async function loadPropContext(env,board,{cachedQuotesOnly=false,rotate=false}={
   const focused = plan?.focused??[...matchups].sort((a,b)=>a[1]-b[1] || a[0].localeCompare(b[0])).slice(0,4);
   let officialReportDiagnostic={status:"not_requested",attempts:[]};
   const officialReportPromise=shouldReadOfficialNBAReport(upcoming,now,rotate)?
-    loadOfficialNBAReport(now,{onDiagnostic:result=>{officialReportDiagnostic=result;}}):Promise.resolve(null);
+    loadOfficialNBAReport(now,{relayOrigin:origin,onDiagnostic:result=>{officialReportDiagnostic=result;}}):Promise.resolve(null);
   const requests=["part=0","part=1","availability=1","starters=1"].map(path=>nbaEvidence(path,origin));
   if (cachedQuotesOnly) requests.push(cachedSportsbookLines(env,now));
   else requests.push(boardOffersForOdds(board,now).length ? reusableSportsbookLines(env,board) : Promise.resolve({lines:[]}));
@@ -976,7 +976,7 @@ export default {
       const origin=env.LPPE_EVIDENCE_ORIGIN ?? ORIGIN;
       const latePublished=await recheckLateSupplementalNBA(env,async()=>{
         let officialReportDiagnostic;
-        const [lineups,availability,officialReport]=await Promise.allSettled([nbaEvidence("starters=1",origin),nbaEvidence("availability=1",origin),loadOfficialNBAReport(Date.now(),{onDiagnostic:d=>{officialReportDiagnostic=d;}})]);
+        const [lineups,availability,officialReport]=await Promise.allSettled([nbaEvidence("starters=1",origin),nbaEvidence("availability=1",origin),loadOfficialNBAReport(Date.now(),{relayOrigin:origin,onDiagnostic:d=>{officialReportDiagnostic=d;}})]);
         // Preserve independent acquisition diagnostics even when one free
         // source fails. The downstream proof still requires every existing gate.
         return {starters:lineups.value?.teams,gameReports:lineups.value?.reports,availability:availability.value,officialReport:officialReport.value,

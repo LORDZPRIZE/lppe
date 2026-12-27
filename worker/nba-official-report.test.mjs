@@ -105,3 +105,54 @@ test("a primary NBA transport failure retries the same edition on the NBA altern
   assert.deepEqual(requested,[primary,secondUrl]);
  }
 });
+
+test("a report transport failure recovers the exact edition through Pages",async t=>{
+ t.mock.method(Date,"now",()=>now);
+ const calls=[];
+ const relayOrigin="https://pages.example";
+ const primary=officialReportLocation(at).url;
+ const alternate=primary.replace("ak-static.cms.nba.com","official.nba.com");
+ t.mock.method(globalThis,"fetch",async(input,options)=>{
+  calls.push(input);
+  assert.equal(options.redirect,"error");
+  if(input===primary)throw new DOMException("secret transport detail","TimeoutError");
+  if(input===alternate)return new Response(pdf(),{headers:{"content-type":"application/pdf"}});
+  assert.equal(input,relayOrigin+"/api/nba/injury-report?edition="+at);
+  const {onRequestGet}=await import("../functions/api/nba/injury-report.js");
+  return onRequestGet({request:new Request(input)});
+ });
+ let diagnostic;
+ const report=await loadOfficialNBAReport(now,{relayOrigin,onDiagnostic:d=>{diagnostic=d;}});
+ assert.deepEqual(calls,[primary,relayOrigin+"/api/nba/injury-report?edition="+at,alternate]);
+ assert.deepEqual(diagnostic.attempts.map(a=>a.source),["primary","pages"]);
+ assert.equal(diagnostic.attempts[0].failure,"timeout");
+ assert.doesNotMatch(JSON.stringify(diagnostic),/secret/);
+ assert.equal(report.publishedAt,new Date(at).toISOString());
+ assert.equal(officialGameReports(offer,game,athlete,report,now)[0].status,"Available");
+});
+
+test("the Pages report route bounds the clock and refuses non-PDF or oversized responses",async t=>{
+ t.mock.method(Date,"now",()=>now);
+ const {onRequestGet}=await import("../functions/api/nba/injury-report.js");
+ const read=edition=>onRequestGet({request:new Request("https://pages.example/api/nba/injury-report?edition="+encodeURIComponent(edition))});
+ let calls=0;
+ const wrong=new Response("not a PDF",{headers:{"content-type":"application/pdf"}});
+ const oversized=new Response(pdf(),{headers:{"content-type":"application/pdf","content-length":"1048577"}});
+ const replies=[wrong,oversized,new Response(null,{status:404}),new DOMException("secret","TimeoutError")];
+ t.mock.method(globalThis,"fetch",async url=>{
+  calls++;
+  assert.equal(url,officialReportLocation(at).url.replace("ak-static.cms.nba.com","official.nba.com"));
+  const reply=replies.shift();
+  if(reply instanceof DOMException)throw reply;
+  return reply;
+ });
+ for(const invalid of ["",at+900000,at-1800000,at+1,"https://unrelated.example"]) assert.equal((await read(invalid)).status,400);
+ assert.equal(calls,0);
+ for(const status of [502,502,404,504]){
+  const response=await read(at);
+  assert.equal(response.status,status);
+  assert.equal(response.headers.get("Cache-Control"),"no-store");
+  assert.equal(await response.text(),"");
+ }
+ assert.equal(calls,4);
+});
