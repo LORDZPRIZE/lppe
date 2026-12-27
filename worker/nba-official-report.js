@@ -110,17 +110,20 @@ export async function loadOfficialNBAReport(now=Date.now(),{read=fetch,decode=de
     onDiagnostic({status,attempts});
     return report;
   };
-  // Two public, free requests at most. If the latest report exists but
-  // cannot be parsed, fail closed (never replace it with older status).
-  for(const at of [slot,slot-quarter]){
-    if(now-at>=2*quarter)break;
+  // Share the two free reads between a same-edition transport retry and
+  // the previous edition fallback. Only a 404 can advance to an older report.
+  let at=slot;
+  while(attempts.length<2&&now-at<2*quarter){
     const attempt={reportAt:new Date(at).toISOString(),status:"fetch_error"};
     attempts.push(attempt);
     let r;
     try{r=await read(officialReportLocation(at).url,{redirect:"error",signal:AbortSignal.timeout(6000)});}
-    catch{return finish(null,attempt.status);}
+    catch{
+      if(attempts.length<2)continue;
+      return finish(null,attempt.status);
+    }
     attempt.httpStatus=r.status;
-    if(r.status===404){attempt.status="not_found";continue;}
+    if(r.status===404){attempt.status="not_found";at-=quarter;continue;}
     let result;
     try{result=await bytes(r);}
     catch{attempt.status="body_read_error";return finish(null,attempt.status);}
