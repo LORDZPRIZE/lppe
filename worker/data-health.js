@@ -6,6 +6,9 @@ const timestamp=(v,now)=>typeof v==="string"&&Number.isFinite(Date.parse(v))&&Da
 const safeKey=v=>typeof v==="string"&&/^[a-z0-9_]{1,80}$/i.test(v);
 const success=new Set(["current","no events","no fresh matching lines","no matching PrizePicks lines","prizepicks_markets_reported","no_prizepicks_props_reported","no_events_reported"]);
 const freshness=(at,now)=>!at?"unknown":now-Date.parse(at)<45*minute?"recent":"stale";
+// Attempt state is independent of last successful evidence and never
+// asserts that fresh matching book quotes actually exist.
+const evidenceState=(at,ok,now)=>!at?"not_observed":freshness(at,now)==="stale"?"stale":ok?"checked":"failed";
 // The collector stores fixed status phrases. Surface only allowlisted
 // categories and an exact HTTP code, never arbitrary provider/error text.
 const oddsFailureStatuses=new Set(["cooldown","unexpected odds format","evidence unavailable","collector failed","unavailable",
@@ -60,7 +63,8 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
     const lastSuccessfulAt=last?.checkedAt??null;
     const byKind=latest.get(sport)??{};
     byKind[kind]={sport,kind,checkedAt,lastSuccessfulAt,providerResult:success.has(row.status)?row.status:"failed",
-      status:success.has(row.status)?"checked":"failed",freshness:freshness(lastSuccessfulAt,now)};
+      status:success.has(row.status)?"checked":"failed",freshness:freshness(lastSuccessfulAt,now),
+      evidenceState:evidenceState(checkedAt,success.has(row.status),now)};
     // Only expose fixed categories from the latest failed odds attempt.
     // Never forward cached exception text or arbitrary object fields.
     if(kind==="odds"&&!success.has(row.status))Object.assign(byKind[kind],oddsFailure(row.status));
@@ -112,17 +116,28 @@ export async function dataHealth(env,expectedSports,now=Date.now()){
   }
   const rotationCheck=[...explorationPlan,"reserved","reservation_failed","targeted","slot_unavailable","collector_failure","cooldown","quota_unconfirmed"].includes(board?.rotationCheck)?board.rotationCheck:null;
   const sgoStatuses=new Set(["matched","no_new_pairs","no_unique_event","free_quota_unconfirmed_or_low","unavailable"]);
-  const lastSGO=[board?.lastSportsGameOdds,target?.lastSportsGameOdds,
-    board?.historyStats?.sportsGameOdds&&{...board.historyStats.sportsGameOdds,checkedAt:captured}]
-    .filter(r=>timestamp(r?.checkedAt,now)&&(sgoStatuses.has(r.status)||/^http_[1-5]\d{2}$/.test(r.status??"")))
-    .sort((a,b)=>Date.parse(b.checkedAt)-Date.parse(a.checkedAt))[0];
+  const validSGO=r=>timestamp(r?.checkedAt,now)&&(sgoStatuses.has(r.status)||/^http_[1-5]\d{2}$/.test(r.status??""));
+  // An explicitly timed receipt outranks the legacy board-derived timestamp.
+  // A later board publication must not make an old attempt appear new.
+  const receipts=[board?.lastSportsGameOdds,target?.lastSportsGameOdds].filter(validSGO);
+  const legacy=board?.historyStats?.sportsGameOdds&&{...board.historyStats.sportsGameOdds,checkedAt:captured};
+  if(!receipts.length&&validSGO(legacy))receipts.push(legacy);
+  receipts.sort((a,b)=>Date.parse(b.checkedAt)-Date.parse(a.checkedAt));
+  const lastSGO=receipts[0];
+  const sgoSuccess=r=>["matched","no_new_pairs","no_unique_event"].includes(r?.status);
+  const lastSuccessfulAt=receipts.find(sgoSuccess)?.checkedAt??null;
   const provider={configured:Boolean(env.SPORTSGAMEODDS_API_KEY),status:lastSGO?.status??"not_observed",
     checkedAt:lastSGO?.checkedAt??null,freshness:freshness(lastSGO?.checkedAt,now),
+    lastSuccessfulAt,successFreshness:freshness(lastSuccessfulAt,now),
+    evidenceState:evidenceState(lastSGO?.checkedAt,sgoSuccess(lastSGO),now),
     ...(lastSGO&&safeKey(lastSGO.league)?{league:lastSGO.league}:{}),
     ...(Number.isSafeInteger(lastSGO?.exactPairs)&&lastSGO.exactPairs>=0?{exactPairs:lastSGO.exactPairs}:{})};
+  const lastOddsAttemptAt=sports.map(r=>r.odds?.checkedAt).filter(Boolean).sort((a,b)=>Date.parse(a)-Date.parse(b)).at(-1)??null;
+  const oddsEvidence={checked:0,failed:0,stale:0,not_observed:0};
+  for(const sport of sports)oddsEvidence[sport.odds?.evidenceState??"not_observed"]++;
   const freshestOdds=sports.map(r=>r.odds?.lastSuccessfulAt).filter(Boolean).sort((a,b)=>Date.parse(a)-Date.parse(b)).at(-1)??null;
   // "Recent check" does not imply current quotes for every sport.
   return {lastFullFailure,providers:{propLine:{configured:Boolean(env.PROPLINE_API_KEY),lastSuccessfulOddsCheckAt:freshestOdds,
-      freshness:freshness(freshestOdds,now)},sportsGameOdds:provider},source:"cache_only",targetCheckedAt:timestamp(target?.checkedAt,now),targetFeed:explorationPlan.includes(target?.rotationCheck)?target.rotationCheck:null,rotationCheck,checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:boardFreshness},sports,tracking,quota:{freeHeadroom:freeQuota},history:{status:history}};
+      freshness:freshness(freshestOdds,now),lastOddsAttemptAt,oddsEvidence},sportsGameOdds:provider},source:"cache_only",targetCheckedAt:timestamp(target?.checkedAt,now),targetFeed:explorationPlan.includes(target?.rotationCheck)?target.rotationCheck:null,rotationCheck,checkedAt:new Date(now).toISOString(),cache:{status:cacheStatus,boardCheckedAt:captured,freshness:boardFreshness},sports,tracking,quota:{freeHeadroom:freeQuota},history:{status:history}};
 }
 
