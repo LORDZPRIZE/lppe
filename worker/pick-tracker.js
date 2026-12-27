@@ -16,6 +16,7 @@ import {validateHistory,attachValidation,propModelVersion} from "./prop-validati
 import {lastLines,compareModels} from "./board-review.js";
 import {audit,assists} from "./prop-insights.js";
 import {normal,statFor,historyValue} from "./sport-checks.js";
+import {latestScheduledEvidence} from "./prop-audit.js";
 import {publishPicks} from "./prop-research-feed.js";
 import {paperForecastRows,archivePaperForecasts,archivePaperSettlements,recoverFromGameLogs} from "./paper-history-d1.js";
 const key="prop-tracker/v1",hour=3600000;
@@ -256,6 +257,8 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
       state.confidenceStudy.events=state.confidenceStudy.events.filter(r=>now-r.capturedAt<30*24*hour);
     } catch {console.log("Confidence paper archive unavailable");}
   }
+  const receipt=latestScheduledEvidence(snapshot,state.lastScheduledEvidenceComparison,now);
+  if(receipt)state.lastScheduledEvidenceComparison=receipt;
   state.coverageLedger=snapshot.coverageLedger=mergeCoverage(state.coverageLedger,snapshot.coverageChecks);
   const board=capture(state,snapshot,now);
   if(historyDb && snapshot.offers?.length)try{

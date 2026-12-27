@@ -147,3 +147,14 @@ export function compareExactEvidence(before,after){
     baselineHistoryWindows:totals(before),currentHistoryWindows,
     historyWindows:Object.fromEntries(historyWindows.map(n=>[n,transitions("history"+n)]))};
 }
+
+// A historical receipt is aggregate-only and never authorizes a live side.
+// Select by measurement time, not by when a cache reader happened to run.
+export function latestScheduledEvidence(snapshot,archived,now){
+  const current={boardCheckedAt:snapshot?.checkedAt,comparison:snapshot?.evidenceComparison};
+  const valid=r=>r?.comparison?.scope==="scheduled_supplemental_exact_two_book_standard_sides"&&
+    ["compared","baseline_only"].includes(r.comparison.status)&&
+    Number.isSafeInteger(r.comparison.afterAt)&&
+    typeof r.boardCheckedAt==="string"&&Date.parse(r.boardCheckedAt)<=r.comparison.afterAt&&r.comparison.afterAt<=now;
+  return [current,archived].filter(valid).sort((a,b)=>b.comparison.afterAt-a.comparison.afterAt)[0]??null;
+}
