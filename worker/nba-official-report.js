@@ -2,7 +2,9 @@
 // table game date/time, matchup, club and full athlete name. A listed Available
 // designation is positive evidence; absence of an athlete is never evidence.
 import {team,name} from "./prop-evidence.js";
-const quarter=15*60000,maxBytes=1024*1024;
+import {reportClockParts as parts,officialReportLocation,readOfficialReportBytes} from "./nba-report-transport.js";
+export {officialReportLocation,readOfficialReportBytes} from "./nba-report-transport.js";
+const quarter=15*60000;
 const pacificDay=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 // Only the scheduled collector may retrieve this free public document.
 // The fetch window is independent of the 30-minute proof age and exact
@@ -13,15 +15,6 @@ export function shouldReadOfficialNBAReport(upcoming,now,rotate){
     return o.league==="NBA"&&typeof o.eventStart==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(o.eventStart)&&
       start>now&&start-now<=120*60000&&pacificDay.format(start)===pacificDay.format(now);
   });
-}
-const east=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:true});
-function parts(at){
-  return Object.fromEntries(east.formatToParts(at).filter(p=>p.type!=="literal").map(p=>[p.type,p.value]));
-}
-export function officialReportLocation(at){
-  const p=parts(at),date=p.year+"-"+p.month+"-"+p.day;
-  return {url:"https://ak-static.cms.nba.com/referee/injury/Injury-Report_"+date+"_"+p.hour+"_"+p.minute+p.dayPeriod+".pdf",
-    header:"Injury Report: "+p.month+"/"+p.day+"/"+p.year.slice(-2)+" "+p.hour+":"+p.minute+" "+p.dayPeriod};
 }
 const exactDate=s=>/^\d{2}\/\d{2}\/\d{4}$/.test(s)&&Number.isFinite(Date.parse(s));
 function textRows(items){
@@ -73,19 +66,6 @@ export function parseOfficialNBAReport(pages,at){
   }
   return {publishedAt:new Date(at).toISOString(),rows};
 }
-export async function readOfficialReportBytes(response) {
-  if(!response.ok)return {status:"http_error"};
-  if(!/^application\/pdf\b/i.test(response.headers.get("content-type")??""))return {status:"invalid_content_type"};
-  if(Number(response.headers.get("content-length"))>maxBytes)return {status:"too_large"};
-  if(!response.body)return {status:"missing_body"};
-  const reader=response.body.getReader(),chunks=[];let n=0;
-  try{
-    for(;;){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>maxBytes){await reader.cancel();return {status:"too_large"};}chunks.push(value);}
-  }finally{reader.releaseLock();}
-  const data=new Uint8Array(n);let offset=0;
-  for(const c of chunks){data.set(c,offset);offset+=c.length;}
-  return data[0]===37&&data[1]===80&&data[2]===68&&data[3]===70?{data}:{status:"invalid_signature"};
-}
 export async function decodeOfficialNBAReport(data,at){
   const {getDocument}=await import("pdfjs-serverless");
   const loading=getDocument({data,useSystemFonts:false,isEvalSupported:false,disableFontFace:true,enableXfa:false,disableAutoFetch:true,disableStream:true});
@@ -115,7 +95,7 @@ export async function loadOfficialNBAReport(now=Date.now(),{read=fetch,decode=de
   let at=slot,useOfficialHost=false;
   while(attempts.length<2&&now-at<2*quarter){
     const relay=useOfficialHost&&relayOrigin;
-    const location=relay?new URL("/api/nba/injury-report?edition="+at,relayOrigin):new URL(officialReportLocation(at).url);
+    const location=relay?new URL("/api/nba/model?part=injury-report&edition="+at,relayOrigin):new URL(officialReportLocation(at).url);
     if(useOfficialHost&&!relay)location.hostname="official.nba.com";
     const attempt={reportAt:new Date(at).toISOString(),source:relay?"pages":useOfficialHost?"official_nba":"primary",status:"fetch_error"};
     attempts.push(attempt);
@@ -159,3 +139,4 @@ export function officialGameReports(offer,game,athlete,report,now){
   return [{id:String(athlete.id),player:athlete.player,team:team(athlete.team),eventStart:game.start,
     status:positive?"Available":"Questionable",updatedAt:report.publishedAt,source:"NBA official report"}];
 }
+
