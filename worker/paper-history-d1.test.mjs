@@ -775,3 +775,27 @@ test("retained D1 replay blocks an athlete corrected between the peer read and t
  ]);
  d.sqlite.close();
 });
+
+test("settled entry-study legs cannot displace an occupied pending grading lookup",async()=>{
+ const {track}=await import("./pick-tracker.js");
+ const {identity,studyKey}=await import("./entry-study.js");
+ const hour=3600000,at=now+48*hour;
+ for(const grade of ["win","loss","push","void","pending","unresolved","saved"]){
+   const d=db();
+   try{
+     const primary={...offer,eventId:"regular",observedAt:iso(40*hour),eventStart:iso(41*hour),quoteExpiry:at};
+     const leg={...offer,eventId:"older-entry",eventStart:iso(18*hour),capturedAt:now,
+       result:grade==="saved"?"pending":grade};
+     await archivePaperForecasts(d,{topTen:[primary]},at-8*hour);
+     const state={rows:[],gradeTurn:1,logReplayTurn:1,
+       entryGrades:grade==="saved"?{[identity(leg)]:"loss"}:{}};
+     const kv=new Map([["prop-tracker/v1",state],[studyKey,[{books:[leg],probability:[leg]}]]]);
+     kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+     const calls=[],snap={offers:[],checkedAt:new Date(at).toISOString()};
+     await track(kv,snap,path=>{calls.push(path);return null;},at,true,d,true);
+     const pending=["pending","unresolved"].includes(grade);
+     assert.deepEqual(calls,["hockey_nhl/events/"+(pending?"older-entry":"regular")+"/stats"],grade);
+     assert.equal(snap.models.gradingQueue.dueEvents,pending?2:1,grade);
+   }finally{d.sqlite.close();}
+ }
+});
