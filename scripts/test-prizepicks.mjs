@@ -486,7 +486,7 @@ test("matchup history reads only the selected upcoming teams and includes four c
       const parsed=new URL(url), id=parsed.searchParams.get("event");
       if (!id) return Response.json({events});
       summaries.push(id);
-      return Response.json({boxscore:{players:[{team:{abbreviation:"BOS"},statistics:[{
+      return Response.json({header:{id,competitions:[{status:{type:{completed:true}}}]},boxscore:{players:[{team:{abbreviation:"BOS"},statistics:[{
         keys:["minutes","points","rebounds","assists","threePointFieldGoalsMade-threePointFieldGoalsAttempted"],
         athletes:[{starter:true,athlete:{id:"123",displayName:"Player"},stats:["30","27","4","3","1-4"]}]
       }]}]}});

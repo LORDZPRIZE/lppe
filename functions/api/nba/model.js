@@ -154,7 +154,7 @@ async function recentNBA(request, now, part, matchup = null) {
   const target=new URL(request.url).searchParams.get("slateDate");
   const day=dfs && [nbaDate(now),nbaDate(now+86400000)].includes(target) ? target : null;
   const scope = dfs ? (older?"dfs-history-v2-":"dfs-v3-")+(day??"all") : matchup ? "matchup/"+matchup : part ?? "all";
-  const cachePath = (dfs?"model-v15/":"model-v16/") + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + scope;
+  const cachePath = (dfs?"model-v17/":"model-v18/") + nbaDate(now) + "/" + encodeURIComponent(today) + "/" + encodeURIComponent(through) + "/" + scope;
   return cachedNBA(request,cachePath,900,async () => {
     const scoreboards = batch => Promise.allSettled(batch.map(date => getJson(espnNBA + "/scoreboard?dates=" + date)));
     const boards = await scoreboards(matchup ? dates.slice(0,20) : dates);
@@ -208,6 +208,13 @@ async function recentNBA(request, now, part, matchup = null) {
       await Promise.all(games.slice(offset,offset+6).map(async (game,index) => {
         try {
           const summary=await getJson(espnNBA + "/summary?event=" + encodeURIComponent(game.id));
+          // Validate before any model, research, profile or DFS ingestion.
+          // A provider can successfully return the wrong game or an unfinished
+          // summary; the scoreboard label alone does not establish its identity.
+          if(String(summary.header?.id)!==String(game.id)||
+             summary.header?.competitions?.[0]?.status?.type?.completed!==true){
+            partial=true;return;
+          }
           const rows = playerBoxScores(summary,dfs);
           if(!dfs)research.set(game.id,researchGame(summary,game,rows));
           if(matchup && offset+index>=18)return; // No research extension enters the model or profiles.

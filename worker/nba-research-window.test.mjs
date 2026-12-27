@@ -11,7 +11,7 @@ const game=(i)=>({date:iso(now+3600000-i*day),id:String(100+i),season:{type:2},
  status:{type:{state:i?"post":"pre",completed:!!i}},competitions:[{competitors:teams.map(abbreviation=>({team:{abbreviation}}))}]});
 const games=Array.from({length:13},(_,i)=>game(i));
 const player={id:"p",player:"Fixture Player",team:"BOS"};
-const source=async(t,{gap=0,unknown=0,dnp=0,missingDay=0}={})=>{
+const source=async(t,{gap=0,unknown=0,dnp=0,missingDay=0,wrongEvent=0,nonFinal=0,dfs=false}={})=>{
  t.mock.timers.enable({apis:["Date"],now});
  const old=globalThis.caches;globalThis.caches={default:{match:async()=>null,put:async()=>{}}};t.after(()=>{globalThis.caches=old});
  let calls=0;
@@ -25,17 +25,19 @@ const source=async(t,{gap=0,unknown=0,dnp=0,missingDay=0}={})=>{
    }
    const id=u.searchParams.get("event"),i=Number(id)-100;
    if(i===gap)return new Response("",{status:502});
-   const athlete={athlete:{id:"p",displayName:player.player},starter:true,stats:["30",String(i),"3","2","1-3"]};
+   const athlete={athlete:{id:"p",displayName:player.player},starter:true,stats:["30",String(i===wrongEvent||i===nonFinal?999:i),"3","2","1-3","1","1","1"]};
    if(i===dnp)athlete.didNotPlay=true;
-   const other={athlete:{id:"other",displayName:"Other Player"},starter:true,stats:["30","10","3","2","1-3"]};
-   return Response.json({header:{id,competitions:[{status:{type:{completed:true}}}]},
-     boxscore:{players:[{team:{abbreviation:"BOS"},statistics:[{keys:["minutes","points","rebounds","assists","threePointFieldGoalsMade-threePointFieldGoalsAttempted"],
+   const other={athlete:{id:"other",displayName:"Other Player"},starter:true,stats:["30","10","3","2","1-3","1","1","1"]};
+   return Response.json({header:{id:i===wrongEvent?"wrong":id,competitions:[{status:{type:{completed:i!==nonFinal}}}]},
+     boxscore:{players:[{team:{abbreviation:"BOS"},statistics:[{keys:["minutes","points","rebounds","assists","threePointFieldGoalsMade-threePointFieldGoalsAttempted","steals","blocks","turnovers"],
        athletes:i===unknown?[other]:[athlete,other]}]}]}});
  });
- const response=await onRequestGet({request:new Request("https://lppe.pages.dev/api/nba/model?matchup=BOS-NYK")});
+ const response=await onRequestGet({request:new Request("https://lppe.pages.dev/api/nba/model?"+(dfs?"dfs=1":"matchup=BOS-NYK"))});
  assert.equal(response.status,200);
- const result=(await response.json()).players.find(p=>p.id==="p");assert.ok(result);
- assert.ok(calls<=40);
+ const data=await response.json();
+ const result=data.players.find(p=>p.id==="p");assert.ok(result);
+ assert.ok(calls<=(dfs?48:40));
+ if(dfs)result.dfsGames=data.dfs.find(p=>p.id==="p").games;
  return result;
 };
 
@@ -44,6 +46,21 @@ test("an existing targeted NBA request exposes all validated completed observati
  assert.equal(p.games.length,6);
  assert.equal(p.researchGames.length,12);
  assert.deepEqual(p.researchGames.map(g=>g.values[0]),Array.from({length:12},(_,i)=>i+1));
+});
+test("wrong-event and non-final NBA summaries cannot enter the short model or research history",async t=>{
+ for(const options of [{wrongEvent:1},{nonFinal:1}])await t.test(JSON.stringify(options),async child=>{
+  const p=await source(child,options);
+  assert.deepEqual(p.games.map(g=>g.values[0]),[2,3,4,5,6,7]);
+  assert.equal(p.researchGames.length,0);
+ });
+});
+
+test("DFS history also excludes wrong-event and non-final summaries",async t=>{
+ for(const options of [{wrongEvent:1,dfs:true},{nonFinal:1,dfs:true}])await t.test(JSON.stringify(options),async child=>{
+  const p=await source(child,options);
+  assert.deepEqual(p.games.map(g=>g.values[0]),[2,3,4,5,6,7]);
+  assert.deepEqual(p.dfsGames.map(g=>g.fd),[2,3,4,5,6,7].map(points=>points+1.2*3+1.5*2+3*2-1));
+ });
 });
 test("research stops before an unknown, missing final or scoreboard gap; an explicit DNP is excluded without bridging unknowns",async t=>{
  for(const [options,expected] of [[{gap:7},6],[{unknown:7},6],[{missingDay:7},6],[{dnp:4},11]]){
