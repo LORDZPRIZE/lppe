@@ -73,3 +73,34 @@ test("NHL exact event and athlete cannot clear a third club in current or exact 
  assert.equal(confirmed({...offer,awayName:undefined},roster("LAK"),injuries,now).until,undefined);
  assert.equal(confirmed({...offer,awayName:"LA"},roster("LAK"),injuries,now).until,undefined);
 });
+
+test("an exact NHL event ID with explicitly incompatible roster date cannot confirm or count as a matched game",async()=>{
+ const {rosterObservation,targetedEvidence}=await import("./free-board.js");
+ const dayNow=Date.parse("2026-12-27T18:00:00Z"),checkedAt=new Date(dayNow-1000).toISOString();
+ const offer={...line,sport:"hockey_nhl",league:"NHL",eventStart:"2026-12-27T19:00:00Z",
+   team:"LAK",opponent:"NYR",homeName:"Los Angeles Kings",awayName:"New York Rangers",
+   tier:"standard",market:"Shots on goal",side:"MORE",line:2.5,reference:.53,books:2,sides:[{tier:"standard"}]};
+ const roster=patch=>({games:[{event_id:offer.eventId,game_date:"2026-12-27",teams:[{
+   team_abbr:"LAK",updated_at:checkedAt,status:"confirmed",players:[{...player,role:"active"}]}],...patch}]});
+ const injuries={status:"ok",observedAt:checkedAt,records:[]};
+ for(const patch of [{game_date:"2026-12-26"},{game_date:"2026-12-28"},{game_date:"2026-02-30"},
+   {game_date:"2026-12-26",commence_time:offer.eventStart}]){
+   const payload=roster(patch);
+   assert.equal(confirmed(offer,payload,injuries,dayNow).detail,"event_date_conflict");
+   const receipt=rosterObservation([offer],payload,true,dayNow-1000);
+   assert.equal(receipt.matchedEvents,0);assert.equal(receipt.timeConflicts,1);assert.equal(receipt.dateConflicts,1);
+ }
+ assert.ok(confirmed(offer,roster({}),injuries,dayNow).until>dayNow);
+ assert.ok(confirmed(offer,roster({game_date:undefined}),injuries,dayNow).until>dayNow);
+ const receipt=rosterObservation([offer],roster({game_date:"2026-12-26"}),true,dayNow-1000);
+ const a={...offer,rosterIssue:"event_date_conflict",blockers:["availability_unverified","history_unverified"]};
+ const b={...a,playerId:"other",player:"Other Skater"};
+ assert.equal(targetedEvidence({offers:[a,b],historyStats:{rosterCoverage:{nhl:receipt}}},offer.sport,dayNow),"roster");
+ const midnight={...offer,eventStart:"2026-12-28T03:00:00Z"};
+ for(const date of ["2026-12-27","2026-12-28"])
+   assert.ok(confirmed(midnight,roster({game_date:date}),injuries,dayNow).until>dayNow,date);
+ // Explicit malformed wall time is a conflict, even if UTC happens to parse it.
+ const unzoned=roster({commence_time:"2026-12-27T19:00:00"});
+ assert.equal(confirmed(offer,unzoned,injuries,dayNow).detail,"event_time_conflict");
+ assert.equal(rosterObservation([offer],unzoned,true,dayNow).matchedEvents,0);
+});
