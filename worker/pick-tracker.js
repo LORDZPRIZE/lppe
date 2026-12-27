@@ -300,6 +300,14 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   const paperChecks=Object.fromEntries(Object.entries(state.paperChecks??{}).filter(([,at])=>
     Number.isFinite(at)&&at<=now&&now-at<6*hour));
   state.paperChecks=paperChecks;
+  // Entry studies live in KV, independent of the optional D1 archive.
+  // Load once before cache replay so isolated study legs can nominate
+  // already-retained player logs under the same two-event recovery bound.
+  let paired=[];
+  if(grade)try{
+    paired=legs(await kv.get(studyKey,"json")??[]);
+  }catch{console.log("Entry grade queue unavailable");}
+  const missingPaired=paired.filter(r=>["pending","unresolved"].includes(r.result)&&!state.entryGrades?.[entryId(r)]);
   // Rotate through old unresolved games without adding any provider calls.
   // Only one cached D1 settlement batch per grading slot, independent of live lookups.
   let recovered=0,logRecovered=0,cachedTrackerRecovered=0,cacheError=false,logUpdates=[];
@@ -309,7 +317,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     const turn=state.logReplayTurn??0;
     state.logReplayTurn=(turn+1)%2;
     if(turn===0){
-      const trackerRows=[...fullRows,...topRows,...(state.confidenceStudy?.events??[]).flatMap(e=>[e.baseline,e.challenger])]
+      const trackerRows=[...fullRows,...topRows,...(state.confidenceStudy?.events??[]).flatMap(e=>[e.baseline,e.challenger]),...missingPaired]
         .filter(r=>r?.playerId&&["pending","unresolved"].includes(r.result)&&r.period==="Full game")
         .sort((a,b)=>Date.parse(a.eventStart)-Date.parse(b.eventStart)||a.capturedAt-b.capturedAt);
       const result=await recoverFromGameLogs(historyDb,kv,state.settledHistory,now,settle,trackerRows);
@@ -351,11 +359,9 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     if(!due.has(k))due.set(k,{row:r,checked,primary});
   }
   // Share one existing lookup and its cooldown. Never start an idle lookup.
-  let paired=[];
-  if(grade&&historyDb&&(due.size||state.settledHistory?.length||logUpdates.length))try{
-    paired=legs(await kv.get(studyKey,"json")??[]);
+  if(grade&&(due.size||state.settledHistory?.length||logUpdates.length))try{
     const missing=new Map();
-    for(const r of paired)if(!state.entryGrades?.[entryId(r)]&&validTrackedEvent(r,now)){
+    for(const r of missingPaired)if(validTrackedEvent(r,now)){
       const k=eventKey(r);
       if(!missing.has(k))missing.set(k,[]);
       missing.get(k).push(r);
@@ -371,7 +377,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
       const box=cachedFinal(g,now);
       if(box)gradeStudy(rows,state.entryGrades??={},box,now,settle);
     }
-    if(due.size&&allowTopTenOnly)for(const r of paired){
+    if(historyDb&&due.size&&allowTopTenOnly)for(const r of paired){
       const k=eventKey(r),age=now-Date.parse(r.eventStart);
       const checked=Math.max(last.get(k)??0,paperChecks[k]??0);
       if(!validTrackedEvent(r,now)||!r.playerId||r.period!=="Full game"||state.entryGrades?.[entryId(r)]||
@@ -478,7 +484,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
         grading.settlements?"grades saved":box.status==="final"?"no new exact grades":"no final";
       state.lastBackfill={at:now,sport:first.sport,status,diagnostic,settled:grading.settlements??0};
     }
-    try {if(exact&&paired.length)gradeStudy(paired,state.entryGrades??={},box,now,settle);}
+    try {if(exact&&paired.length)gradeStudy(historyDb?paired:missingPaired,state.entryGrades??={},box,now,settle);}
     catch {console.log("Paired grading unavailable");}
     try {if(exact)settleConfidence(state.confidenceStudy,box,now,settle);}
     catch {console.log("Confidence paper settlement unavailable");}
