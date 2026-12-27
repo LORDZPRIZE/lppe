@@ -117,13 +117,13 @@ test("a report transport failure recovers the exact edition through Pages",async
   assert.equal(options.redirect,"error");
   if(input===primary)throw new DOMException("secret transport detail","TimeoutError");
   if(input===alternate)return new Response(pdf(),{headers:{"content-type":"application/pdf"}});
-  assert.equal(input,relayOrigin+"/api/nba/injury-report?edition="+at);
-  const {onRequestGet}=await import("../functions/api/nba/injury-report.js");
+  assert.equal(input,relayOrigin+"/api/nba/model?part=injury-report&edition="+at);
+  const {onRequestGet}=await import("../functions/api/nba/model.js");
   return onRequestGet({request:new Request(input)});
  });
  let diagnostic;
  const report=await loadOfficialNBAReport(now,{relayOrigin,onDiagnostic:d=>{diagnostic=d;}});
- assert.deepEqual(calls,[primary,relayOrigin+"/api/nba/injury-report?edition="+at,alternate]);
+ assert.deepEqual(calls,[primary,relayOrigin+"/api/nba/model?part=injury-report&edition="+at,alternate]);
  assert.deepEqual(diagnostic.attempts.map(a=>a.source),["primary","pages"]);
  assert.equal(diagnostic.attempts[0].failure,"timeout");
  assert.doesNotMatch(JSON.stringify(diagnostic),/secret/);
@@ -155,4 +155,18 @@ test("the Pages report route bounds the clock and refuses non-PDF or oversized r
   assert.equal(await response.text(),"");
  }
  assert.equal(calls,4);
+});
+
+
+
+test("deployed NBA model dispatch rejects invalid report editions before any upstream reads",async t=>{
+ t.mock.method(Date,"now",()=>now);
+ t.mock.method(globalThis,"fetch",()=>assert.fail("invalid relay probe must not read upstream"));
+ const {onRequestGet}=await import("../functions/api/nba/model.js");
+ for(const edition of ["invalid",at+900000,at-1800000]){
+   const response=await onRequestGet({request:new Request("https://pages.example/api/nba/model?part=injury-report&edition="+edition)});
+   assert.equal(response.status,400);
+   assert.equal(response.headers.get("X-LPPE-NBA-Report"),"v1");
+   assert.equal(response.headers.get("Cache-Control"),"no-store");
+ }
 });
