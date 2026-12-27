@@ -112,7 +112,23 @@ export function reportAthleteIds(r,league) {
   return ["CFB","CBB","WCBB"].includes(league)&&r.conference&&/^\d+$/.test(id)?[id,"espn:"+id]:[id];
 }
 const reportIdMatches=(r,line)=>line.playerId!=null&&reportAthleteIds(r,line.league).includes(String(line.playerId));
+// Do not run hockey labels through the NBA nickname map (e.g. Kings).
+// Match explicit NHL provider codes and names; unknown aliases are never
+// guessed from city/nickname. Historical Arizona remains a separate club.
+const nhlClubs=new Map([
+  ["ANA","Anaheim Ducks"],["BOS","Boston Bruins"],["BUF","Buffalo Sabres"],["CGY","Calgary Flames"],
+  ["CAR","Carolina Hurricanes"],["CHI","Chicago Blackhawks"],["COL","Colorado Avalanche"],["CBJ","Columbus Blue Jackets"],
+  ["DAL","Dallas Stars"],["DET","Detroit Red Wings"],["EDM","Edmonton Oilers"],["FLA","Florida Panthers"],
+  ["LAK","LA","Los Angeles Kings","LA Kings"],["MIN","Minnesota Wild"],["MTL","Montréal Canadiens"],
+  ["NSH","Nashville Predators"],["NJD","NJ","New Jersey Devils"],["NYI","New York Islanders"],["NYR","New York Rangers"],
+  ["OTT","Ottawa Senators"],["PHI","Philadelphia Flyers"],["PIT","Pittsburgh Penguins"],
+  ["SJS","SJ","San Jose Sharks"],["SEA","Seattle Kraken"],["STL","St. Louis Blues"],
+  ["TBL","TB","Tampa Bay Lightning"],["TOR","Toronto Maple Leafs"],["UTA","Utah Hockey Club","Utah Mammoth"],
+  ["VAN","Vancouver Canucks"],["VGK","VG","Vegas Golden Knights"],["WSH","WAS","Washington Capitals"],
+  ["WPG","Winnipeg Jets"],["ARI","Arizona Coyotes"]
+].flatMap(([code,...aliases])=>[code,...aliases].map(label=>[normal(label),normal(code)])));
 export function clubKey(league,club) {
+  if(league==="NHL")return nhlClubs.get(normal(club))??normal(club);
   return normal(["NBA","NFL"].includes(league)?teamCode(String(club??""),league):club);
 }
 const sameClub=(league,a,b)=>!!clubKey(league,a)&&clubKey(league,a)===clubKey(league,b);
@@ -123,6 +139,16 @@ export function reportClubConflict(r,line,club) {
     reportIdMatches(r,line) && !sameClub(line.league,club,r.team));
 }
 function inMatchup(line,club) {
+  if(line.league==="NHL"){
+    // Current odds and retained availability contexts include the raw pair.
+    // Prefer it to the legacy NBA-normalized team/opponent labels. A supplied
+    // incomplete or same-club pair cannot establish a valid matchup.
+    const raw=Object.hasOwn(line,"homeName")||Object.hasOwn(line,"awayName");
+    const pair=raw?[line.homeName,line.awayName]:[line.team,line.opponent];
+    if(!raw&&!pair.some(Boolean))return true; // legacy exact-event callers
+    const teams=pair.map(x=>clubKey("NHL",x));
+    return teams.every(Boolean)&&teams[0]!==teams[1]&&teams.includes(clubKey("NHL",club));
+  }
   if(!["NBA","NFL"].includes(line.league))return true;
   const pair=line.homeName&&line.awayName?[line.homeName,line.awayName]:[line.team,line.opponent];
   return !pair.every(Boolean)||pair.some(x=>sameClub(line.league,x,club));
