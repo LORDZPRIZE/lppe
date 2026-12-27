@@ -910,3 +910,10 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Add a separate count of distinct outstanding entry-study legs newly settled by the exact final already returned through the existing live grading slot. Exclude earlier outcomes, frozen settled legs, duplicate legs shared by ranking methods, and recoveries completed before the lookup. Preserve current correction behavior, D1 settlement counts, existing mismatch receipts, and provider limits.
 - Persist the count in the full-scan grading receipt and paper report, without implying zero for legacy receipts. The new regression fixture failed before the change; 116 focused tests passed after repair. No additional provider calls or paid credits. CI and ordinary production evidence remain pending; 9/94 certification unchanged.
+
+- PR #452 merged, passed all four main workflows and verified the production Worker with 807/807 release tests. Newly live-graded entry receipts await an ordinary full scan.
+
+## Dec 27 — recover late exact NBA roster confirmation (#7)
+
+- Permit the scheduled late NBA research recheck to use fresh, exact direct availability already present in the cached roster and injury inputs after the existing independently matched game, athlete, and adverse-report gates. Retain the original evidence clock, quote and tip limits. Support confirmed active, bench, and starter labels in the exact cached side overlay; full reassessment is still required for any score promotion.
+- Regression reproduced the missing late confirmation under an updated exact roster; stale, expected, wrong ID/club/start, adverse/conflicting report and unavailable independent evidence are all rejected. 92 focused offline tests passed after repair. No extra provider reads or paid credits. CI and ordinary production evidence remain pending; original numbering and 9/94 certification unchanged.

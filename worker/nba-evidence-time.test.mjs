@@ -421,3 +421,36 @@ test("late NBA checks use the full 75-minute window for an independently matched
  assert.equal(excluded.applied.size,0);
  assert.equal(f.calls.length,1);
 });
+
+test("late NBA recheck reuses fresh exact cached roster clearance without ESPN positive declarations",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const report={id:player.id,player:athlete,team:"DEN",eventStart:scheduledStart,status:"Out",updatedAt:iso(-2000)};
+ for(const variant of ["active","bench","starter","stale","expected","wrong-id","wrong-club","wrong-start","hold","report-conflict","unavailable"]){
+   const f=nbaFixture([],"expected");t.mock.method(globalThis,"fetch",f.fetch);
+   const result=await collectFreeBoard(f.env,slot,async()=>base,f.storage,null,{only:"nba",oddsOnly:true});
+   const points=result.offers.filter(o=>o.market==="Points");
+   assert.ok(points.length&&points.every(o=>!o.confirmedUntil));
+   const snapshot={slot,checkedAt:iso(-1000),evidenceMeasuredAt:now-500,offers:points};
+   f.kv.set("free-board/v1",snapshot);
+   const roster=f.kv.get("free-roster/v1/basketball_nba"),g=roster.games[0],team=g.teams[0],p=team.players[0];
+   team.status=p.status=variant==="expected"?"expected":"confirmed";
+   team.updated_at=variant==="stale"?iso(-1800001):iso(-5000);
+   p.role=["active","bench","starter"].includes(variant)?variant:"active";
+   if(variant==="wrong-id")p.player_id="wrong";
+   if(variant==="wrong-club")team.team_abbr="GSW";
+   if(variant==="wrong-start")g.commence_time=iso(56*60000);
+   const context={...base,starters:[],gameReports:variant==="hold"?[report]:
+     variant==="report-conflict"?[{...report,status:"Available",id:"wrong"}]:[],
+     availability:variant==="unavailable"?null:base.availability};
+   let reads=0;
+   await recheckLateSupplementalNBA(f.env,async()=>{reads++;return context;},now);
+   const rows=structuredClone(points),receipt=await applyLateSupplementalNBA(f.env,snapshot,rows,now);
+   const positive=["active","bench","starter"].includes(variant);
+   assert.equal(receipt.applied.size,positive?points.length:0,variant);
+   if(positive)assert.ok(rows.every(o=>o.confirmedUntil===now+1795000&&o.clearance==="Confirmed "+variant&&
+     o.blockers.includes("full_reassessment_required")&&!o.score));
+   else assert.ok(rows.every(o=>!o.confirmedUntil&&!o.score));
+   assert.equal(reads,1);assert.equal(f.calls.length,1);
+   assert.deepEqual(f.kv.get("free-board/v1"),snapshot);
+ }
+});
