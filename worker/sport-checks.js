@@ -323,6 +323,18 @@ const stats={"Passing yards":"passing_yards","Rushing yards":"rushing_yards","Re
   "Points + Rebounds + Assists":"points_rebounds_assists","Map 1 kills":"kills_map_1"};
 export const statFor=line=>line.league==="NHL"&&line.market==="Points"?"points_nhl":mappedStat(line.sport,line.market)??stats[line.market]??line.market.toLowerCase();
 const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
+export const nhlScoringStats=Object.freeze(["points_nhl","goals","assists"]);
+// A direct scoring count is not independent of other explicitly supplied
+// scoring counts. Missing fields are allowed; malformed or mutually
+// impossible fields cannot support any of these three markets.
+export function validNhlScoring(stats) {
+  const count=v=>Number.isSafeInteger(v)&&v>=0;
+  if(nhlScoringStats.some(k=>Object.hasOwn(stats,k)&&!count(stats[k])))return false;
+  const {points_nhl:p,goals:g,assists:a}=stats;
+  if(count(p)&&((count(g)&&g>p)||(count(a)&&a>p)))return false;
+  if(count(g)&&count(a)&&(!count(g+a)||(count(p)&&p!==g+a)))return false;
+  return true;
+}
 export function historyValue(g,line,sport) {
   const stat=statFor({...line,sport}),stats=g?.stats;
   if(!stats||typeof stats!=="object")return;
@@ -332,6 +344,7 @@ export function historyValue(g,line,sport) {
   };
   let derived;
   if(line.period==="Full game") {
+    if(sport==="hockey_nhl"&&nhlScoringStats.includes(stat)&&!validNhlScoring(stats))return;
     if(sport==="basketball_nba"&&line.league==="NBA"&&line.playerId&&
        ["rebounds","points_rebounds_assists"].includes(stat)) {
       derived=sum(["offensive_rebounds","defensive_rebounds"]);

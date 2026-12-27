@@ -607,7 +607,7 @@ test("cached log recovery independently validates rolling and paired sibling mar
  t.after(()=>d.sqlite.close());
  const assists={...offer,market:"Assists",line:.5};
  const goals={...offer,market:"Goals",line:.5};
- await archivePaperForecasts(d,{topTen:[offer,assists]},now);
+ await archivePaperForecasts(d,{topTen:[offer,assists,goals]},now);
  const legs=[offer,assists,goals].map(r=>({...r,capturedAt:now,result:"unresolved",kind:"research"}));
  const state={rows:legs.map(r=>({...r})),topTenRows:legs.map(r=>({...r})),settledHistory:[]};
  const log={sport_key:offer.sport,player_id:offer.playerId,player_name:offer.player,games:[{
@@ -623,13 +623,14 @@ test("cached log recovery independently validates rolling and paired sibling mar
  const latest=kv.get("prop-tracker/v1");
  for(const rows of [latest.rows,latest.topTenRows]){
    assert.equal(rows.find(r=>r.market==="Shots on goal").result,"win");
-   assert.equal(rows.find(r=>r.market==="Goals").result,"win");
+   assert.equal(rows.find(r=>r.market==="Goals").result,"unresolved");
    assert.equal(rows.find(r=>r.market==="Assists").result,"unresolved");
  }
  assert.equal(latest.entryGrades[identity(legs[0])],"win");
- assert.equal(latest.entryGrades[identity(legs[2])],"win");
+ assert.equal(latest.entryGrades[identity(legs[2])],undefined);
  assert.equal(latest.entryGrades[identity(legs[1])],undefined);
  assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE market='Assists'").get().result,null);
+ assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE market='Goals'").get().result,null);
 });
 
 test("cached NBA game log cannot derive an explicitly invalid split for secondary trackers",async t=>{

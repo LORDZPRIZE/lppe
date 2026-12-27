@@ -113,3 +113,49 @@ test("NFL negative longest completion preserves a valid one-completion passing l
  // No claim about unsigned CFB provider representation.
  assert.equal(historyValue({stats:{longest_completion:-1}}, {...row,sport:"football_ncaaf",league:"CFB"},"football_ncaaf"),undefined);
 });
+
+test("NHL scoring totals and related components must agree in logs, live boxes and retained research",()=>{
+ const nhl={...past,sport:"hockey_nhl",league:"NHL",playerId:"nhl:42",line:.5};
+ const markets=[["Points","points_nhl"],["Goals","goals"],["Assists","assists"]];
+ for(const stats of [
+  {points_nhl:1,goals:2,assists:1,shots_on_goal:4},
+  {points_nhl:1,goals:2,shots_on_goal:4},
+  {points_nhl:2,goals:.5,assists:2,shots_on_goal:4},
+  {points_nhl:2,goals:null,assists:2,shots_on_goal:4},
+  {points_nhl:2,goals:1,assists:2,shots_on_goal:4}
+ ]) {
+  const box=final(nhl,Object.entries(stats).map(([k,v])=>s(nhl.playerId,nhl.player,k,v)));
+  for(const [market] of markets){
+   const row={...nhl,market};
+   assert.equal(historyValue({stats},row,row.sport),undefined,market+" "+JSON.stringify(stats));
+   settle(row,box,now);assert.equal(row.result,"pending",market+" "+JSON.stringify(stats));
+  }
+  const shot={...nhl,market:"Shots on goal"};
+  settle(shot,box,now);assert.equal(shot.actual,4);
+  if(Object.values(stats).every(Number.isSafeInteger)){
+   const state={};assert.equal(retainFinal(state,box,nhl,now-1000),true);
+   const cached=cachedFinal(state.settledHistory[0],now);
+   for(const [market] of markets){
+    const row={...nhl,market};settle(row,cached,now);assert.equal(row.result,"pending");
+   }
+   const offers=[...markets.map(([market])=>market),"Shots on goal"].map(market=>({...nhl,market,
+    eventId:"next",eventStart:iso(now+hour),observedAt:iso(now),tier:"standard"}));
+   const research=attachSettledHistory(state,offers,now);
+   assert.equal(research.matchingSides,1);
+   assert.equal(offers.at(-1).settledHistory.games,1);
+  }
+ }
+ for(const stats of [{points_nhl:2,goals:1,assists:1},{points_nhl:2,goals:1},{goals:1,assists:1},{assists:1}]){
+  const box=final(nhl,Object.entries(stats).map(([k,v])=>s(nhl.playerId,nhl.player,k,v)));
+  for(const [market,stat] of markets){
+   const expected=stats[stat]??(stat==="points_nhl"&&stats.goals!=null&&stats.assists!=null?stats.goals+stats.assists:
+    stat==="assists"&&stats.points_nhl!=null&&stats.goals!=null?stats.points_nhl-stats.goals:undefined);
+   const row={...nhl,market};
+   assert.equal(historyValue({stats},row,row.sport),expected);
+   settle(row,box,now);assert.equal(row.actual,expected);
+  }
+ }
+ const duplicate=final(nhl,[s(nhl.playerId,nhl.player,"points_nhl",2),s(nhl.playerId,nhl.player,"goals",1),
+  s(nhl.playerId,nhl.player,"goals",2),s(nhl.playerId,nhl.player,"assists",1)]);
+ for(const [market] of markets){const row={...nhl,market};settle(row,duplicate,now);assert.equal(row.result,"pending");}
+});
