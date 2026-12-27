@@ -343,7 +343,7 @@ test("contradictory exact short retries withdraw older cached stats and already 
     price:{score:.63,spread:.01,until:now+600000,prices:[{more:.63},{more:.63}]},
     availability:{reason:"availability_unverified",club:"BOS"}});
   for(const change of [{stats:{points:5,rebounds:3}},{team_abbr:"MIA"},
-      {commence_time:iso(-86400000+60000)},{did_not_play:true,stats:{}}]){
+      {commence_time:iso(-86400000+60000)},{did_not_play:true,stats:{}},{event_id:"alternate-final"}]){
     let rows=[[key,{time:now-1800001,log}],[otherKey,{time:now-1800002,log}],
       ["rolling",{samples:[[rollingKey,games.slice(0,5).map(g=>[g.event_id,[Date.parse(g.commence_time),4]])]]}]];
     const kv={get:async()=>rows,put:async(k,v)=>{rows=JSON.parse(v);}};
@@ -379,24 +379,26 @@ test("disagreeing exact cached game logs cannot supply a history window on eithe
   const sibling=JSON.stringify([line.sport,"other-event",42,"testplayer"]);
   const other=JSON.stringify([line.sport,"other-event","99","someoneelse"]);
   const sample=JSON.stringify([line.sport,line.playerId,"testplayer","BOS","Full game","points"]);
-  const corrected={...log,games:[{...games[0],stats:{points:99}},...games.slice(1)]};
-  const make=side=>({line:{...line,sides:[{side,tier:"standard"}]},sport:line.sport,offer:{books:2,blockers:["history_unverified"]},
-    price:{score:side==="more"?.63:.37,spread:.01,until:now+600000,prices:[{more:.63},{more:.63}]},
-    availability:{until:now+600000,club:"BOS"}});
-  const pair=[make("more"),make("less")];
-  let entries=[[id,{time:now-10000,log}],[sibling,{time:now-5000,log:corrected}],
-    [other,{time:now-10000,log:{...log,player_id:"99",player_name:"Someone Else"}}],
-    ["rolling",{samples:[[sample,[["past0",[now-86400000,4]]]]]}]];
-  const kv={get:async()=>entries,put:async(k,v)=>{assert.equal(k,"free-history/v1");entries=JSON.parse(v);}};
-  const status=await enrich(pair,kv,()=>assert.fail("no added provider read"),now,0);
-  assert.equal(status.calls,0);
-  assert.equal(status.misses?.conflicting_history,1);
-  for(const {offer} of pair){
-    assert.ok(offer.blockers.includes("conflicting_history"));
-    assert.equal(offer.history,undefined);
-    assert.equal(offer.score,undefined);
+  for(const change of [{stats:{points:99}},{event_id:"alternate-final"}]){
+    const corrected={...log,games:[{...games[0],...change},...games.slice(1)]};
+    const make=side=>({line:{...line,sides:[{side,tier:"standard"}]},sport:line.sport,offer:{books:2,blockers:["history_unverified"]},
+      price:{score:side==="more"?.63:.37,spread:.01,until:now+600000,prices:[{more:.63},{more:.63}]},
+      availability:{until:now+600000,club:"BOS"}});
+    const pair=[make("more"),make("less")];
+    let entries=[[id,{time:now-10000,log}],[sibling,{time:now-5000,log:corrected}],
+      [other,{time:now-10000,log:{...log,player_id:"99",player_name:"Someone Else"}}],
+      ["rolling",{samples:[[sample,[["past0",[now-86400000,4]]]]]}]];
+    const kv={get:async()=>entries,put:async(k,v)=>{assert.equal(k,"free-history/v1");entries=JSON.parse(v);}};
+    const status=await enrich(pair,kv,()=>assert.fail("no added provider read"),now,0);
+    assert.equal(status.calls,0);
+    assert.equal(status.misses?.conflicting_history,1);
+    for(const {offer} of pair){
+      assert.ok(offer.blockers.includes("conflicting_history"));
+      assert.equal(offer.history,undefined);
+      assert.equal(offer.score,undefined);
+    }
+    assert.deepEqual(entries.map(([k])=>k),[other]);
   }
-  assert.deepEqual(entries.map(([k])=>k),[other]);
 });
 
 test("unconfirmed exact NHL one-club logs may extend only research across an overlapping final",async t=>{

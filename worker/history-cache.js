@@ -12,7 +12,7 @@ const validLog=(log,c)=>!log?.failure&&Array.isArray(log?.games)&&log.sport_key=
 // A non-improving exact retry may still contradict a retained final.
 // Do not keep the older result or use a disputed correction as new evidence.
 function contradictoryFinals(logs,line,sport,now) {
-  const indexed=new Map();
+  const indexed=new Map(),playedStarts=[];
   const start=Math.min(now,Date.parse(line.eventStart));
   const dnp=g=>g.did_not_play===true||g.played===false;
   const played=g=>!dnp(g)&&(g.played===true||Object.values(g.stats??{}).some(Number.isFinite));
@@ -22,6 +22,7 @@ function contradictoryFinals(logs,line,sport,now) {
       typeof g.commence_time!=="string"||!/(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time))continue;
     const at=Date.parse(g.commence_time),id=String(g.event_id);
     if(!(at<start)||id===String(line.eventId))continue;
+    if(played(g))playedStarts.push([id,at]);
     for(const previous of indexed.get(id)??[]){
       const a=clubKey(line.league,previous.team_abbr),b=clubKey(line.league,g.team_abbr);
       if(Date.parse(previous.commence_time)!==at||a&&b&&a!==b||dnp(previous)&&played(g)||dnp(g)&&played(previous))return true;
@@ -31,7 +32,10 @@ function contradictoryFinals(logs,line,sport,now) {
     if(!indexed.has(id))indexed.set(id,[]);
     indexed.get(id).push(g);
   }
-  return false;
+  // Individual exact logs can each look consistent while assigning
+  // distinct final IDs to the same played start. Dispute the athlete
+  // across both copies before any market can use either sample.
+  return Number.isFinite(latestSimultaneousFinal(sport,playedStarts));
 }
 // Keep a bounded rolling research sample in the existing cache write.
 // Never extend the six-hour eligibility of a log or use old games to qualify.
