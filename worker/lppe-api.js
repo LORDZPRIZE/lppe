@@ -4,6 +4,7 @@ import {entryPool} from "./sport-views.js";
 import {paperReport} from "./paper-test.js";
 import {paperPage} from "./paper-page.js";
 import {explorationPlan} from "./propline-markets.js";
+import {healthPage} from "./data-health-page.js";
 import {dataHealth,fullFailureStage,fullFailureKind,classifyScanError} from "./data-health.js";
 import {historicalCoverage} from "./historical-prop-study.js";
 import {firstPublications} from "./prop-performance.js";
@@ -1104,7 +1105,12 @@ export default {
           "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"}});
       }catch{return json({error:"Paper archive temporarily unavailable. No score calculated."},503);}
     }
-    if (path === "/api/data-health") return json(await dataHealth(env,[...Object.values(PROPLINE_SPORTS),"esports",...explorationPlan]));
+    if (path === "/api/data-health" || path === "/health-dashboard") {
+      const report=await dataHealth(env,[...Object.values(PROPLINE_SPORTS),"esports",...explorationPlan]);
+      if(path==="/api/data-health")return json(report);
+      return new Response(healthPage(report),{headers:{"Content-Type":"text/html; charset=utf-8",
+        "Cache-Control":"no-store","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"}});
+    }
     if (path.startsWith("/api/availability")) return handleAvailabilityRequest(request,env);
     if (path === "/api/dfs/prelock/nba") {
       if (!env.PRIZEPICKS_BOARD) return json({error:"Projection archive storage unavailable."},503);

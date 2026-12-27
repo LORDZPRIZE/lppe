@@ -1,0 +1,23 @@
+name: LPPE release watch
+on:
+  workflow_run:
+    workflows: [LPPE optimizer checks, Production readiness, LPPE offline regression, Deploy LPPE Worker]
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # workflow_run is privileged: only check out the trusted default-branch
+      # workflow revision, never the triggering PR commit or its artifacts.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Report source workflow conclusion
+        run: node scripts/monitor-release-result.mjs
