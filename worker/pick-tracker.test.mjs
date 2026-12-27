@@ -124,7 +124,7 @@ test("targeted NBA history can bridge a break without using future games or rela
     competitions:[{competitors:[{team:{abbreviation:"NY"}},{team:{abbreviation:"MIA"}}]}]}));
   const fetch=t.mock.method(globalThis,"fetch",async url=>{
     if(url.includes("/scoreboard")) return Response.json({events:games.filter(g=>url.endsWith(g.date.slice(0,10).replaceAll("-","")))});
-    return Response.json({boxscore:{players:[{team:{abbreviation:"NYK"},statistics:[{keys:["minutes","points","rebounds","assists","threePointFieldGoalsMade-threePointFieldGoalsAttempted"],
+    return Response.json({header:{id:new URL(url).searchParams.get("event"),competitions:[{status:{type:{completed:true}}}]},boxscore:{players:[{team:{abbreviation:"NYK"},statistics:[{keys:["minutes","points","rebounds","assists","threePointFieldGoalsMade-threePointFieldGoalsAttempted"],
       athletes:[{athlete:{id:"p",displayName:"Sample"},stats:["30","16","3","2","1-3"],starter:true}]}]}]}});
   });
   const data=await (await onRequestGet({request:new Request("https://lppe.pages.dev/api/nba/model?matchup=MIA-NYK")})).json();
