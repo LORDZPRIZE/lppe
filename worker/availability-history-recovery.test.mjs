@@ -442,3 +442,36 @@ test("unconfirmed exact NHL one-club logs may extend only research across an ove
   assert.ok(!(o.history?.rates??[]).some(w=>w.n>10),JSON.stringify(change));
  }
 });
+
+test("mixed-club exact NHL logs withdraw disputed older rolling windows without a new provider read",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const nhl={...line,sport:"hockey_nhl",league:"NHL",market:"Shots on goal",
+  homeName:"Los Angeles Kings",awayName:"New York Rangers",team:"SAC",opponent:"NYR"};
+ const games=Array.from({length:20},(_,i)=>({event_id:"past"+i,commence_time:iso(-(i+1)*86400000),
+  team_abbr:"LAK",status:"final",season_type:"regular",stats:{shots_on_goal:3}}));
+ const key=JSON.stringify([nhl.sport,nhl.eventId,nhl.playerId,"testplayer"]);
+ const rollingKey=JSON.stringify([nhl.sport,nhl.playerId,"testplayer","lak","Full game","shots_on_goal"]);
+ for(const change of [{team_abbr:"TOR"},{team_abbr:null,stats:{}},{team_abbr:"LAK",stats:{shots_on_goal:7}}]){
+   let cache=[];
+   const run=async sample=>{
+     cache=[[key,{time:now-1000,log:{sport_key:nhl.sport,player_id:nhl.playerId,player_name:nhl.player,games:sample}}],
+       ...cache.filter(([k])=>k==="rolling")];
+     const c={line:nhl,sport:nhl.sport,offer:{books:2,blockers:[]},
+       price:{score:.56,spread:.01,until:now+600000,prices:[{more:.56},{more:.56}]},availability:{reason:"availability_unverified"}};
+     const r=await enrich([c],{get:async()=>cache,put:async(k,v)=>cache=JSON.parse(v)},()=>assert.fail("provider lookup"),now,0);
+     assert.equal(r.calls,0);assert.equal(c.offer.score,undefined);
+     return c.offer.history.rates.map(w=>w.n);
+   };
+   assert.deepEqual(await run(games),[5,10,15,20]);
+   // Third-club observation for a different game makes the entire log mixed.
+   // A correction on an older, retained game must still be checked.
+   const trade={...games[0],event_id:"trade",team_abbr:"TOR",commence_time:iso(-22*86400000)};
+   await run([...games.slice(0,3),{...games[12],...change},trade]);
+   assert.ok(!cache.find(([k])=>k==="rolling")?.[1].samples.some(([k])=>k===rollingKey),JSON.stringify(change));
+   assert.deepEqual(await run(games.slice(0,10)),[5,10],JSON.stringify(change));
+   assert.deepEqual(await run(games),[5,10,15,20]);
+   // A real distinct other-club game does not itself contradict a retained LA final.
+   await run([...games.slice(0,3),trade]);
+   assert.deepEqual(await run(games.slice(0,10)),[5,10,15,20]);
+ }
+});

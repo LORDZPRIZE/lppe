@@ -114,6 +114,18 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
   const samples=new Map(Array.isArray(rolling)?rolling.filter(e=>Array.isArray(e)&&typeof e[0]==="string"&&Array.isArray(e[1])&&
     e[1].every(r=>Array.isArray(r)&&typeof r[0]==="string"&&Array.isArray(r[1])&&r[1].length===2&&r[1].every(Number.isFinite))):[]);
   const initialSamples=new Map(samples);
+  // Index only existing bounded segments, not each side against the whole
+  // rolling cache. Exact newer logs can dispute a previous club even when
+  // the current unconfirmed athlete has no single research club.
+  const priorClubs=new Map();
+  const segmentKey=(sport,id,name,period,stat)=>JSON.stringify([sport,String(id),name,period,stat]);
+  for(const k of initialSamples.keys()){
+    let p;try{p=JSON.parse(k);}catch{continue;}
+    if(!Array.isArray(p)||p.length!==6||typeof p[3]!=="string"||!p[3])continue;
+    const index=segmentKey(p[0],p[1],p[2],p[4],p[5]);
+    if(!priorClubs.has(index))priorClubs.set(index,new Set());
+    priorClubs.get(index).add(p[3]);
+  }
   // An explicit provider ambiguity is not player history. Suppress only
   // the same exact athlete for one short interval; other athletes may use
   // the already-allocated lookup. Never renew the interval on a cache hit.
@@ -409,6 +421,16 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     const canExtend=!!history.rates&&history.games>=5;
     // Inspect exact newer evidence for withdrawals even when it does not
     // have enough games to extend the rolling research sample.
+    // Even a mixed-club or incomplete-matchup log may carry exact
+    // contradictory evidence about an existing historical segment. Audit
+    // other prior clubs for withdrawal only; never seed or extend them
+    // based on a guessed club or assign them to availability.
+    if(shared&&shared===verifiedKey(item.log)){
+      const segment=segmentKey(sport,line.playerId,normal(line.player),line.period,statFor({...line,sport}));
+      for(const club of priorClubs.get(segment)??[])
+        if(club!==clubKey(line.league,researchClub))
+          rollingResearchWindows(samples,line,sport,item.log,club,now,false);
+    }
     const extensions=rollingResearchWindows(samples,line,sport,item.log,researchClub,now,canExtend)??[];
     if(canExtend)for(const window of extensions)if(!history.rates.some(w=>w.n===window.n))history.rates.push(window);
     if(shared) {
