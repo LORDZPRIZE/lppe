@@ -1,7 +1,7 @@
 // Cache-only D1 archive. It does not fetch providers, change approval/ranking,
 // or access private paid-entry tables. First exact observation wins.
 import {mappedStat} from "./propline-markets.js";
-import {cachedFinal} from "./settled-history.js";
+import {cachedFinal,validTrackedEvent} from "./settled-history.js";
 import {normal,historyValue,statFor} from "./sport-checks.js";
 import {propModelVersion} from "./prop-validation.js";
 const probability=p=>Number.isFinite(p)&&p>0&&p<1;
@@ -138,9 +138,9 @@ export function settleCachedLog(row,box,now,game,retained,settle){
   delete row.reason;
   return true;
 }
-export async function recoverFromGameLogs(db,kv,retained,now,settle){
+export async function recoverFromGameLogs(db,kv,retained,now,settle,trackerRows=[]){
   const empty={saved:0,updates:[]};
-  if(!db||!kv||!Number.isSafeInteger(now))return empty;
+  if((!db&&!trackerRows.length)||!kv||!Number.isSafeInteger(now))return empty;
   const cache=await kv.get("free-history/v1","json");
   if(!Array.isArray(cache))return empty;
   const logs=new Map(),events=new Set();
@@ -207,30 +207,78 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle){
     .some(([stat,v])=>Number.isFinite(v)&&!item.retained?.has(stat))).map(item=>[
     item.log.sport_key,String(item.g.event_id),new Date(item.start).toISOString(),String(item.log.player_id)]);
   if(!candidates.length)return empty;
-  const {results=[]}=await db.prepare(`SELECT f.prediction_key,f.sport,f.league,f.event_id,f.event_start,
+  const {results=[]}=db?await db.prepare(`SELECT f.prediction_key,f.sport,f.league,f.event_id,f.event_start,
       f.player_id,f.player,f.market,f.period,f.side,f.line,f.captured_at FROM json_each(?) AS c
     CROSS JOIN pp_paper_latest_results f
     ON f.sport=json_extract(c.value,'$[0]') AND f.event_id=json_extract(c.value,'$[1]')
       AND f.event_start=json_extract(c.value,'$[2]') AND f.player_id=json_extract(c.value,'$[3]')
     WHERE f.result IS NULL AND f.period='Full game'
     ORDER BY f.event_start,f.captured_at,f.prediction_key LIMIT 1024`)
-    .bind(JSON.stringify(candidates)).all();
+    .bind(JSON.stringify(candidates)).all():{};
   const writes=[],updates=[],used=new Set();
+  const match=(row,item)=>{
+    const stats=Object.entries(item.g.stats).filter(([,v])=>Number.isFinite(v)).map(([stat_type,stat_value])=>({
+      player_id:item.log.player_id,player_name:item.log.player_name,stat_type,stat_value}));
+    const box={sport_key:row.sport,id:row.eventId,commence_time:row.eventStart,status:"final",stats};
+    if(!settleCachedLog(row,box,now,item.g,item.retained,settle))return;
+    return {row,box,game:item.g,retained:item.retained};
+  };
   for(const r of results){
     const event=eventKey(r.sport,r.event_id,Date.parse(r.event_start)),k=playerKey(event,r.player_id),item=logs.get(k);
     if(!events.has(event)||!item||normal(r.player)!==normal(item.log.player_name))continue;
     if(!used.has(event)&&used.size>=2)continue;
     const row={sport:r.sport,league:r.league,eventId:r.event_id,eventStart:r.event_start,playerId:r.player_id,player:r.player,
       market:r.market,period:r.period,side:r.side,line:r.line,capturedAt:r.captured_at,result:"pending"};
-    const stats=Object.entries(item.g.stats).filter(([,v])=>Number.isFinite(v)).map(([stat_type,stat_value])=>({
-      player_id:item.log.player_id,player_name:item.log.player_name,stat_type,stat_value}));
-    const box={sport_key:r.sport,id:r.event_id,commence_time:r.event_start,status:"final",stats};
-    if(!settleCachedLog(row,box,now,item.g,item.retained,settle))continue;
+    const update=match(row,item);if(!update)continue;
     writes.push([r.prediction_key,now,row.actual,row.result,"cached_final_game_log"]);
-    updates.push({row,box,game:item.g,retained:item.retained});
+    updates.push(update);
     used.add(event);
     if(writes.length>=120)break;
   }
   const saved=await writeSettlements(db,writes,true);
-  return {saved,updates:saved===writes.length?updates:[]};
+  const usable=saved===writes.length?updates:[];
+  // Rolling/KV-only paper forecasts may predate D1 capture, or the D1
+  // sibling may already be settled. Independently validate their exact
+  // cached player final; D1 write success is not participation evidence.
+  // Keep the existing two-event bound shared with D1 and do not repeat
+  // one synthetic player box for multiple sides or markets.
+  const seen=new Set(usable.map(({row})=>playerKey(eventKey(row.sport,row.eventId,Date.parse(row.eventStart)),row.playerId)));
+  const independent=[];
+  for(const r of trackerRows){
+    if(usable.length+independent.length>=120)break;
+    if(!r?.playerId||r.period!=="Full game"||!["pending","unresolved"].includes(r.result)||!validTrackedEvent(r,now))continue;
+    const event=eventKey(r.sport,r.eventId,Date.parse(r.eventStart)),k=playerKey(event,r.playerId),item=logs.get(k);
+    if(seen.has(k)||!item||normal(r.player)!==normal(item.log.player_name)||!used.has(event)&&used.size>=2)continue;
+    const row={...r,result:"pending"};
+    const update=match(row,item);if(!update)continue;
+    independent.push(update);seen.add(k);used.add(event);
+  }
+  if(!db||!independent.length)return {saved,updates:[...usable,...independent]};
+  // Unlike a new archived grade, an independent rolling recovery has no
+  // D1 write to reconcile it with a previous correction. A bounded exact
+  // archive read may veto it; a grade never supplies a missing statistic.
+  try{
+    const keys=independent.map(({row})=>[row.sport,String(row.eventId),new Date(row.eventStart).toISOString(),String(row.playerId)]);
+    const {results:peers=[]}=await db.prepare(`SELECT DISTINCT f.sport,f.league,f.event_id,f.event_start,f.player_id,
+        f.player,f.market,f.period,f.actual,f.result FROM json_each(?) AS c
+      CROSS JOIN pp_paper_latest_results f
+        ON f.sport=json_extract(c.value,'$[0]') AND f.event_id=json_extract(c.value,'$[1]')
+        AND f.event_start=json_extract(c.value,'$[2]') AND f.player_id=json_extract(c.value,'$[3]')
+      WHERE f.period='Full game' AND f.result IS NOT NULL LIMIT 5001`).bind(JSON.stringify(keys)).all();
+    if(peers.length>5000)return {saved,updates:usable};
+    const vetoed=new Set();
+    for(const r of peers){
+      const k=playerKey(eventKey(r.sport,r.event_id,Date.parse(r.event_start)),r.player_id),item=logs.get(k);
+      if(!item)continue;
+      const current=historyValue(item.g,{sport:r.sport,league:r.league,market:r.market,period:r.period,
+        playerId:r.player_id,expanded:true},r.sport);
+      if(normal(r.player)!==normal(item.log.player_name)||r.result==="void"||
+        Number.isFinite(current)&&(!Number.isFinite(r.actual)||current!==r.actual))vetoed.add(k);
+    }
+    return {saved,updates:[...usable,...independent.filter(({row})=>!vetoed.has(playerKey(
+      eventKey(row.sport,row.eventId,Date.parse(row.eventStart)),row.playerId)))]};
+  }catch{
+    // Do not bypass a possibly corrected archive when the scoped read fails.
+    return {saved,updates:usable};
+  }
 }
