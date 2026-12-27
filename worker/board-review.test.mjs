@@ -130,3 +130,32 @@ test("unavailable optional review metadata leaves only independently reserved co
    assert.equal(storage.get("coverageReads").count,1);
  }
 });
+
+test("a failed late review or recovery does not cancel the independently reserved coverage scan",async t=>{
+  const slot=now+900000;
+  t.mock.method(Date,"now",()=>slot);
+  t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider request"));
+  for(const failedFocus of [row.sport,null]){
+    const storage=new Map([["researchSlot",now]]);
+    if(failedFocus){
+      storage.set("freeBoardPublishedSlot",now);
+      storage.set("closeReview",{slot,sport:failedFocus});
+    }
+    storage.put=storage.set;
+    storage.transaction=fn=>fn(storage);
+    const kv={get:async()=>null};
+    const coord=new PrizePicksRefresh({storage},{PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:kv});
+    const attempts=[];
+    coord.refreshFreeBoard=async(env,at,context,db,focus=null)=>{
+      attempts.push({at,focus});
+      if(focus===failedFocus)throw Error("fixture publication unavailable");
+    };
+    for(let i=0;i<2;i++){
+      const result=await coord.fetch(new Request("https://internal/close-review",{method:"POST",body:String(slot)}));
+      assert.equal(result.status,204);
+    }
+    assert.deepEqual(attempts,[{at:failedFocus?slot:now,focus:failedFocus},{at:slot,focus:"coverage"}]);
+    assert.equal(storage.get("coverageReads").count,1);
+    assert.equal(storage.get("boardRecovery")?.count,failedFocus?undefined:1);
+  }
+});
