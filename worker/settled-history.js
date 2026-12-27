@@ -66,6 +66,20 @@ export function retainFinal(state,box,row,now) {
     .sort((a,b)=>b.start-a.start).slice(0,maxEvents);
   return values.length>0;
 }
+function unambiguousAppearances(sport,rows){
+  const singleGame=["basketball_nba","hockey_nhl","football_nfl"].includes(sport);
+  const startById=new Map(),idByStart=new Map(),reusedIds=new Set(),simultaneousStarts=new Set();
+  for(const {game:{eventId,start}} of rows){
+    const id=String(eventId);
+    if(startById.has(id)&&startById.get(id)!==start)reusedIds.add(id);
+    startById.set(id,start);
+    if(singleGame){
+      if(idByStart.has(start)&&idByStart.get(start)!==id)simultaneousStarts.add(start);
+      idByStart.set(start,id);
+    }
+  }
+  return rows.filter(({game})=>!reusedIds.has(String(game.eventId))&&!simultaneousStarts.has(game.start));
+}
 export function attachSettledHistory(state,offers,now) {
   const events=(state.settledHistory??[]).filter(g=>g.start<g.observed&&g.observed<=now&&now-g.start<=90*day);
   const index=new Map();
@@ -87,13 +101,18 @@ export function attachSettledHistory(state,offers,now) {
       if(!nbaComponents.has(String(s.player_id)))nbaComponents.set(String(s.player_id),Object.create(null));
       nbaComponents.get(String(s.player_id))[s.stat_type]=s.stat_value;
     }
+    const observations=new Map();
     for(const {player_id:id,player_name:name,stat_type:stat,stat_value:value} of box?.stats??[]) {
+      const key=JSON.stringify([game.sport,String(id),normal(name)]);
+      if(!observations.has(key))observations.set(key,new Map());
       if(nbaComponents.has(String(id))&&!validNbaComponents(nbaComponents.get(String(id)),stat))continue;
       if(disputed.has(String(id))&&nhlScoringStats.includes(stat))continue;
-      const key=JSON.stringify([game.sport,id,name,stat]);
-      if(!index.has(key))index.set(key,[]);
-      index.get(key).push({game,value});
+      observations.get(key).set(stat,value);
       validatedStats++;
+    }
+    for(const [key,stats] of observations){
+      if(!index.has(key))index.set(key,[]);
+      index.get(key).push({game,stats});
     }
   }
   let matchingSides=0;
@@ -102,10 +121,13 @@ export function attachSettledHistory(state,offers,now) {
     const observed=stamp(o.observedAt),start=stamp(o.eventStart),stat=mappedStat(o.sport,o.market);
     if(!stat||!o.playerId||!normal(o.player)||o.period!=="Full game"||o.tier!=="standard"||
        !Number.isFinite(o.line)||!["MORE","LESS"].includes(o.side)||!(observed<=now&&now<start))continue;
-    const rows=index.get(JSON.stringify([o.sport,String(o.playerId),normal(o.player),stat]))??[];
-    const games=rows.filter(({game})=>game.eventId!==String(o.eventId)&&game.start<observed&&game.observed<=observed);
+    const rows=index.get(JSON.stringify([o.sport,String(o.playerId),normal(o.player)]))??[];
+    const past=rows.filter(({game})=>String(game.eventId)!==String(o.eventId)&&game.start<observed&&game.observed<=observed);
+    // Conflicts apply to the appearance before choosing the market. A
+    // box recorded after this offer cannot invalidate earlier evidence.
+    const games=unambiguousAppearances(o.sport,past).filter(({stats})=>stats.has(stat));
     if(!games.length)continue;
-    const v=games.map(g=>g.value),hits=v.filter(x=>o.side==="MORE"?x>o.line:x<o.line).length;
+    const v=games.map(({stats})=>stats.get(stat)),hits=v.filter(x=>o.side==="MORE"?x>o.line:x<o.line).length;
     o.settledHistory={scope:"partial_final_box_research",games:v.length,hits,pushes:v.filter(x=>x===o.line).length,
       mean:v.reduce((s,x)=>s+x,0)/v.length,latestEvent:new Date(Math.max(...games.map(g=>g.game.start))).toISOString()};
     matchingSides++;

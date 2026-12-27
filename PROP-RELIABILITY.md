@@ -349,3 +349,7 @@ History/settlement (31–41, 46–54): rejecting contradictory known rebound tot
 ## December 27 — exact player, sample and settlement checks
 
 - Reliability items 1–5 and 31–41 received stricter evidence checks. A name-only odds row cannot inherit direct roster clearance. Conflicting simultaneous final IDs cannot qualify a historical sample. Archived corrections veto contradictory game-log replay before it can settle a sibling. The offline suite passed 787 tests. Production evidence for these scenarios is pending.
+
+## December 27 — retained research appearance counts
+
+- Reliability items 31–41: retained final-box research excludes ambiguous appearances at the offer's own observation cutoff. Separate exact box receipts remain usable for grading, and clean research history stays available. The combined offline suite passed 789 tests. No additional paid API credits.

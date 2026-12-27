@@ -125,3 +125,51 @@ test("cached replay preserves the veto from contradictory direct totals",()=>{
  assert.equal(r.result,"pending");
  assert.equal(other.result,"win");
 });
+
+test("retained research withholds reused event IDs only after both exact starts were observed",()=>{
+ const r=row(),rescheduled=row("g",{eventStart:iso(now-8*hour)});
+ const teammate={player_id:"nba:456",player_name:"Teammate",stat_value:20};
+ const independent=row("independent",{eventStart:iso(now-7*hour)});
+ const state={};
+ assert(retainFinal(state,box(r,[stat(),stat(teammate)]),r,now-4*hour));
+ assert(retainFinal(state,box(independent,[stat({stat_value:17})]),independent,now-3*hour));
+ assert(retainFinal(state,box(rescheduled,[stat({stat_value:8})]),rescheduled,now-2*hour));
+ const early=active({observedAt:iso(now-2.5*hour)}),late=active({observedAt:iso(now)});
+ const other=active({playerId:teammate.player_id,player:teammate.player_name,observedAt:iso(now)});
+ const summary=attachSettledHistory(state,[early,late,other],now);
+ assert.equal(summary.events,3);
+ assert.equal(early.settledHistory.games,2);
+ assert.equal(early.settledHistory.mean,15.5);
+ assert.equal(late.settledHistory.games,1);
+ assert.equal(late.settledHistory.mean,17);
+ assert.equal(other.settledHistory.games,1);
+ assert.equal(other.settledHistory.mean,20);
+ assert.equal(state.settledHistory.length,3);
+ for(const [forecast,expected] of [[r,14],[rescheduled,8]]){
+   const retained=state.settledHistory.find(g=>g.eventId===forecast.eventId&&g.start===Date.parse(forecast.eventStart));
+   settle(forecast,cachedFinal(retained,now),now);
+   assert.equal(forecast.actual,expected);
+ }
+});
+
+test("retained research withholds simultaneous finals before filtering the displayed market",()=>{
+ for(const [sport,firstMarket,firstStat,otherMarket,otherStat] of [
+  ["basketball_nba","Points","points","Rebounds","rebounds"],
+  ["hockey_nhl","Shots on goal","shots_on_goal","Assists","assists"],
+  ["football_nfl","Receptions","receptions","Receiving yards","receiving_yards"]
+ ]){
+   const r=row("g",{sport,market:firstMarket});
+   const alias={...r,eventId:"alias",eventStart:r.eventStart.replace("12:00:00.000Z","07:00:00-05:00")};
+   const state={};
+   assert(retainFinal(state,box(r,[stat({stat_type:firstStat,stat_value:4})]),r,now-3*hour));
+   assert(retainFinal(state,box(alias,[stat({stat_type:otherStat,stat_value:3})]),alias,now-2*hour));
+   const early=active({sport,market:firstMarket,observedAt:iso(now-2.5*hour)});
+   const late=active({sport,market:firstMarket,observedAt:iso(now)});
+   const other=active({sport,market:otherMarket,observedAt:iso(now)});
+   assert.equal(attachSettledHistory(state,[early,late,other],now).matchingSides,1,sport);
+   assert.equal(early.settledHistory.games,1,sport);
+   assert.equal(late.settledHistory,undefined,sport);
+   assert.equal(other.settledHistory,undefined,sport);
+   assert.equal(state.settledHistory.length,2,sport);
+ }
+});
