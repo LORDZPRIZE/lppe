@@ -112,6 +112,27 @@ async function writeSettlements(db,writes,pendingOnly=false){
 // existing player's contradictory box with a less detailed source.
 const eventKey=(sport,id,start)=>JSON.stringify([sport,String(id),start]);
 const playerKey=(event,id)=>JSON.stringify([event,String(id)]);
+// Every market credited from an already-retrieved game log must pass both
+// the original log arithmetic and exact box settlement. A synthetic box
+// omits malformed stats; it must not turn a disputed direct value into an
+// apparently absent value for a different rolling or paired market.
+export function settleCachedLog(row,box,now,game,retained,settle){
+  if(row.result!=="pending"||!row.playerId||row.period!=="Full game"||!game?.stats)return false;
+  const stat=statFor(row);
+  if(retained?.has(stat))return false;
+  const split=row.sport==="basketball_nba"&&row.league==="NBA"&&
+    ["Offensive rebounds","Defensive rebounds"].includes(row.market);
+  if(split&&Object.hasOwn(game.stats,stat)&&!Number.isFinite(game.stats[stat]))return false;
+  const value=historyValue(game,split?{...row,expanded:true}:row,row.sport);
+  if(!Number.isFinite(value))return false;
+  const next={...row};
+  delete next.actual;delete next.reason;delete next.gradedAt;
+  settle(next,box,now);
+  if(!["win","loss","push"].includes(next.result)||next.actual!==value||next.gradedAt!==now)return false;
+  row.actual=next.actual;row.result=next.result;row.gradedAt=next.gradedAt;
+  delete row.reason;
+  return true;
+}
 export async function recoverFromGameLogs(db,kv,retained,now,settle){
   const empty={saved:0,updates:[]};
   if(!db||!kv||!Number.isSafeInteger(now))return empty;
@@ -192,22 +213,12 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle){
     if(!used.has(event)&&used.size>=2)continue;
     const row={sport:r.sport,league:r.league,eventId:r.event_id,eventStart:r.event_start,playerId:r.player_id,player:r.player,
       market:r.market,period:r.period,side:r.side,line:r.line,capturedAt:r.captured_at,result:"pending"};
-    const stat=statFor(row);
-    if(item.retained?.has(stat))continue;
-    // Persisted forecasts omit the expanded-market flag used by the
-    // exact NBA rebound split check. Keep the forecast itself immutable.
-    const split=row.sport==="basketball_nba"&&row.league==="NBA"&&
-      ["Offensive rebounds","Defensive rebounds"].includes(row.market);
-    if(split&&Object.hasOwn(item.g.stats,stat)&&!Number.isFinite(item.g.stats[stat]))continue;
-    const value=historyValue(item.g,split?{...row,expanded:true}:row,row.sport);
-    if(!Number.isFinite(value))continue;
     const stats=Object.entries(item.g.stats).filter(([,v])=>Number.isFinite(v)).map(([stat_type,stat_value])=>({
       player_id:item.log.player_id,player_name:item.log.player_name,stat_type,stat_value}));
     const box={sport_key:r.sport,id:r.event_id,commence_time:r.event_start,status:"final",stats};
-    settle(row,box,now);
-    if(!["win","loss","push"].includes(row.result)||row.actual!==value||row.gradedAt!==now)continue;
+    if(!settleCachedLog(row,box,now,item.g,item.retained,settle))continue;
     writes.push([r.prediction_key,now,row.actual,row.result,"cached_final_game_log"]);
-    updates.push({row,box});
+    updates.push({row,box,game:item.g,retained:item.retained});
     used.add(event);
     if(writes.length>=120)break;
   }
