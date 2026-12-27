@@ -181,7 +181,7 @@ test("quarter-hour recovery is limited to the existing shared free allowance",as
   assert.equal(provider.mock.callCount(),9);
 });
 
-test("successful empty targeted scan withdraws previously cached offers, preserving other fresh sports",async t=>{
+for(const readFails of [false,true])test("targeted withdrawal preserves other fresh sports"+(readFails?" when roster hold storage fails":""),async t=>{
   t.mock.timers.enable({apis:["Date"],now});
   t.mock.method(globalThis,"fetch",()=>assert.fail("no extra provider requests"));
   const iso=dt=>new Date(now+dt).toISOString(),mem=new Map(),storage=new Map();
@@ -190,12 +190,27 @@ test("successful empty targeted scan withdraws previously cached offers, preserv
     player:"Fixture",market:"Points",period:"Full game",tier:"standard",side:"MORE",line:2.5});
   mem.set("free-board/v1",{checkedAt:iso(-900000),slot:now-900000,rotation:["basketball_nba","hockey_nhl"],
     offers:[row("basketball_nba","NBA"),row("hockey_nhl","NHL")],reports:{nba:"current",nhl:"current"}});
-  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>mem.get(k),put:async(k,v)=>mem.set(k,JSON.parse(v))}};
+  const holdsKey="roster-holds/v1",priorHolds={nhl:[{athlete:"Held Skater"}]};
+  mem.set(holdsKey,priorHolds);
+  let holdWrites=0;
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{
+    get:async k=>{
+      if(readFails&&k===holdsKey)throw new Error("fixture cache read unavailable");
+      return mem.get(k);
+    },
+    put:async(k,v)=>{
+      if(k===holdsKey)holdWrites++;
+      mem.set(k,JSON.parse(v));
+    }
+  }};
   let calls=0;
   await collectFreeBoard(env,now,()=>assert.fail(),storage,"coverage",{collectSport:async({league})=>{
     calls++;assert.equal(league,"nba");return {offers:[],candidates:[],report:"no events",headroom:false};
   }});
   assert.equal(calls,1);
+  assert.equal(storage.get("freeBoardPublishedSlot"),now);
+  assert.equal(holdWrites,readFails?0:1);
+  assert.deepEqual(mem.get(holdsKey),priorHolds);
   assert.deepEqual(mem.get("free-board/v1").offers.map(o=>o.league),["NHL"]);
   assert.equal(mem.get("free-board/v1").reports.nba,"no events");
   assert.equal(mem.get("free-board/v1").offers[0].observedAt,iso(-60000));
