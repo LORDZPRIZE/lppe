@@ -2,6 +2,7 @@ import {gameProfile,rosterReports} from "../../../worker/board-review.js";
 import {defenses,gameReports} from "../../../worker/prop-insights.js";
 import {pregameObservations} from "../../../nba-projection-research.js";
 import {team as nbaTeamCode,name as athleteName} from "../../../worker/prop-evidence.js";
+import {onRequestGet as serveNBAInjuryReport} from "./injury-report.js";
 const json = body => Response.json(body,{headers:{"Cache-Control":"no-store"}});
 
 async function getJson(url) {
@@ -322,6 +323,10 @@ async function pregameStarters(request) {
 }
 
 export async function onRequestGet({request}) {
+  // Reuse the existing deployed Pages function. An older model rejects
+  // this unsupported part before contacting ESPN; the new handler returns
+  // its version marker even for an invalid edition, with no upstream read.
+  if(new URL(request.url).searchParams.get("part")==="injury-report")return serveNBAInjuryReport({request});
   const swapDay=new URL(request.url).searchParams.get("swapGames");
   if (swapDay!==null) {
     if (!/^\d{8}$/.test(swapDay) || ![-1,0,1].some(offset=>nbaDate(Date.now()+offset*86400000)===swapDay)) {
@@ -373,3 +378,4 @@ export async function onRequestGet({request}) {
     });
   }
 }
+

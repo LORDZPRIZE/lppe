@@ -1,11 +1,11 @@
-import {officialReportLocation,readOfficialReportBytes} from "../../../worker/nba-official-report.js";
+import {officialReportLocation,readOfficialReportBytes} from "../../../worker/nba-report-transport.js";
 
 const quarter=15*60000;
-const unavailable=status=>new Response(null,{status,headers:{"Cache-Control":"no-store"}});
+const unavailable=status=>new Response(null,{status,headers:{"Cache-Control":"no-store","X-LPPE-NBA-Report":"v1"}});
 
 export async function onRequestGet({request}) {
   const url=new URL(request.url),edition=url.searchParams.get("edition"),at=Number(edition),now=Date.now();
-  if(!Number.isSafeInteger(at)||String(at)!==edition||at%quarter!==0||at>now||now-at>=2*quarter)
+  if(url.searchParams.getAll("edition").length!==1||!Number.isSafeInteger(at)||String(at)!==edition||at%quarter!==0||at>now||now-at>=2*quarter)
     return unavailable(400);
 
   const key=new Request(new URL("/api/nba/injury-report?edition="+at,url.origin));
@@ -24,10 +24,11 @@ export async function onRequestGet({request}) {
     if(!data)return unavailable(502);
     const seconds=Math.min(60,Math.floor((at+2*quarter-Date.now())/1000));
     if(seconds<=0)return unavailable(400);
-    const result=new Response(data,{headers:{"Content-Type":"application/pdf","Cache-Control":"public, max-age="+seconds}});
+    const result=new Response(data,{headers:{"Content-Type":"application/pdf","X-LPPE-NBA-Report":"v1","Cache-Control":"public, max-age="+seconds}});
     try {await cache?.put(key,result.clone());} catch { /* Delivery can proceed without a cached copy. */ }
     return result;
   } catch(error) {
     return unavailable(error?.name==="TimeoutError"?504:502);
   }
 }
+
