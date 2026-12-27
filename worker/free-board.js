@@ -1377,7 +1377,8 @@ export async function recheckLateSupplementalNBA(env,load,now=Date.now()) {
       (g.teams??[]).some(t=>(t.players??[]).some(p=>String(p.player_id)===String(o.playerId)&&team(t.team_abbr)!==club)));
     if(rosterConflict||current.reason&&!lateNBAReasons.has(current.detail)||
       current.until&&team(current.club)!==club)continue;
-    const proof=nbaExplicitGameClearance(line,{...context,schedule:[game],players:[athlete],gameReports:[...context.gameReports,...official]},at);
+    const proof=nbaExplicitGameClearance(line,{...context,schedule:[game],players:[athlete],gameReports:[...context.gameReports,...official],
+      directAvailability:{...current,eventId:line.eventId,eventStart:line.eventStart}},at);
     if(!proof)continue;
     const until=Math.min(proof.until,Date.parse(injuries.observedAt)+1800000,Date.parse(context.availability.checkedAt)+1800000,
       Date.parse(m.officialGameStart),o.quoteExpiry);
@@ -1413,7 +1414,7 @@ export async function applyLateSupplementalNBA(env,snapshot,offers,now) {
     if(o.confirmedUntil>now)continue;
     const proof=receipt.proofs[sideKey];
     if(!proof||!Number.isFinite(proof.until)||proof.until<=now||proof.until>Date.parse(receipt.observedAt)+1800000||
-      !["Confirmed starter","Game report available","NBA official available"].includes(proof.source))continue;
+      !["Confirmed starter","Confirmed active","Confirmed bench","Game report available","NBA official available"].includes(proof.source))continue;
     const row={...o,confirmedUntil:proof.until,clearance:proof.source,
       blockers:[...new Set([...(o.blockers??[]).filter(b=>b!=="availability_unverified"),"full_reassessment_required"])]};
     delete row.rosterIssue;delete row.score;delete row.expiresAt;delete row.clearanceEvidenceAt;

@@ -245,6 +245,12 @@ export function nbaExplicitGameClearance(offer,context,now) {
   // A name-only lineup or a list for a different event cannot be reused.
   const lineup=pregameStarter(context.starters??[],club,game,now);
   const starterUntil=lineup?.ids.get(id)===athlete?Date.parse(lineup.checkedAt)+ageLimit:0;
+  // A later cache recheck can already have an exact confirmed roster.
+  // Reuse that proof only after the independent identity and hold gates
+  // above, and never renew its original observation clock.
+  const directUntil=directAvailabilityExpiry(offer,context.directAvailability,club,now);
+  if(directUntil>Math.max(reportUntil,starterUntil))
+    return {until:directUntil,source:context.directAvailability.source};
   if(starterUntil>reportUntil)return {until:starterUntil,source:"Confirmed starter"};
   return reportUntil?{until:reportUntil,source:reports.some(r=>r.source==="NBA official report"&&confirmsAvailability(r.status)&&Date.parse(r.updatedAt)+ageLimit===reportUntil)?"NBA official available":"Game report available"}:null;
 }
