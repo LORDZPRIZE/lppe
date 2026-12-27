@@ -377,7 +377,10 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
       const box=cachedFinal(g,now);
       if(box)gradeStudy(rows,state.entryGrades??={},box,now,settle);
     }
-    if(historyDb&&due.size&&allowTopTenOnly)for(const r of paired){
+    // A previously settled frozen study leg does not need a new event
+    // lookup, even if its outcome lives on the leg rather than in the
+    // separate result map. Recheck the map after cached recovery below.
+    if(historyDb&&due.size&&allowTopTenOnly)for(const r of missingPaired){
       const k=eventKey(r),age=now-Date.parse(r.eventStart);
       const checked=Math.max(last.get(k)??0,paperChecks[k]??0);
       if(!validTrackedEvent(r,now)||!r.playerId||r.period!=="Full game"||state.entryGrades?.[entryId(r)]||

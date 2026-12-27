@@ -896,3 +896,10 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Extend the existing exact-history conflict audit to detect simultaneous played finals with different event IDs across cached copies and targeted retry results in NBA, NHL, and NFL. Withdraw disputed athlete logs and affected assessments before either copy can supply model evidence; retain independent athletes. No extra provider calls, retry slots, or paid credits.
 - Both existing conflict regression cases reproduced the new gap before the change, then passed with exact cache and targeted-retry fixtures. All 99 focused offline tests passed; full CI and production verification pending. Original 94 checklist items and 9/94 certification unchanged.
+
+- PRs #449 and #450 merged, passed all main workflows, and verified production Worker deployment with 805/805 release tests. No new certifications; scheduled grading and history evidence remain separate from release validation.
+
+## Dec 27 — keep completed entry legs out of occupied grading queue (#42, #43)
+
+- Only outstanding frozen entry-study legs can join an already occupied D1 grading slot; a settled outcome on the frozen leg is sufficient to avoid nominating an unnecessary lookup even without a separate outcome-map entry. Pending and unresolved legs remain eligible, with the result map rechecked after cache replay. Preserve existing event validation, cooldown, and live lookup cap.
+- Regression fixture reproduced displacement of the pending event by a settled older entry. All 115 focused offline tests passed after the fix. No extra provider calls or paid credits. Full CI and production verification pending; original numbering and 9/94 certification unchanged.
