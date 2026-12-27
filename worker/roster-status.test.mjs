@@ -38,3 +38,38 @@ test("a confirmed starter cannot override a different club on an exact player an
     assert.ok(check([], [{...report,...patch}]).until>now);
   }
 });
+
+test("NHL exact event and athlete cannot clear a third club in current or exact game-report evidence",async()=>{
+ const {parseSport}=await import("./free-board.js");
+ const event={id:"nhl-e",sport_key:"hockey_nhl",commence_time:line.eventStart,home_team:"Los Angeles Kings",away_team:"New York Rangers",
+  bookmakers:[{key:"prizepicks",markets:[{key:"player_shots_on_goal",last_update:at,
+   outcomes:[{name:"Over",description:line.player,point:2.5,dfs_odds_type:"standard",player_id:"p"}]}]}]};
+ const [offer]=parseSport([event],"nhl",now).lines;
+ assert.equal(offer.homeName,"Los Angeles Kings");
+ function roster(club,role="active"){
+  return {games:[{event_id:offer.eventId,commence_time:offer.eventStart,teams:[{
+   team_abbr:club,updated_at:at,status:"confirmed",players:[{...player,role}]
+  }]}]};
+ }
+ for(const club of ["LAK","LA","Los Angeles Kings","NYR","New York Rangers"]){
+  assert.ok(confirmed(offer,roster(club),injuries,now).until>now,club);
+  assert.ok(confirmed({...offer,market:"Saves"},roster(club,"starting_goalie"),injuries,now).until>now,club);
+ }
+ for(const club of ["TOR","Toronto Maple Leafs","SAC"]){
+  for(const [market,role] of [["Shots on goal","active"],["Saves","starting_goalie"]]){
+   const result=confirmed({...offer,market},roster(club,role),injuries,now);
+   assert.equal(result.reason,"player_id_conflict",club);
+   assert.equal(result.detail,"wrong_matchup");
+   assert.equal(result.until,undefined);
+  }
+  const report={athlete:offer.player,athleteId:offer.playerId,eventId:offer.eventId,team:club,
+   status:"Available",statusCategory:"available",sourceUpdatedAt:at};
+  assert.equal(confirmed(offer,null,{...injuries,records:[report]},now).until,undefined);
+ }
+ const report={athlete:offer.player,athleteId:offer.playerId,eventId:offer.eventId,team:"LAK",
+  status:"Available",statusCategory:"available",sourceUpdatedAt:at};
+ assert.ok(confirmed(offer,null,{...injuries,records:[report]},now).until>now);
+ assert.ok(confirmed(offer,roster("Los Angeles Kings"),{...injuries,records:[report]},now).until>now);
+ assert.equal(confirmed({...offer,awayName:undefined},roster("LAK"),injuries,now).until,undefined);
+ assert.equal(confirmed({...offer,awayName:"LA"},roster("LAK"),injuries,now).until,undefined);
+});
