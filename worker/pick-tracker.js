@@ -428,7 +428,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   const first=queued[0]?.row;
   const boardCheckedAt=typeof snapshot.checkedAt==="string"&&Date.parse(snapshot.checkedAt)<=now
     ?new Date(snapshot.checkedAt).toISOString():undefined;
-  const grading={boardCheckedAt,archive,recovered,logRecovered,cachedTrackerRecovered,cachedPairedRecovered,cacheError,dueEvents:queued.length,attempted:false,topTenOnly:false};
+  const grading={boardCheckedAt,archive,recovered,logRecovered,cachedTrackerRecovered,cachedPairedRecovered,livePairedRecovered:0,cacheError,dueEvents:queued.length,attempted:false,topTenOnly:false};
   if(grade && first) {
     grading.attempted=true;grading.topTenOnly=!queued[0].primary;
     paperChecks[eventKey(first)]=now;
@@ -490,8 +490,14 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
         grading.settlements?"grades saved":box.status==="final"?"no new exact grades":"no final";
       state.lastBackfill={at:now,sport:first.sport,status,diagnostic,settled:grading.settlements??0};
     }
-    try {if(exact&&paired.length)gradeStudy(historyDb?paired:missingPaired,state.entryGrades??={},box,now,settle);}
-    catch {console.log("Paired grading unavailable");}
+    if(exact&&paired.length){
+      // Count only new distinct grades from this exact live final. Cached
+      // recoveries and already-settled frozen legs cannot enter this count.
+      const liveMissing=missingPaired.filter(r=>!state.entryGrades?.[entryId(r)]);
+      try {gradeStudy(historyDb?paired:missingPaired,state.entryGrades??={},box,now,settle);}
+      catch {console.log("Paired grading unavailable");}
+      grading.livePairedRecovered=liveMissing.filter(r=>["win","loss","push","void"].includes(state.entryGrades?.[entryId(r)])).length;
+    }
     try {if(exact)settleConfidence(state.confidenceStudy,box,now,settle);}
     catch {console.log("Confidence paper settlement unavailable");}
     try {retainFinal(state,box,first,now);}
@@ -525,7 +531,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   try {ageConfidence(state.confidenceStudy,now);state.confidenceStudySummary=confidenceSummary(state.confidenceStudy,now);}
   catch {console.log("Confidence paper summary unavailable");}
   const retained=attachSettledHistory(state,snapshot.offers,now);
-  if(grade)state.lastGradeRun={at:now,boardCheckedAt,status:retryStatus,lookup:grading.lookup??"idle",cacheError,settlementError:!!grading.settlementError,recovered,logRecovered,cachedTrackerRecovered,cachedPairedRecovered,saved:grading.settlements??0,
+  if(grade)state.lastGradeRun={at:now,boardCheckedAt,status:retryStatus,lookup:grading.lookup??"idle",cacheError,settlementError:!!grading.settlementError,recovered,logRecovered,cachedTrackerRecovered,cachedPairedRecovered,livePairedRecovered:grading.livePairedRecovered,saved:grading.settlements??0,
     exactSiblingSettlements:grading.exactSiblingSettlements??0,exactSiblingTrackerRecovered:grading.exactSiblingTrackerRecovered??0,
     exactSiblingPairedRecovered:grading.exactSiblingPairedRecovered??0,exactSiblingRetained:grading.exactSiblingRetained===true,
     ...(grading.eventMismatch?{eventMismatch:grading.eventMismatch}:{})};

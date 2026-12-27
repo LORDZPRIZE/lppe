@@ -799,3 +799,34 @@ test("settled entry-study legs cannot displace an occupied pending grading looku
    }finally{d.sqlite.close();}
  }
 });
+
+test("live exact finals report distinct new entry grades separately from cached and previously settled legs",async()=>{
+ const {track}=await import("./pick-tracker.js");
+ const {retainFinal}=await import("./settled-history.js");
+ const {identity,studyKey}=await import("./entry-study.js");
+ const d=db(),at=now+8*3600000;
+ try{
+   const cached={...offer,capturedAt:now,result:"pending"},
+     live={...cached,market:"Goals",line:.5},prior={...cached,line:1.5},
+     frozen={...cached,line:8.5,result:"loss"},missing={...cached,market:"Assists",line:.5};
+   await archivePaperForecasts(d,{topTen:[live]},now);
+   const state={rows:[],gradeTurn:1,logReplayTurn:1,entryGrades:{[identity(prior)]:"loss"}};
+   assert.ok(retainFinal(state,final,cached,at-2000));
+   const legs=[cached,live,prior,frozen,missing],kv=new Map([
+     ["prop-tracker/v1",state],[studyKey,[{books:legs,probability:legs,balanced:legs}]]
+   ]);
+   kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+   const snap={offers:[],checkedAt:new Date(at).toISOString()},calls=[];
+   const liveBox={...final,stats:[...final.stats,{...final.stats[0],stat_type:"goals",stat_value:1}]};
+   await track(kv,snap,path=>{calls.push(path);return liveBox;},at,true,d,true);
+   assert.deepEqual(calls,["hockey_nhl/events/game1/stats"]);
+   assert.equal(snap.models.gradingQueue.cachedPairedRecovered,1);
+   assert.equal(snap.models.gradingQueue.livePairedRecovered,1);
+   assert.equal(kv.get("prop-tracker/v1").lastGradeRun.livePairedRecovered,1);
+   assert.equal(kv.get("prop-tracker/v1").entryGrades[identity(live)],"win");
+   assert.equal(kv.get("prop-tracker/v1").entryGrades[identity(missing)],undefined);
+   const again={offers:[],checkedAt:new Date(at+1000).toISOString()};
+   await track(kv,again,()=>assert.fail("no idle lookup"),at+1000,true,d,true);
+   assert.equal(again.models.gradingQueue.livePairedRecovered,0);
+ }finally{d.sqlite.close();}
+});
