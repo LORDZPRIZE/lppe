@@ -76,6 +76,10 @@ function rollingResearchWindows(samples,line,sport,log,club,now,allowExtend=true
   // Only a complete duplicate for the same event and time can fill a gap
   // in the current response. The older rolling cache cannot fill it.
   if(incomplete.some(([id,t])=>fresh.get(id)?.[0]!==t)||hasSimultaneousFinal(fresh))return invalidate();
+  // A short response can replace a retained event ID without including
+  // both IDs in a single log. Treat simultaneous different IDs across
+  // exact samples as a dispute, including during withdrawal-only audits.
+  if(hasSimultaneousFinal([...prior,...fresh]))return invalidate();
   const agrees=(pair,t,v)=>pair?.[0]===t&&pair[1]===v;
   // Even an exact log with fewer than five usable games can withdraw an
   // earlier stat, time or participation observation. It cannot seed or

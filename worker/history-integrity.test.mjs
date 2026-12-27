@@ -116,7 +116,8 @@ test("older rolling windows cannot resurrect a final invalidated by a later inco
    ["explicit DNP in short response",[...games.slice(0,3),{...games[7],played:false}]],
    ["conflicting duplicate in short response",[...games.slice(0,3),{...games[1],stats:{rebounds:4}}]],
    ["changed club for previously cached event",[...games.slice(0,3),{...games[7],team_abbr:"MIA"}]],
-   ["changed stat for a previously cached event",games.slice(0,3).map((g,i)=>i===1?{...g,stats:{rebounds:4}}:g)]
+   ["changed stat for a previously cached event",games.slice(0,3).map((g,i)=>i===1?{...g,stats:{rebounds:4}}:g)],
+   ["different ID at a retained game start in a short response",[...games.slice(0,3),{...games[7],event_id:"alternate"}]]
  ];
  for(const [name,disputed] of cases){
    let cache=[[cachedKey,{time:now-3000,log}]];
@@ -214,4 +215,20 @@ test("same-start final IDs cannot be retained or stitched into cached research w
   samples.set(sampleKey,retained);
   assert.equal(run(games.slice(0,8)),undefined);
   assert.equal(run(games).n,30);
+});
+
+test("a different final ID at a retained timestamp withdraws the rolling segment even in a short response",()=>{
+ const games=Array.from({length:30},(_,i)=>({...rows[0],event_id:String(i+1),
+   commence_time:new Date(now-(i+1)*86400000).toISOString()}));
+ for(const index of [1,7]){
+   const samples=new Map();
+   const run=games=>rollingRates(samples,line,sport,{sport_key:sport,player_id:42,player_name:line.player,games},"BKN",now);
+   assert.equal(run(games).n,30);
+   const alias={...games[index],event_id:"alternate"};
+   const short=games.slice(0,3).filter(g=>g.event_id!==games[index].event_id).concat(alias);
+   assert.equal(run(short),undefined);
+   assert.equal(samples.size,0);
+   assert.equal(run(games.slice(0,5)),undefined);
+   assert.equal(run(games).n,30);
+ }
 });
