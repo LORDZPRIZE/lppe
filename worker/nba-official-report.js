@@ -84,7 +84,7 @@ export async function decodeOfficialNBAReport(data,at){
 }
 // Retain only bounded, aggregate diagnostics. Never store URLs, exception
 // text or document contents; they are not participation evidence.
-export async function loadOfficialNBAReport(now=Date.now(),{read=fetch,decode=decodeOfficialNBAReport,onDiagnostic=()=>{},relayOrigin}={}){
+export async function loadOfficialNBAReport(now=Date.now(),{read=(...args)=>globalThis.fetch(...args),decode=decodeOfficialNBAReport,onDiagnostic=()=>{},relayOrigin}={}){
   const slot=Math.floor(now/quarter)*quarter,attempts=[];
   const finish=(report,status)=>{
     onDiagnostic({status,attempts});

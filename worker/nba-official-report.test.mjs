@@ -171,6 +171,25 @@ test("deployed NBA model dispatch rejects invalid report editions before any ups
  }
 });
 
+test("default NBA report reads preserve the Worker global fetch receiver",async t=>{
+ const primary=officialReportLocation(at).url,relayOrigin="https://pages.example";
+ const relay=relayOrigin+"/api/nba/model?part=injury-report&edition="+at;
+ const calls=[];
+ t.mock.method(globalThis,"fetch",async function(input,options){
+  if(this!==globalThis)throw new TypeError("Illegal invocation: function called with incorrect this reference");
+  calls.push(input);
+  assert.equal(options.redirect,"error");
+  if(input===primary)throw new TypeError("temporary transport failure");
+  assert.equal(input,relay);
+  return new Response(pdf(),{headers:{"content-type":"application/pdf"}});
+ });
+ let diagnostic;
+ const report=await loadOfficialNBAReport(now,{relayOrigin,onDiagnostic:d=>{diagnostic=d;}});
+ assert.deepEqual(calls,[primary,relay]);
+ assert.equal(diagnostic.status,"observed");
+ assert.equal(officialGameReports(offer,game,athlete,report,now)[0].status,"Available");
+});
+
 test("failed Pages report receipts distinguish upstream transport and invalid documents",async t=>{
  t.mock.method(Date,"now",()=>now);
  const {onRequestGet}=await import("../functions/api/nba/injury-report.js");
