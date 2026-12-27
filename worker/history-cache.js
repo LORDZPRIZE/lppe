@@ -394,6 +394,18 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
       if(only && clubs.size===1)
         researchClub=[line.team,line.opponent].find(team=>clubKey(line.league,team)===only);
     }
+    if(!researchClub&&availability.reason==="availability_unverified"&&line.league==="NHL"){
+      // The current odds parser may apply NBA aliases to team/opponent.
+      // Use raw hockey matchup labels when supplied. A complete one-club
+      // exact log can extend research windows only, not availability or
+      // the current-sample model. A mixed/unknown club is not proof.
+      const raw=Object.hasOwn(line,"homeName")||Object.hasOwn(line,"awayName");
+      const pair=(raw?[line.homeName,line.awayName]:[line.team,line.opponent]).map(c=>clubKey("NHL",c));
+      const clubs=new Set(item.log.games.filter(g=>g?.status==="final").map(g=>clubKey("NHL",g.team_abbr)));
+      const [only]=clubs;
+      if(pair.every(Boolean)&&pair[0]!==pair[1]&&clubs.size===1&&only&&pair.includes(only))
+        researchClub=only;
+    }
     const canExtend=!!history.rates&&history.games>=5;
     // Inspect exact newer evidence for withdrawals even when it does not
     // have enough games to extend the rolling research sample.

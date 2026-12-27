@@ -398,3 +398,47 @@ test("disagreeing exact cached game logs cannot supply a history window on eithe
   }
   assert.deepEqual(entries.map(([k])=>k),[other]);
 });
+
+test("unconfirmed exact NHL one-club logs may extend only research across an overlapping final",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const nhl={...line,sport:"hockey_nhl",league:"NHL",market:"Shots on goal",
+  homeName:"Los Angeles Kings",awayName:"New York Rangers",team:"SAC",opponent:"NYR"};
+ const games=Array.from({length:20},(_,i)=>({event_id:"nhl-past"+i,commence_time:iso(-(i+1)*86400000),
+  team_abbr:i%2?"LA":"LAK",status:"final",season_type:"regular",stats:{shots_on_goal:i%3?3:2}}));
+ const key=JSON.stringify([nhl.sport,nhl.eventId,nhl.playerId,"testplayer"]);
+ const makeRun=()=>{
+  let rows=[];
+  return async(games,{offerLine=nhl,playerId=nhl.playerId}={})=>{
+   const log={sport_key:nhl.sport,player_id:playerId,player_name:nhl.player,games};
+   rows=[[key,{time:now-1000,log}],...rows.filter(([k])=>k==="rolling")];
+   const c={line:offerLine,sport:nhl.sport,offer:{books:2,blockers:[]},
+     price:{score:.56,spread:.01,until:now+600000,prices:[{more:.56},{more:.56}]},
+     availability:{reason:"availability_unverified"}};
+   await enrich([c],{get:async()=>rows,put:async(k,v)=>rows=JSON.parse(v)},()=>assert.fail("provider request"),now,0);
+   assert.equal(c.offer.score,undefined);
+   assert.equal(c.availability.club,undefined);
+   return c.offer;
+  };
+ };
+ const run=makeRun();await run(games.slice(9));
+ const after=await run(games.slice(0,10));
+ const alone=await makeRun()(games.slice(0,10));
+ assert.equal(after.history.games,10);
+ assert.deepEqual(after.history.rates.map(w=>w.n),[5,10,15,20]);
+ assert.deepEqual(alone.history.rates.map(w=>w.n),[5,10]);
+ for(const k of ["games","forecast","support","windows","recentMAE","baselineMAE"])
+  assert.equal(after.history[k],alone.history[k],k);
+ assert.ok(after.blockers.includes("availability_unverified"));
+ for(const invalid of [
+   {offerLine:{...nhl,homeName:"Toronto Maple Leafs"}},{offerLine:{...nhl,awayName:undefined}},
+   {offerLine:{...nhl,awayName:"LAK"}},{playerId:null},{playerId:"wrong"}
+ ]){
+  const read=makeRun();await read(games.slice(9));const o=await read(games.slice(0,10),invalid);
+  assert.ok(!(o.history?.rates??[]).some(w=>w.n>10),JSON.stringify(invalid));
+ }
+ for(const change of [{team_abbr:"TOR"},{team_abbr:null},{stats:{shots_on_goal:99}},{did_not_play:true,stats:{}}]){
+  const read=makeRun();await read(games.slice(9));
+  const o=await read([...games.slice(0,9),{...games[9],...change}]);
+  assert.ok(!(o.history?.rates??[]).some(w=>w.n>10),JSON.stringify(change));
+ }
+});
