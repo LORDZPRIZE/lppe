@@ -584,3 +584,67 @@ test("returned exact sibling final grades missing paired study legs without over
  assert.equal(snapshot.models.gradingQueue.lookup,"event_mismatch");
  d.sqlite.close();
 });
+
+test("cached log recovery independently validates rolling and paired sibling markets",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider access"));
+ const {track}=await import("./pick-tracker.js");
+ const {identity,studyKey}=await import("./entry-study.js");
+ const d=db(),at=now+8*3600000;
+ t.after(()=>d.sqlite.close());
+ const assists={...offer,market:"Assists",line:.5};
+ const goals={...offer,market:"Goals",line:.5};
+ await archivePaperForecasts(d,{topTen:[offer,assists]},now);
+ const legs=[offer,assists,goals].map(r=>({...r,capturedAt:now,result:"unresolved",kind:"research"}));
+ const state={rows:legs.map(r=>({...r})),topTenRows:legs.map(r=>({...r})),settledHistory:[]};
+ const log={sport_key:offer.sport,player_id:offer.playerId,player_name:offer.player,games:[{
+   event_id:offer.eventId,commence_time:offer.eventStart,status:"final",season_type:"regular",
+   stats:{shots_on_goal:3,points_nhl:2,goals:1,assists:"invalid"}}]};
+ const key=JSON.stringify([offer.sport,"next",offer.playerId,"fixtureplayer"]);
+ const kv=new Map([["prop-tracker/v1",state],["free-history/v1",[[key,{time:at-1000,log}]]],
+   [studyKey,[{books:legs,probability:legs}]]]);
+ kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+ const snapshot={offers:[],checkedAt:new Date(at).toISOString()};
+ await track(kv,snapshot,()=>assert.fail("unexpected lookup"),at,true,d,false);
+ assert.equal(snapshot.models.gradingQueue.logRecovered,1);
+ const latest=kv.get("prop-tracker/v1");
+ for(const rows of [latest.rows,latest.topTenRows]){
+   assert.equal(rows.find(r=>r.market==="Shots on goal").result,"win");
+   assert.equal(rows.find(r=>r.market==="Goals").result,"win");
+   assert.equal(rows.find(r=>r.market==="Assists").result,"unresolved");
+ }
+ assert.equal(latest.entryGrades[identity(legs[0])],"win");
+ assert.equal(latest.entryGrades[identity(legs[2])],"win");
+ assert.equal(latest.entryGrades[identity(legs[1])],undefined);
+ assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE market='Assists'").get().result,null);
+});
+
+test("cached NBA game log cannot derive an explicitly invalid split for secondary trackers",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider access"));
+ const {track}=await import("./pick-tracker.js");
+ const {identity,studyKey}=await import("./entry-study.js");
+ const d=db(),at=now+8*3600000;
+ t.after(()=>d.sqlite.close());
+ const nba={...offer,sport:"basketball_nba",league:"NBA",market:"Points",line:10.5};
+ const offensive={...nba,market:"Offensive rebounds",line:2.5};
+ const defensive={...nba,market:"Defensive rebounds",line:4.5};
+ await archivePaperForecasts(d,{topTen:[nba,offensive]},now);
+ const legs=[nba,offensive,defensive].map(r=>({...r,capturedAt:now,result:"unresolved",kind:"research"}));
+ const state={rows:legs.map(r=>({...r})),topTenRows:legs.map(r=>({...r})),settledHistory:[]};
+ const log={sport_key:nba.sport,player_id:nba.playerId,player_name:nba.player,games:[{
+   event_id:nba.eventId,commence_time:nba.eventStart,status:"final",season_type:"regular",
+   stats:{points:15,rebounds:8,offensive_rebounds:null,defensive_rebounds:5}}]};
+ const key=JSON.stringify([nba.sport,"next",nba.playerId,"fixtureplayer"]);
+ const kv=new Map([["prop-tracker/v1",state],["free-history/v1",[[key,{time:at-1000,log}]]],
+   [studyKey,[{books:legs,probability:legs}]]]);
+ kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+ await track(kv,{offers:[]},()=>assert.fail("unexpected lookup"),at,true,d,false);
+ const latest=kv.get("prop-tracker/v1");
+ assert.equal(latest.entryGrades[identity(legs[1])],undefined);
+ assert.equal(latest.entryGrades[identity(legs[0])],"win");
+ assert.equal(latest.entryGrades[identity(legs[2])],"win");
+ for(const rows of [latest.rows,latest.topTenRows]){
+   assert.equal(rows.find(r=>r.market==="Offensive rebounds").result,"unresolved");
+   assert.equal(rows.find(r=>r.market==="Defensive rebounds").result,"win");
+ }
+ assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE market='Offensive rebounds'").get().result,null);
+});

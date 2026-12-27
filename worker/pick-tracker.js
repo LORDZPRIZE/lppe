@@ -18,7 +18,7 @@ import {audit,assists} from "./prop-insights.js";
 import {normal,statFor,historyValue} from "./sport-checks.js";
 import {latestScheduledEvidence} from "./prop-audit.js";
 import {publishPicks} from "./prop-research-feed.js";
-import {paperForecastRows,archivePaperForecasts,archivePaperSettlements,recoverFromGameLogs} from "./paper-history-d1.js";
+import {paperForecastRows,archivePaperForecasts,archivePaperSettlements,recoverFromGameLogs,settleCachedLog} from "./paper-history-d1.js";
 const key="prop-tracker/v1",hour=3600000;
 // Diagnose an already fetched mismatched final without exposing athlete or
 // provider-event identities, raw payloads, or adding another lookup.
@@ -176,10 +176,10 @@ export function settle(row,box,now) {
 // Evaluate later exact boxes using a clean settlement, not the previous
 // outcome. Preserve the immutable prediction and retain prior grades as
 // corrections. Missing or conflicting evidence never overwrites a result.
-function applySettlement(row,box,now) {
+function applySettlement(row,box,now,grade=settle) {
   const next={...row,result:"pending"};
   delete next.actual;delete next.reason;delete next.gradedAt;
-  settle(next,box,now);
+  grade(next,box,now);
   if(next.result==="pending"||next.gradedAt!==now) return;
   if(row.result===next.result&&row.actual===next.actual&&row.reason===next.reason) return;
   if(["win","loss","push","void"].includes(row.result))
@@ -191,7 +191,7 @@ function applySettlement(row,box,now) {
 // Retained boxes are partial observations, not new corrections. Reconcile only
 // outstanding full-game forecasts with stable identities, including the frozen
 // confidence study. Existing grades remain authoritative.
-function recoverCachedTrackers(state,box,now) {
+function recoverCachedTrackers(state,box,now,grade=settle) {
   let count=0;
   const candidates=[...state.rows,...(state.topTenRows??[]),
     ...(state.confidenceStudy?.events??[]).flatMap(e=>[e.baseline,e.challenger])];
@@ -199,7 +199,7 @@ function recoverCachedTrackers(state,box,now) {
     if(!row?.playerId||row.period!=="Full game"||!["pending","unresolved"].includes(row.result)||
        !validTrackedEvent(row,now)||row.sport!==box?.sport_key||String(row.eventId)!==String(box.id)||
        Date.parse(row.eventStart)!==Date.parse(box.commence_time))continue;
-    applySettlement(row,box,now);
+    applySettlement(row,box,now,grade);
     if(["win","loss","push","void"].includes(row.result))count++;
   }
   return count;
@@ -292,7 +292,8 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     if(turn===0){
       const result=await recoverFromGameLogs(historyDb,kv,state.settledHistory,now,settle);
       logRecovered=result.saved;logUpdates=result.updates;recovered+=logRecovered;
-      for(const {box} of logUpdates)cachedTrackerRecovered+=recoverCachedTrackers(state,box,now);
+      for(const {box,game,retained} of logUpdates)cachedTrackerRecovered+=recoverCachedTrackers(state,box,now,
+        (row,box,at)=>settleCachedLog(row,box,at,game,retained,settle));
     }
   }catch{cacheError=true;console.log("Cached game-log grading unavailable");}
   // Retained KV tracker recovery does not depend on an optional D1 binding.
@@ -337,10 +338,10 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
       if(!missing.has(k))missing.set(k,[]);
       missing.get(k).push(r);
     }
-    for(const {row,box} of logUpdates){
+    for(const {row,box,game,retained} of logUpdates){
       const rows=missing.get(eventKey(row))??[];
       gradeStudy(rows.filter(r=>String(r.playerId)===String(row.playerId)&&normal(r.player)===normal(row.player)&&!state.entryGrades?.[entryId(r)]),
-        state.entryGrades??={},box,now,settle);
+        state.entryGrades??={},box,now,(leg,box,at)=>settleCachedLog(leg,box,at,game,retained,settle));
     }
     for(const g of state.settledHistory??[]){
       const rows=missing.get(g.key);
