@@ -104,3 +104,37 @@ test("an exact NHL event ID with explicitly incompatible roster date cannot conf
  assert.equal(confirmed(offer,unzoned,injuries,dayNow).detail,"event_time_conflict");
  assert.equal(rosterObservation([offer],unzoned,true,dayNow).matchedEvents,0);
 });
+
+test("fresh NBA game-specific checked_at reobserves unchanged confirmed lineup without renewing explicit stale athlete clocks",async()=>{
+ const stale=new Date(now-3600000).toISOString(),read=new Date(now-2000).toISOString();
+ const roster=(gamePatch={},teamPatch={},playerPatch={})=>({games:[{event_id:line.eventId,
+   commence_time:line.eventStart,checked_at:read,teams:[{team_abbr:"BOS",updated_at:stale,
+     status:"confirmed",players:[{...player,...playerPatch}],...teamPatch}],...gamePatch}]});
+ const check=(gamePatch,teamPatch,playerPatch,report=injuries)=>confirmed(line,roster(gamePatch,teamPatch,playerPatch),report,now);
+ assert.equal(check().until,now-2000+1800000);
+ assert.equal(check({}, {},{updated_at:stale}).until,undefined);
+ assert.equal(check({}, {},{updated_at:new Date(now-3000).toISOString()}).until,now-3000+1800000);
+ assert.equal(check({checked_at:undefined}).until,undefined);
+ assert.equal(check({checked_at:new Date(now+1000).toISOString()}).until,undefined);
+ assert.equal(check({checked_at:new Date(now-1900000).toISOString()}).until,undefined);
+ assert.equal(check({checked_at:"bad"}).until,undefined);
+ assert.equal(check({checked_at:stale},{updated_at:new Date(now-7200000).toISOString()}).until,undefined);
+ assert.equal(check({}, {updated_at:new Date(now+1000).toISOString()}).until,undefined);
+ assert.equal(check({}, {},{status:"expected"}).until,undefined);
+ assert.equal(check({}, {},{role:"inactive"}).reason,"availability_hold");
+ assert.equal(check({}, {},{}, {...injuries,records:[{athlete:line.player,athleteId:line.playerId,
+   eventId:line.eventId,statusCategory:"out",status:"Out"}]}).reason,"availability_hold");
+ assert.equal(check({commence_time:new Date(now+7200000).toISOString()}).until,undefined);
+ const hockey={...line,league:"NHL",market:"Shots on goal",homeName:"Boston Bruins",awayName:"New York Rangers"};
+ assert.equal(confirmed(hockey,roster(),injuries,now).until,undefined);
+ assert.equal(check({}, {},{}, {...injuries,observedAt:stale}).until,undefined);
+ const same=roster();
+ assert.equal(confirmed(line,{games:[...same.games,...same.games]},injuries,now).until,now-2000+1800000);
+ const {rosterObservation}=await import("./free-board.js");
+ const games=[...same.games,{event_id:"stale",checked_at:stale},{event_id:"missing"},
+   {event_id:"conflict",checked_at:read},{event_id:"conflict",checked_at:stale},
+   {event_id:"future",checked_at:new Date(now+1000).toISOString()}];
+ const receipt=rosterObservation([{...line,sides:[{tier:"standard"}]}],{games},true,now);
+ assert.deepEqual(receipt.providerCheckClocks,{fresh:1,stale:1,unknownOrConflicting:3});
+ assert.doesNotMatch(JSON.stringify(receipt),/fixtureplayer|conflict"|future"/);
+});
