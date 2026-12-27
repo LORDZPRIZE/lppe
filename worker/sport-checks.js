@@ -361,6 +361,28 @@ export function validNhlScoring(stats) {
   if(count(g)&&count(a)&&(!count(g+a)||(count(p)&&p!==g+a)))return false;
   return true;
 }
+const reboundStats=Object.freeze(["rebounds","offensive_rebounds","defensive_rebounds"]);
+const praStats=Object.freeze(["points_rebounds_assists","points","assists",...reboundStats]);
+export function nbaRelatedStats(stat){
+  return stat==="points_rebounds_assists"?praStats:reboundStats.includes(stat)?reboundStats:[];
+}
+// A known partial component establishes a lower bound on its total. Use
+// independently valid numeric components only; malformed/missing siblings
+// cannot establish an inferred total or invalidate an independent direct split.
+export function validNbaComponents(stats,stat){
+  if(!nbaRelatedStats(stat).length)return true;
+  const count=v=>Number.isSafeInteger(v)&&v>=0;
+  const {rebounds:r,offensive_rebounds:o,defensive_rebounds:d,points:p,assists:a,points_rebounds_assists:total}=stats;
+  const split=count(o)&&count(d)?o+d:undefined;
+  if(split!==undefined&&!count(split))return false;
+  if(count(r)&&((count(o)&&o>r)||(count(d)&&d>r)||(split!==undefined&&split!==r)))return false;
+  if(stat==="points_rebounds_assists"&&count(total)){
+    const lower=count(r)?r:split??(count(o)?o:count(d)?d:0);
+    const known=lower+(count(p)?p:0)+(count(a)?a:0);
+    if(!count(known)||known>total||((count(r)||split!==undefined)&&count(p)&&count(a)&&known!==total))return false;
+  }
+  return true;
+}
 export function historyValue(g,line,sport) {
   const stat=statFor({...line,sport}),stats=g?.stats;
   if(!stats||typeof stats!=="object")return;
@@ -371,6 +393,7 @@ export function historyValue(g,line,sport) {
   let derived;
   if(line.period==="Full game") {
     if(sport==="hockey_nhl"&&nhlScoringStats.includes(stat)&&!validNhlScoring(stats))return;
+    if(sport==="basketball_nba"&&!validNbaComponents(stats,stat))return;
     if(sport==="basketball_nba"&&line.league==="NBA"&&line.playerId&&
        ["rebounds","points_rebounds_assists"].includes(stat)) {
       derived=sum(["offensive_rebounds","defensive_rebounds"]);

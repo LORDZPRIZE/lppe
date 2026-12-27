@@ -333,3 +333,7 @@ Grading (38–41) preserves conflict vetoes for cached event boxes and game-log 
 ### December 27 · NHL exact research-only windows
 
 History (31–37, 46–54): preserve a single-club exact NHL player log's overlapping rolling research windows using raw matchup club identities. Existing 10-game model sample remains fixed while validated 15/20 research windows can be exposed, with the same availability blocker and no promoted score. Mixed/missing/conflicting cases cannot extend; no provider calls. 63 focused and 773 full offline tests passed. PR #424 Worker exact revision verified and Pages assets passed; server route behavior awaits ordinary data. PR #425 merged following all CI checks; deployment verification pending. All 135 numbers and existing status marks preserved.
+
+### December 27 · NBA numeric final component checks
+
+History/settlement (31–41, 46–54): rejecting contradictory known rebound totals/splits and PRA sums in history, live settlement and retained research, preserving valid independent markets and explicit conflict evidence. Red/green regression plus 69/69 focused and 774/774 full offline tests succeeded. PR #425 exact Worker revision verified; PR #426 merged after all required checks, scheduled post-release coverage still pending. No new provider requests, paid credits, or status changes to the 135 original items.

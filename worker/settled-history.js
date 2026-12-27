@@ -2,7 +2,7 @@
 // Box observations lack complete schedule/team/season context: never use them
 // as a consecutive game log, approval input or a pregame probability.
 import {propLineMarkets,mappedStat,validPropStat} from "./propline-markets.js";
-import {normal,nhlScoringStats,validNhlScoring} from "./sport-checks.js";
+import {normal,nhlScoringStats,validNhlScoring,nbaRelatedStats,validNbaComponents} from "./sport-checks.js";
 const day=86400000, maxEvents=45, maxStats=600;
 const safeSport=s=>typeof s==="string"&&/^[a-z0-9_]+$/.test(s);
 const safeEvent=s=>s!=null&&/^[a-z0-9_-]+$/i.test(String(s));
@@ -82,7 +82,13 @@ export function attachSettledHistory(state,offers,now) {
       scoring.get(String(s.player_id))[s.stat_type]=s.stat_value;
     }
     const disputed=new Set([...scoring].filter(([,values])=>!validNhlScoring(values)).map(([id])=>id));
+    const nbaComponents=new Map();
+    if(game.sport==="basketball_nba")for(const s of box?.stats??[])if(nbaRelatedStats("points_rebounds_assists").includes(s.stat_type)){
+      if(!nbaComponents.has(String(s.player_id)))nbaComponents.set(String(s.player_id),Object.create(null));
+      nbaComponents.get(String(s.player_id))[s.stat_type]=s.stat_value;
+    }
     for(const {player_id:id,player_name:name,stat_type:stat,stat_value:value} of box?.stats??[]) {
+      if(nbaComponents.has(String(id))&&!validNbaComponents(nbaComponents.get(String(id)),stat))continue;
       if(disputed.has(String(id))&&nhlScoringStats.includes(stat))continue;
       const key=JSON.stringify([game.sport,id,name,stat]);
       if(!index.has(key))index.set(key,[]);

@@ -159,3 +159,44 @@ test("NHL scoring totals and related components must agree in logs, live boxes a
   s(nhl.playerId,nhl.player,"goals",2),s(nhl.playerId,nhl.player,"assists",1)]);
  for(const [market] of markets){const row={...nhl,market};settle(row,duplicate,now);assert.equal(row.result,"pending");}
 });
+
+test("NBA rebound and PRA totals cannot contradict known numeric components",()=>{
+ const nba={...past,sport:"basketball_nba",league:"NBA",playerId:"nba:42",line:.5};
+ const cases=[
+  [{rebounds:1,offensive_rebounds:2,points:10},["Rebounds","Offensive rebounds"]],
+  [{rebounds:3,offensive_rebounds:2,defensive_rebounds:2,points:10},["Rebounds","Offensive rebounds","Defensive rebounds"]],
+  [{points_rebounds_assists:5,points:10,rebounds:2},["Points + Rebounds + Assists"]],
+  [{points_rebounds_assists:20,points:10,rebounds:2,assists:3},["Points + Rebounds + Assists"]],
+  [{points_rebounds_assists:20,points:10,rebounds:1,offensive_rebounds:2,assists:9},["Points + Rebounds + Assists","Rebounds","Offensive rebounds"]],
+  [{points_rebounds_assists:10,points:8,assists:1,offensive_rebounds:2},["Points + Rebounds + Assists"]]
+ ];
+ for(const [stats,markets] of cases){
+  const box=final(nba,Object.entries(stats).map(([k,v])=>s(nba.playerId,nba.player,k,v)));
+  const state={};assert.equal(retainFinal(state,box,nba,now-1000),true);
+  for(const market of markets){
+   const row={...nba,market,expanded:true};
+   assert.equal(historyValue({stats},row,row.sport),undefined,market+" "+JSON.stringify(stats));
+   settle(row,box,now);assert.equal(row.result,"pending");
+   const replay={...nba,market};settle(replay,cachedFinal(state.settledHistory[0],now),now);assert.equal(replay.result,"pending");
+  }
+  const offers=[...markets,"Points"].map(market=>({...nba,market,eventId:"next",eventStart:iso(now+hour),observedAt:iso(now),tier:"standard"}));
+  assert.equal(attachSettledHistory(state,offers,now).matchingSides,1);
+  assert.equal(offers.at(-1).settledHistory.games,1);
+  const point={...nba,market:"Points"};settle(point,box,now);assert.equal(point.actual,stats.points);
+ }
+ for(const [stats,market,actual] of [
+  [{rebounds:5,offensive_rebounds:2},"Rebounds",5],
+  [{rebounds:5,offensive_rebounds:2},"Defensive rebounds",3],
+  [{rebounds:5,offensive_rebounds:null,defensive_rebounds:3},"Defensive rebounds",3],
+  [{points_rebounds_assists:15,points:10,rebounds:2},"Points + Rebounds + Assists",15],
+  [{points:10,offensive_rebounds:2,defensive_rebounds:3,assists:2},"Points + Rebounds + Assists",17]
+ ]){
+  const row={...nba,market,expanded:true};
+  assert.equal(historyValue({stats},row,row.sport),actual);
+  settle(row,final(row,Object.entries(stats).map(([k,v])=>s(row.playerId,row.player,k,v))),now);
+  assert.equal(row.actual,actual);
+ }
+ const duplicate=final(nba,[s(nba.playerId,nba.player,"rebounds",3),s(nba.playerId,nba.player,"offensive_rebounds",1),
+  s(nba.playerId,nba.player,"offensive_rebounds",2)]);
+ const row={...nba,market:"Rebounds"};settle(row,duplicate,now);assert.equal(row.result,"pending");
+});
