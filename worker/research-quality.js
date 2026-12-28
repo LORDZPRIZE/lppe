@@ -1,5 +1,6 @@
 // Cache-only research diagnostics, never an approval or ranking input.
-import {canonicalPropBook} from "./prop-evidence.js";
+import {canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
+import {validCalibrationFinal} from "./prop-validation.js";
 const minute=60000, day=86400000;
 const validP=p=>Number.isFinite(p)&&p>0&&p<1;
 const odds=n=>Number.isFinite(n)&&Math.abs(n)>=100?(n>0?100/(100+n):-n/(100-n)):NaN;
@@ -21,13 +22,14 @@ function pairs(prices,side,at) {
     const expected=side==="MORE"?a/total:b/total;
     if(Math.abs(p-expected)>1e-6) continue;
     if(map.has(book)) {
-      if(Math.abs(map.get(book)-p)>1e-6) ambiguous.add(book);
+      if(Math.abs(map.get(book).p-p)>1e-6) ambiguous.add(book);
+      else if(t>map.get(book).time)map.set(book,{book,p,time:t});
       continue;
     }
-    map.set(book,p);
+    map.set(book,{book,p,time:t});
   }
   for(const book of ambiguous) map.delete(book);
-  return map;
+  return new Map(independentBookPairs([...map.values()],r=>r.book,r=>r.time).map(r=>[r.book,r.p]));
 }
 
 // Denominator is distinct currently retained standard exact lines, not a
@@ -61,15 +63,15 @@ function finish(a){return {n:a.n,brier:a.n?a.brier/a.n:null,logLoss:a.n?a.logLos
 const chronological=(a,b)=>a.capturedAt-b.capturedAt||JSON.stringify([a.eventId,a.playerId,a.market,a.side,a.line]).localeCompare(JSON.stringify([b.eventId,b.playerId,b.market,b.side,b.line]));
 function eligible(r,now){
   return r.league&&r.market&&r.eventId&&r.playerId&&r.kind&&r.tier==="standard"&&r.line%1===.5&&
-    ["MORE","LESS"].includes(r.side)&&["win","loss"].includes(r.result)&&
-    Number.isFinite(r.capturedAt)&&Number.isFinite(r.gradedAt)&&
+    ["MORE","LESS"].includes(r.side)&&
+    Number.isSafeInteger(r.capturedAt)&&r.capturedAt<=now&&
     Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart)&&
-    Date.parse(r.eventStart)<r.gradedAt&&r.gradedAt<=now&&now-r.capturedAt<30*day;
+    now-r.capturedAt<30*day;
 }
 export function researchQuality(rows,now) {
   const bookGroups=new Map(),modelGroups=new Map();
   for(const r of rows.filter(r=>eligible(r,now)).sort(chronological)) {
-    const y=Number(r.result==="win"),event=String(r.eventId);
+    const y=Number(r.result==="win"),final=validCalibrationFinal(r,now),event=JSON.stringify([r.sport,String(r.eventId)]);
     const quotes=pairs(r.prices,r.side,r.capturedAt);
     for(const [book,p] of quotes){
       // Compare against other providers on the identical observation.
@@ -78,7 +80,8 @@ export function researchQuality(rows,now) {
       const k=JSON.stringify([r.league,r.market,book]);
       const g=bookGroups.get(k)??{league:r.league,market:r.market,book,seen:new Set(),individual:newScore(),otherBooks:newScore()};
       if(g.seen.has(event)) continue;
-      g.seen.add(event);score(g.individual,p,y);score(g.otherBooks,median(others),y);bookGroups.set(k,g);
+      g.seen.add(event);bookGroups.set(k,g);
+      if(final){score(g.individual,p,y);score(g.otherBooks,median(others),y);}
     }
     if(!r.modelVersion||!validP(r.consensus)||!Number.isFinite(r.simChance)||r.simChance<0||r.simChance>1) continue;
     // Predeclared fixed blends and two non-overlapping observation windows.
@@ -87,18 +90,19 @@ export function researchQuality(rows,now) {
     const g=modelGroups.get(k)??{league:r.league,market:r.market,version:r.modelVersion,seen:new Set(),
       periods:[{market:newScore(),blend25:newScore(),blend50:newScore()},{market:newScore(),blend25:newScore(),blend50:newScore()}]};
     if(g.seen.has(event)||now-r.capturedAt>=28*day) continue;
-    g.seen.add(event);
+    g.seen.add(event);modelGroups.set(k,g);
+    if(!final)continue;
     const a=g.periods[now-r.capturedAt<14*day?1:0];
     score(a.market,r.consensus,y);
     score(a.blend25,clamp(.75*r.consensus+.25*r.simChance),y);
     score(a.blend50,clamp(.5*r.consensus+.5*r.simChance),y);
     modelGroups.set(k,g);
   }
-  return {version:"paired-research-v1",asOf:new Date(now).toISOString(),
-    bookScores:[...bookGroups.values()].map(({seen,individual,otherBooks,...g})=>({...g,
-      individual:finish(individual),otherBooks:finish(otherBooks),status:seen.size<50?"collecting":"review_only"}))
+  return {version:"paired-research-v2",asOf:new Date(now).toISOString(),
+    bookScores:[...bookGroups.values()].filter(g=>g.individual.n).map(({seen,individual,otherBooks,...g})=>({...g,
+      individual:finish(individual),otherBooks:finish(otherBooks),recorded:seen.size,status:individual.n<50||individual.n/seen.size<.9?"collecting":"review_only"}))
       .sort((a,b)=>b.individual.n-a.individual.n),
-    modelTrials:[...modelGroups.values()].map(({seen,periods,...g})=>({...g,
+    modelTrials:[...modelGroups.values()].filter(g=>g.periods.some(p=>p.market.n)).map(({seen,periods,...g})=>({...g,
       periods:periods.map(a=>Object.fromEntries(Object.entries(a).map(([k,v])=>[k,finish(v)]))),
-      status:periods.every(a=>a.market.n>=50)?"review_only":"collecting"})).sort((a,b)=>b.periods.reduce((n,p)=>n+p.market.n,0)-a.periods.reduce((n,p)=>n+p.market.n,0))};
+      recorded:seen.size,status:periods.every(a=>a.market.n>=50)&&periods.reduce((n,a)=>n+a.market.n,0)/seen.size>=.9?"review_only":"collecting"})).sort((a,b)=>b.periods.reduce((n,p)=>n+p.market.n,0)-a.periods.reduce((n,p)=>n+p.market.n,0))};
 }

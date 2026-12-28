@@ -1,4 +1,5 @@
 // Pure pregame research. No provider calls, and no writes to approval scores.
+import {validPropStat} from "./propline-markets.js";
 const avg=a=>a.reduce((sum,n)=>sum+n,0)/a.length;
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
 export function marketStrength(price,side) {
@@ -61,10 +62,20 @@ export function roleScenarios(games,indices,offer) {
 }
 
 export const propModelVersion="pregame-v4";
+export const calibrationEvidenceVersion="exact-final-v2";
 const group=r=>JSON.stringify([r.league,r.market,r.period??"legacy",r.side,r.kind,r.modelVersion??"legacy"]);
-const valid=(r,now)=>["win","loss"].includes(r.result)&&r.eventId&&Number.isSafeInteger(r.gradedAt)&&r.gradedAt<=now&&
+// Establish the binary result from the retained exact numeric final, not
+// from a legacy result label. Impossible counting stats and pushes cannot
+// train a probability adjustment.
+export function validCalibrationFinal(r,now){
+  return ["win","loss"].includes(r.result)&&["MORE","LESS"].includes(r.side)&&
+    Number.isFinite(r.line)&&validPropStat(r.sport,r.market,r.actual)&&r.actual!==r.line&&
+    r.result===((r.actual>r.line)===(r.side==="MORE")?"win":"loss")&&
+    Number.isSafeInteger(r.gradedAt)&&Date.parse(r.eventStart)<r.gradedAt&&r.gradedAt<=now;
+}
+const valid=(r,now)=>validCalibrationFinal(r,now)&&r.eventId&&
   Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart)&&
-  Date.parse(r.eventStart)<r.gradedAt&&Number.isFinite(r.consensus)&&r.consensus>0&&r.consensus<1;
+  Number.isFinite(r.consensus)&&r.consensus>0&&r.consensus<1;
 const loss=(p,y)=>-Math.log(y?p:1-p);
 const train=rows=>rows.length?rows.reduce((s,r)=>s+Number(r.result==="win")-r.consensus,0)/(rows.length+50):0;
 const adjusted=(p,delta)=>clamp(p+clamp(delta,-.05,.05),.01,.99);
@@ -74,7 +85,7 @@ const adjusted=(p,delta)=>clamp(p+clamp(delta,-.05,.05),.01,.99);
 export function validateHistory(rows,now) {
   const sets=new Map();
   for(const r of rows.filter(r=>r.eventId&&Number.isSafeInteger(r.capturedAt)&&Number.isFinite(r.consensus)&&r.consensus>0&&r.consensus<1&&
-    Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart)&&r.capturedAt<=now&&r.playerId&&r.tier==="standard"&&Number.isFinite(r.line)&&r.line%1===.5&&r.period).sort((a,b)=>a.capturedAt-b.capturedAt)) {
+    Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart)&&r.capturedAt<=now&&r.playerId&&["MORE","LESS"].includes(r.side)&&r.tier==="standard"&&Number.isFinite(r.line)&&r.line%1===.5&&r.period).sort((a,b)=>a.capturedAt-b.capturedAt)) {
     const k=group(r);
     if(!sets.has(k)) sets.set(k,new Map());
     const events=sets.get(k);
@@ -108,9 +119,13 @@ export function validateHistory(rows,now) {
       b.n++;b.wins+=Number(r.result==="win");b.sum+=r.consensus;
     }
     const reliability=bins.filter(b=>b.n).map(({sum,...b})=>({...b,expected:sum/b.n,observed:b.wins/b.n}));
-    const eligible=first.modelVersion===propModelVersion&&n>=50&&model<base&&logModel<logBase;
+    const coverage=size/events.size;
+    // A challenger must outperform BOTH market and a neutral probability on
+    // the same held-out games; unresolved first selections cannot disappear.
+    const eligible=first.modelVersion===propModelVersion&&n>=50&&coverage>=.9&&
+      model<base&&logModel<logBase&&model/n<.25&&logModel/n<Math.log(2);
     summary.push({league:first.league,market:first.market,period:first.period,modelVersion:first.modelVersion,side:first.side,kind:first.kind,
-      size,wins,brier:brier/size,expected:expected/size,n,eligible,reliability,
+      evidenceVersion:calibrationEvidenceVersion,size,recorded:events.size,coverage,wins,brier:brier/size,expected:expected/size,n,eligible,reliability,
       ...(n?{bookBrier:base/n,trialBrier:model/n,bookLogLoss:logBase/n,trialLogLoss:logModel/n}:{}),
       ...(eligible?{delta:clamp(train(sample),-.05,.05)}:{})});
   }
@@ -121,7 +136,10 @@ export function attachValidation(offers,summary){
   for(const o of offers) {
     delete o.calibrated;
     const row=lookup.get(group({...o,modelVersion:propModelVersion,kind:Number.isFinite(o.score)?"verified":"lean"}));
-    if(row?.eligible===true && Number.isSafeInteger(row.n)&&row.n>=50&&Number.isFinite(row.delta)&&Math.abs(row.delta)<=.05&&
-      o.tier==="standard" && o.line%1===.5 && o.playerId && Number.isFinite(o.reference)&&o.reference>0&&o.reference<1) o.calibrated={estimate:adjusted(o.reference,row.delta),n:row.n};
+    if(row?.eligible===true && row.evidenceVersion===calibrationEvidenceVersion &&
+      Number.isSafeInteger(row.recorded)&&Number.isSafeInteger(row.size)&&row.recorded>=row.size&&row.size>=row.n&&row.size/row.recorded>=.9&&
+      [row.bookBrier,row.trialBrier,row.bookLogLoss,row.trialLogLoss].every(x=>Number.isFinite(x)&&x>=0)&&
+      row.trialBrier<Math.min(row.bookBrier,.25)&&row.trialLogLoss<Math.min(row.bookLogLoss,Math.log(2))&&Number.isSafeInteger(row.n)&&row.n>=50&&Number.isFinite(row.delta)&&Math.abs(row.delta)<=.05&&
+      o.tier==="standard" && o.line%1===.5 && o.playerId && Number.isFinite(o.reference)&&o.reference>0&&o.reference<1) o.calibrated={estimate:adjusted(o.reference,row.delta),n:row.n,evidenceVersion:calibrationEvidenceVersion};
   }
 }
