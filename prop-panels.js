@@ -271,6 +271,7 @@ export function panels(doc,data,now,current) {
       for(const r of rows) {
         const el=add(doc,table,"div","");
         add(doc,el,"b",Math.round(100*r.cutoff)+"%+ · "+(r.n?r.wins+"/"+r.n+" won · "+pct(r.wins/r.n):"No finals"));
+        if(Number.isFinite(r.recorded)) add(doc,el,"small",r.n+"/"+r.recorded+" first qualifying games scored");
         if(r.n) add(doc,el,"small","Expected "+pct(r.expected)+" · gap "+signed(100*r.gap)+" pts · 95% interval "+
           r.interval.map(pct).join("–")+" · Brier "+r.brier.toFixed(3)+" · log loss "+r.logLoss.toFixed(3));
       }

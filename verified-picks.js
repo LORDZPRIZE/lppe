@@ -496,7 +496,7 @@ export function renderVerified(doc,data,now) {
       const v=m.byPublication.verified;
       results.textContent+=" | First verified per market including promotions · "+v.win+" won, "+v.loss+" lost, "+v.pending+" pending, "+v.push+" ties, "+(v.void??0)+" void, "+v.unresolved+" unresolved";
     }
-    for(const s of m.probabilityScores??[]) results.textContent+=" | "+s.name+" · "+s.n+" matched games · Brier (lower is better) · scenario "+s.scenario.toFixed(3)+" vs market "+s.market.toFixed(3);
+    for(const s of m.probabilityScores??[]) results.textContent+=" | "+s.name+" · "+s.n+(Number.isFinite(s.recorded)?"/"+s.recorded:"")+" matched games"+(s.n&&Number.isFinite(s.scenario)&&Number.isFinite(s.market)?" · Brier (lower is better) · scenario "+s.scenario.toFixed(3)+" vs market "+s.market.toFixed(3):" · no verified binary finals");
     if(m.lifetime) results.textContent+=" | Cumulative since archive tracking began · "+
       Object.entries(m.lifetime).map(([k,n])=>n+" "+k).join(", ");
     results.textContent+=" | First observed vs last observed within 30 minutes of start · "+m.late+" comparisons, "+m.better+" favorable, "+m.same+" unchanged";
@@ -511,7 +511,7 @@ export function renderVerified(doc,data,now) {
       const p=doc.createElement("p");
       p.textContent=Math.round(r.cutoff*100)+"%+ · "+(r.n?
         r.wins+"/"+r.n+" won ("+(100*r.wins/r.n).toFixed(1)+"%) · 95% interval "+r.interval.map(v=>(100*v).toFixed(1)+"%").join("–")+" · Brier "+r.brier.toFixed(3):
-        "No eligible finals yet");
+        "No eligible finals yet")+(Number.isFinite(r.recorded)?" · "+r.n+"/"+r.recorded+" first qualifying games scored":"");
       replay.append(p);
     }
     if(!replay.children.length) replay.textContent="Waiting for a tracked board.";

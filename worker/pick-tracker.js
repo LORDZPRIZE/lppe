@@ -7,10 +7,10 @@ import {signedStat,validPropStat} from "./propline-markets.js";
 import {eventKey,validTrackedEvent,cachedFinal,selectRetainedFinals,retainFinal,attachSettledHistory,matchesFinalEvent} from "./settled-history.js";
 import {captureTopTen,topTenPerformance} from "./top-ten-performance.js";
 import {captureConfidence,settleConfidence,ageConfidence,confidenceSummary} from "./confidence-study.js";
-import {measurements,firstPublications,pairedScores} from "./prop-performance.js";
+import {measurements,firstPublications,pairedScores,scoreForecasts,scoreEventKey,scoreEvidenceVersion} from "./prop-performance.js";
 import {researchQuality} from "./research-quality.js";
 import {wilsonInterval} from "../fanduel-contest-metrics.js";
-import {validateHistory,attachValidation,propModelVersion} from "./prop-validation.js";
+import {validateHistory,attachValidation,propModelVersion,validCalibrationFinal} from "./prop-validation.js";
 // Keep pregame observations distinct from final box scores. Only track a
 // selection's first publication. Never reconstruct past lines from results.
 import {lastLines,compareModels} from "./board-review.js";
@@ -234,24 +234,22 @@ export function summarize(rows) {
 // Descriptive replay of published sides, never an approval rule. Take
 // the first qualifying observation per game at each cutoff.
 export function replayThresholds(rows,now) {
-  const finals=rows.filter(r=>["win","loss"].includes(r.result) && r.eventId && r.league &&
-    Number.isFinite(r.consensus) && r.consensus<1 && Date.parse(r.observedAt)<=r.capturedAt &&
-    r.capturedAt<Date.parse(r.eventStart) && Date.parse(r.eventStart)<r.gradedAt && r.gradedAt<=now)
-    .sort((a,b)=>a.capturedAt-b.capturedAt);
+  const forecasts=scoreForecasts(rows,now);
   const summary=[];
   for(const cutoff of [.52,.55,.60,.65]) {
     const seen=new Set();
-    let wins=0,error=0;
-    for(const r of finals) {
-      const key=JSON.stringify([r.league,String(r.eventId)]);
+    let n=0,wins=0,error=0;
+    for(const r of forecasts) {
+      const key=scoreEventKey(r);
       if(r.consensus<cutoff||seen.has(key)) continue;
       seen.add(key);
+      if(!validCalibrationFinal(r,now)) continue;
+      n++;
       const y=Number(r.result==="win");
       wins+=y;
       error+=(r.consensus-y)**2;
     }
-    const n=seen.size;
-    summary.push({cutoff,n,wins,interval:wilsonInterval(wins,n),brier:n?error/n:null});
+    summary.push({cutoff,n,recorded:seen.size,wins,interval:wilsonInterval(wins,n),brier:n?error/n:null});
   }
   return summary;
 }
@@ -548,6 +546,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   snapshot.models.topTenPerformance=topTenPerformance(state.topTenRows??[],now);
   if(state.confidenceStudySummary)snapshot.models.confidenceChallenger=state.confidenceStudySummary;
   snapshot.models.byPublication=summarize(versions);
+  snapshot.models.scoreEvidenceVersion=scoreEvidenceVersion;
   snapshot.models.probabilityScores=pairedScores(published,now);
   snapshot.models.study=measurements(published,now);
   snapshot.models.quality=researchQuality(published,now);
