@@ -50,8 +50,10 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
   if(!fresh(snapshot?.observedAt,now))return offers;
   const indexes=new Map();
   for(const [sport,league] of sports) {
-    const report=snapshot.reports?.[league];
-    if(!report)continue;
+    // The shared poll is expected to include every supported league.
+    // Match latestLiveAvailability(): a missing league receipt is a
+    // failed observation, not permission to retain prior clearance.
+    const report=snapshot.reports?.[league]??{status:"error",records:[]};
     const names=new Map(),ids=new Map(),allIds=new Map(),eventNames=new Map();
     const malformed=Array.isArray(report.records)&&report.records.some(r=>!r||typeof r!=="object");
     if(report.status==="ok"&&Array.isArray(report.records))for(const r of report.records) {

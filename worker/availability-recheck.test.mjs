@@ -19,7 +19,7 @@ const setup=(reports,stamp=iso(-1000),offers=[row])=>{
 };
 test("newer injury snapshot holds retained odds across all output lists without altering prior capture",async t=>{
   const network=t.mock.method(globalThis,"fetch",()=>assert.fail("No provider calls on a cached read"));
-  const {env,board}=setup({nhl:{status:"ok",records:[status]}},iso(-1000),
+  const {env,board}=setup({nhl:{status:"ok",records:[status]},nba:{status:"ok",records:[]}},iso(-1000),
     [row,{...row,player:"Alias Name",market:"Goals"},{...row,league:"NBA",sport:"basketball_nba"}]);
   const feed=await combinedFeed(env,()=>assert.fail(),now);
   const [held,alias,unrelated]=feed.offers;

@@ -95,6 +95,8 @@ test("strong unconfirmed candidates may receive historical research but never av
 test("mixed targeted polls retain fresh research but revoke failed sport clearance",async t=>{
  t.mock.timers.enable({apis:["Date"],now});
  const f=setup("history",true),prior=f.mem.get("free-board/v1");
+ // The untouched NBA shard still has its own successful injury-poll receipt.
+ f.mem.get("availability/live/v1/"+Math.floor(now/900000)).reports.nba={status:"ok",records:[]};
  prior.offers[0].history={games:12};
  const old=prior.offers[1];
  Object.assign(old,{score:.65,confirmedUntil:now+50000,clearance:"confirmed",expiresAt:now+50000});
