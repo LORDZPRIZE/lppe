@@ -33,6 +33,11 @@ export const query=`SELECT f.prediction_key,sport,league,event_id,event_start,pl
 // earlier than a capture can influence that forecast. All results are paper-only.
 export const calibrationStart=Date.parse("2026-12-19T08:00:00Z");
 const minTraining=10;
+// Fixed before the Dec 28 Pacific slate. Older rows are exploratory replay,
+// not evidence that this newly designed challenger passed a prospective test.
+export const guardedTrialStart=Date.parse("2026-12-28T08:00:00Z");
+export const guardedThresholds=Object.freeze({games:20,days:5,brierLift:.001,logLift:.002,retainedEdge:.5});
+const halfEdge=p=>.5+guardedThresholds.retainedEdge*(p-.5);
 const score=(p,y)=>({brier:(p-y)**2,logLoss:-Math.log(y?p:1-p)});
 const pacificDay=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 
@@ -44,7 +49,7 @@ function fit(rows) {
   // settlement revision known strictly before each capture instead of using
   // the final revision retroactively or discarding the earlier information.
   const ready=rows.flatMap((r,i)=>r.trainingGrades.map(g=>({...g,i}))).sort((a,b)=>a.graded_at-b.graded_at);
-  const active=new Map(),bySport=new Map(),markets=new Map();
+  const active=new Map(),bySport=new Map(),markets=new Map(),guarded=new Map();
   const key=r=>JSON.stringify([r.sport,r.market,r.side]);
   const clip=x=>Math.min(1,Math.max(0,x));
   let xx=0,xy=0,k=0;
@@ -55,6 +60,14 @@ function fit(rows) {
     const group=markets.get(key(r))??{n:0,xx:0,xy:0};
     group.n+=sign;group.xx+=sign*x*x;group.xy+=sign*x*delta;markets.set(key(r),group);
     xx+=sign*x*x;xy+=sign*x*delta;
+    // Same-sport paired errors on an identical historical selection,
+    // with only the settlement revision known before the current capture.
+    const g=guarded.get(r.sport)??{n:0,brier:0,logLoss:0,days:new Map()};
+    const base=score(r.p,y),trial=score(halfEdge(r.p),y),day=pacificDay.format(r.captured_at);
+    g.n+=sign;g.brier+=sign*(base.brier-trial.brier);g.logLoss+=sign*(base.logLoss-trial.logLoss);
+    const count=(g.days.get(day)??0)+sign;
+    if(count>0)g.days.set(day,count);else g.days.delete(day);
+    guarded.set(r.sport,g);
   };
   for(const r of rows) {
     while(k<ready.length&&ready[k].graded_at<r.captured_at) {
@@ -63,6 +76,13 @@ function fit(rows) {
       active.delete(g.i);
       if(g.y!=null){active.set(g.i,g.y);update(prior,g.y,1);}
     }
+    // Default to the unchanged market unless prior independent same-sport
+    // samples support a predeclared half-edge shrink on both proper scores.
+    // No look-ahead and no optimization of a continuous weight.
+    const evidence=guarded.get(r.sport),threshold=guardedThresholds;
+    r.guardApplied=!!(evidence&&evidence.n>=threshold.games&&evidence.days.size>=threshold.days&&
+      evidence.brier/evidence.n>=threshold.brierLift&&evidence.logLoss/evidence.n>=threshold.logLift);
+    r.guardedQ=r.guardApplied?halfEdge(r.p):r.p;
     if(active.size<minTraining)continue;
     const global=clip((xy+.25)/(xx+.25));
     const local=bySport.get(r.sport)??{xx:0,xy:0};
@@ -108,6 +128,11 @@ function improvement(rows,metric,baseline) {
   // 2.5 standard errors is intentionally stricter than a normal 95% band;
   // uncertainty is descriptive and does not authorize automatic promotion.
   return {mean,lower:mean-2.5*se,upper:mean+2.5*se};
+}
+function guardedComparison(rows){
+  const paired=compare(rows.map(r=>({...r,q:r.guardedQ})));
+  return {...paired,activation:{recorded:rows.filter(r=>r.guardApplied).length,
+    graded:rows.filter(r=>r.guardApplied&&r.y!=null).length}};
 }
 function compare(rows) {
   const trained=rows.filter(r=>Number.isFinite(r.q));
@@ -181,7 +206,12 @@ export function calibrationStudy(rows,now) {
   return {version:"sport-shrink-v1",start:calibrationStart,minTraining,live:false,
     replay:compare(games.filter(r=>r.captured_at<calibrationStart)),forward:compare(forward),
     marketTrial:compare(games.filter(r=>r.captured_at>=Date.parse("2026-12-21T08:00:00Z")).map(r=>({...r,q:r.marketQ}))),
-    sports:sports.map(sport=>({sport,forward:compare(forward.filter(r=>r.sport===sport))}))};
+    sports:sports.map(sport=>({sport,forward:compare(forward.filter(r=>r.sport===sport))})),
+    guardedTrial:{version:"sport-guarded-half-edge-v1",start:guardedTrialStart,live:false,thresholds:guardedThresholds,
+      replay:guardedComparison(games.filter(r=>r.captured_at<guardedTrialStart)),
+      forward:guardedComparison(games.filter(r=>r.captured_at>=guardedTrialStart)),
+      sports:sports.map(sport=>({sport,replay:guardedComparison(games.filter(r=>r.sport===sport&&r.captured_at<guardedTrialStart)),
+        forward:guardedComparison(games.filter(r=>r.sport===sport&&r.captured_at>=guardedTrialStart))}))}};
 }
 
 function summarize(rows){
