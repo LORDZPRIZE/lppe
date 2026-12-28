@@ -185,7 +185,8 @@ test("stat-specific sparse raw history retries only for an actual usable-game ga
   rows=[[key,{...before,log:{...log,games:[...games,{...games[0],stats:{points:99}}]}}]];
   const conflict=make();
   assert.equal((await enrich([conflict],kv,()=>assert.fail("conflicting history is not a short sample"),now,1,{retryShort:true})).calls,0);
-  assert.equal(conflict.offer.history.reason,"conflicting_history");
+  assert.ok(conflict.offer.blockers.includes("conflicting_history"));
+  assert.equal(conflict.offer.history,undefined);
   assert.equal(conflict.offer.score,undefined);
 });
 

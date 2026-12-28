@@ -917,3 +917,10 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Permit the scheduled late NBA research recheck to use fresh, exact direct availability already present in the cached roster and injury inputs after the existing independently matched game, athlete, and adverse-report gates. Retain the original evidence clock, quote and tip limits. Support confirmed active, bench, and starter labels in the exact cached side overlay; full reassessment is still required for any score promotion.
 - Regression reproduced the missing late confirmation under an updated exact roster; stale, expected, wrong ID/club/start, adverse/conflicting report and unavailable independent evidence are all rejected. 92 focused offline tests passed after repair. No extra provider reads or paid credits. CI and ordinary production evidence remain pending; original numbering and 9/94 certification unchanged.
+
+- PR #453 merged, passed all four main workflows, and verified Worker deployment with 808/808 release tests. The next ordinary late NBA evidence receipt remains separate from software deployment verification.
+
+## Dec 27 — reject conflicting final duplicates within one exact player log (#25)
+
+- Run the existing exact-final contradiction audit across all current sibling markets even when only one matching cached log exists, and before accepting a newly fetched exact log. A conflicting duplicate final withdraws the athlete's disputed history and scores; consistent duplicates retain valid evidence. No new provider requests, changed retry budget or paid API credits.
+- Two regressions failed before the repair and passed afterward; a consistent-duplicate control passed. All 576 local Worker tests passed, including 93 focused history and evidence tests. Full CI and ordinary production evidence remain pending; original numbering and 9/94 certification unchanged.
