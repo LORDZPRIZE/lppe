@@ -173,3 +173,35 @@ test("retained research withholds simultaneous finals before filtering the displ
    assert.equal(state.settledHistory.length,2,sport);
  }
 });
+
+test("retained research counts identical exact final copies once and holds contradictory copies as of publication",()=>{
+ const r=row(),state={};
+ assert(retainFinal(state,box(r),r,now-4*hour));
+ const first=structuredClone(state.settledHistory[0]);
+ const copy={...structuredClone(first),observed:now-3*hour};
+ const conflict={...structuredClone(first),observed:now-2*hour};
+ conflict.values[0][3]=8;
+ state.settledHistory.push(copy,conflict);
+ const independent=row("independent",{eventStart:iso(now-7*hour)});
+ assert(retainFinal(state,box(independent,[stat({stat_value:17})]),independent,now-3.5*hour));
+ const early=active({observedAt:iso(now-2.5*hour)}),late=active({observedAt:iso(now)});
+ const summary=attachSettledHistory(state,[early,late],now);
+ assert.equal(summary.matchingSides,2);
+ assert.equal(early.settledHistory.games,2);
+ assert.equal(early.settledHistory.mean,15.5);
+ assert.equal(late.settledHistory.games,1);
+ assert.equal(late.settledHistory.mean,17);
+});
+
+test("retained research tolerates reordered duplicate tuples but not conflicting participation vetoes",()=>{
+ const r=row(),state={};
+ assert(retainFinal(state,box(r,[stat(),stat({stat_type:"rebounds",stat_value:3})]),r,now-4*hour));
+ const first=state.settledHistory[0];
+ state.settledHistory.push({...structuredClone(first),observed:now-3*hour,values:[...first.values].reverse()});
+ state.settledHistory.push({...structuredClone(first),observed:now-2*hour,values:[],blockedPlayers:[r.playerId]});
+ const early=active({observedAt:iso(now-2.5*hour)}),late=active({observedAt:iso(now)});
+ assert.equal(attachSettledHistory(state,[early,late],now).matchingSides,1);
+ assert.equal(early.settledHistory.games,1);
+ assert.equal(early.settledHistory.mean,14);
+ assert.equal(late.settledHistory,undefined);
+});
