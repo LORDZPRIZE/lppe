@@ -65,3 +65,35 @@ test("transient short retry keeps exact sibling research and genuine prior cache
   assert.equal(short.offer.history?.games,5);
   assert.equal(cache.get(cacheKey).find(([key])=>key===id)[1].time,now-3600000);
 });
+
+test("an improving short retry cannot replace exact history when another current market loses its valid games",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  for(const preserve of [false,true]){
+    const {cache,kv}=fixture(),strong=candidate("Receptions"),short=candidate("Rushing yards",.65);
+    const response={...log,games:log.games.map(g=>({...g,stats:{
+      ...(preserve?g.stats:{}),rushing_yards:25
+    }}))};
+    const result=await enrich([strong,short],kv,async()=>response,now,1,{retryShort:true});
+    assert.equal(result.calls,1);
+    const nextStrong=candidate("Receptions"),nextShort=candidate("Rushing yards",.65);
+    await enrich([nextStrong,nextShort],kv,()=>assert.fail("cache-only replay"),now+1000,0);
+    assert.equal(nextStrong.offer.history?.games,9);
+    assert.equal(nextShort.offer.history?.games,preserve?9:5);
+    assert.equal(cache.get(cacheKey).find(([k])=>k===id)[1].time,preserve?now:now-3600000);
+    if(!preserve)assert.equal(result.misses.history_short_retry_sibling_loss,1);
+  }
+});
+
+test("short retry preserves a sibling consecutive window even when its raw game count is unchanged",async t=>{
+  t.mock.timers.enable({apis:["Date"],now});
+  const {cache,kv}=fixture(),strong=candidate("Receptions"),short=candidate("Rushing yards",.65);
+  const response={...log,games:[...log.games.map((g,i)=>({...g,stats:{
+    ...(i===0?{}:g.stats),rushing_yards:25
+  }})),{...log.games.at(-1),event_id:"older",commence_time:iso(-10*86400000),stats:{receptions:4,rushing_yards:25}}]};
+  const result=await enrich([strong,short],kv,async()=>response,now,1,{retryShort:true});
+  assert.equal(result.calls,1);
+  assert.equal(result.misses.history_short_retry_sibling_loss,1);
+  assert.equal(cache.get(cacheKey).find(([k])=>k===id)[1].time,now-3600000);
+  assert.deepEqual(strong.offer.history.rates.map(w=>w.n),[5]);
+  assert.equal(short.offer.history.games,5);
+});
