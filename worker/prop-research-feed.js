@@ -1,7 +1,7 @@
 import {confidenceResearch,confidenceVersion} from "./confidence-study.js";
 import {marketBySport,compactSportRow,retainedPairs} from "./sport-views.js";
 import {sourceCoverage} from "./research-quality.js";
-import {funnel,leaders} from "./prop-audit.js";
+import {funnel,leaders,measuredClearance,measuredHistory} from "./prop-audit.js";
 import {applyAvailabilityVetoes,hasAvailabilityVeto,relationships} from "./board-review.js";
 import {coverageInventory} from "./prop-coverage-inventory.js";
 import {prizePicksLeague,commonPrizePicksLeagues} from "../prizepicks-leagues.js";
@@ -216,8 +216,8 @@ export function publishPicks(feed,now=Date.now()) {
     const rows=offers.filter(o=>o.league===league && o.tier==="standard");
     const priced=rows.filter(o=>o.books>=2&&currentPrice(o));
     return {league,standard:rows.length,priced:priced.length,
-      confirmed:priced.filter(o=>o.confirmedUntil>now||o.confirmedUntil===undefined&&eligible(o)&&o.expiresAt>now).length,
-      history:priced.filter(o=>o.history?.games>=4).length,
+      confirmed:priced.filter(o=>measuredClearance(o,now)).length,
+      history:priced.filter(o=>measuredHistory(o)).length,
       verified:ranked.filter(o=>o.league===league).length};
   });
   const picks=[...unique.values()].slice(0,10).map(({score,reference,...row})=>row);

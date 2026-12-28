@@ -221,7 +221,7 @@ export function panels(doc,data,now,current) {
           const row=add(doc,diag,"div","");
           add(doc,row,"b",g.league+" · "+words(g.status)+" · "+g.sides+" distinct sides");
           add(doc,row,"small",g.more+" MORE / "+g.less+" LESS · "+g.priced+" priced · "+g.twoBooks+" two-book · "+
-            g.history+" history · "+g.verified+" verified · "+g.topTen+" Top 10"+(g.report?" · "+g.report:""));
+            g.history+(g.history8Plus===undefined?" history":" with 4+ games ("+g.history8Plus+" with 8+)")+" · "+g.verified+" verified · "+g.topTen+" Top 10"+(g.report?" · "+g.report:""));
           if(g.markets.length) {
             const details=add(doc,row,"details","");
             add(doc,details,"summary",g.markets.length+" observed market / period / tier groups");

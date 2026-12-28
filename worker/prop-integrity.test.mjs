@@ -9,7 +9,7 @@ const offer={sport:"basketball_nba",league:"NBA",eventId:"event",player:"Same Na
   line:10.5,market:"Points",side:"MORE",period:"Full game",tier:"standard",observedAt:iso(-100),eventStart:iso(600000),
   books:2,quoteExpiry:now+10000,reference:.62,consensus:{probability:.62,n:2,agree:2,spread:.01},history:{games:6}};
 test("independent sport counts distinguish actual current confirmations from scores and holds",()=>{
-  const rows=[{...offer,score:.62},{...offer,confirmedUntil:now+1000},
+  const rows=[{...offer,score:.62},{...offer,confirmedUntil:now+1000,clearance:"Confirmed active"},
     {...offer,confirmedUntil:now+1000,blockers:["availability_hold"]},
     {...offer,confirmedUntil:now-1},{...offer,league:"NFL",books:1}];
   const [nba,nfl]=coverageDiagnostics(rows,now);
