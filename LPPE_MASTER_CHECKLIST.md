@@ -945,3 +945,10 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Check all existing current sibling markets before an improving optional short exact-log retry can replace the athlete's previous cache. Preserve prior genuine source age and evidence if any sibling loses valid games or a consecutive last-N window; accept a consistent improvement when no current sibling regresses. Existing contradiction veto, cooldown, freshness, and provider request cap are unchanged.
 - Reproduced loss of verified historical observations in a subsequent cache-only scan. Added regressions for sibling game-count loss and consecutive-window loss even with unchanged valid count, with a non-regressing improvement control. All 581 local Worker tests passed. Zero additional provider requests or paid credits. CI and scheduled production evidence pending; original numbering and 9/94 certification unchanged.
+
+- PR #457 merged; all four main workflows passed and production Worker deployment verified 816/816 release tests. Cached production reads succeeded; next ordinary coverage gains/losses remain separate from release verification.
+
+## Dec 27 — apply independent exact athlete adverse declarations across NBA markets (#7)
+
+- Match fresh adverse game reports against the stored independently mapped NBA athlete ID as well as normalized name at the qualified provider or canonical tip. Contradictory display names or clubs cannot hide an adverse declaration from the expanded market path. Preserve existing timestamp, ID, no-promotion and quote gates; unrelated or stale declarations remain excluded.
+- Reproduced a direct roster clearance surviving a conflicting exact-ID adverse report; regression covers supported/expanded markets, alternate advertised tip and conflicting club, with unrelated, stale and wrong-tip controls. All 582 local Worker tests passed; no additional provider calls or paid credits. CI and ordinary production evidence pending; original numbering and 9/94 certification unchanged.
