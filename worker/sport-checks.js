@@ -150,6 +150,8 @@ export function clubKey(league,club) {
   if(league==="NHL")return nhlClubs.get(normal(club))??normal(club);
   return normal(["NBA","NFL"].includes(league)?teamCode(String(club??""),league):club);
 }
+// Historical opponent labels are compared only when explicitly supplied.
+export const historyOpponent=(league,g)=>typeof g?.opponent==="string"?clubKey(league,g.opponent):"";
 const sameClub=(league,a,b)=>!!clubKey(league,a)&&clubKey(league,a)===clubKey(league,b);
 // The odds row may list the home club first regardless of player team.
 // Compare reports only to a roster or retained player club, never that raw pair.
@@ -495,7 +497,7 @@ export function historyCheck(line,log,sport,now,club) {
   // Do not extend name-only research with component-derived rebounds.
   const historyLine=sport==="basketball_nba"&&
     String(log.player_id)!==String(line.playerId)?{...line,playerId:null}:line;
-  const games=new Map(),excluded=new Set(),teams=new Map(),missing=new Map(),homes=new Map();
+  const games=new Map(),excluded=new Set(),teams=new Map(),missing=new Map(),homes=new Map(),opponents=new Map();
   let unplacedGap=-Infinity;
   const recordGap=(id,at)=>{
     if(!missing.has(id))missing.set(id,new Set());
@@ -526,6 +528,11 @@ export function historyCheck(line,log,sport,now,club) {
       if(homes.has(venueKey)&&homes.get(venueKey)!==g.is_home)return {reason:"conflicting_history"};
       homes.set(venueKey,g.is_home);
     }
+    const opponent=historyOpponent(line.league,g);
+    if(opponent){
+      if(opponents.has(venueKey)&&opponents.get(venueKey)!==opponent)return {reason:"conflicting_history"};
+      opponents.set(venueKey,opponent);
+    }
     // A contradictory final must veto the matching played record in
     // either order, even when the DNP itself contains no statistics.
     if(outside) {
@@ -547,9 +554,9 @@ export function historyCheck(line,log,sport,now,club) {
     if(excluded.has(id)||(team&&teams.has(id)&&teams.get(id)!==team))return {reason:"conflicting_history"};
     if(team)teams.set(id,team);
     if(games.has(id)&&(games.get(id).value!==value||games.get(id).at!==at)) return {reason:"conflicting_history"};
-    games.set(id,{value,at,...gameFeatures(g,line)});
+    games.set(id,{value,at,...gameFeatures(g,line),playerTeam:team||clubKey(line.league,g.player_team)});
   }
-  const rows=[...games].map(([id,g])=>({...g,home:homes.get(JSON.stringify([id,g.at]))})).sort((a,b)=>a.at-b.at).slice(-30);
+  const rows=[...games].map(([id,g])=>({...g,playerTeam:teams.get(id)||g.playerTeam,home:homes.get(JSON.stringify([id,g.at])),opponent:opponents.get(JSON.stringify([id,g.at]))})).sort((a,b)=>a.at-b.at).slice(-30);
   // A valid-observation count is not a consecutive last-N window. Only
   // the same final at the same time can fill an observed gap.
   const simultaneous=latestSimultaneousFinal(sport,Array.from(games,([id,g])=>[id,g.at]));
@@ -585,7 +592,7 @@ export function historyCheck(line,log,sport,now,club) {
   const lineResearch=line.playerId && log.player_id && String(line.playerId)===String(log.player_id) && club && line.sides[0].tier==="standard" ?
     historicalLineResearch(values,line.line,line.sides[0].side):null;
   const distributionTrial=lineResearch?sportDistributionResearch(values,line.line,line.sides[0].side,sport,line.market):null;
-  return {research:matchup(rows,line),...(lineResearch?{lineResearch}:{}),...(distributionTrial?{distributionTrial}:{}),stats:distribution(all,line.line,line.sides[0].side.toUpperCase()),games:values.length,rates,consecutiveGames,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
+  return {research:matchup(rows,{...line,homeName:clubKey(line.league,line.homeName),awayName:clubKey(line.league,line.awayName)}),...(lineResearch?{lineResearch}:{}),...(distributionTrial?{distributionTrial}:{}),stats:distribution(all,line.line,line.sides[0].side.toUpperCase()),games:values.length,rates,consecutiveGames,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
     reason:support<=.5 || !(more?forecast>line.line:forecast<line.line)?"history_opposes":null,support};
 }
 

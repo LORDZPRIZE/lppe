@@ -282,3 +282,30 @@ test("undated played finals must not manufacture complete recent-game windows or
  assert.equal(partial.reason,"incomplete_history_window");assert.deepEqual(partial.rates.map(r=>r.n),[5]);
  assert.equal(partial.forecast,undefined);
 });
+
+test("exact history duplicate opponent conflicts cannot choose the matchup by source order",()=>{
+ const context={homeName:"Brooklyn Nets",awayName:"New York Knicks"};
+ const games=rows.map(g=>({...g,player_team:"Brooklyn Nets",opponent:"New York Knicks"}));
+ const duplicate={...games[0],opponent:"Boston Celtics"};
+ for(const copies of [[...games,duplicate],[duplicate,...games]])assert.equal(check(copies,context).reason,"conflicting_history");
+ // Abbreviation, full name and omitted metadata must agree independent of order.
+ for(const compatible of [{opponent:"NYK"},{opponent:undefined}]){
+   const copy={...games[0],...compatible};
+   for(const copies of [[...games,copy],[copy,...games]]){
+     const r=check(copies,context);
+     assert.equal(r.games,20);
+     assert.equal(r.research.splits.find(s=>s.label==="Opponent")?.n,20);
+   }
+ }
+});
+
+test("opponent conflicts withdraw a rolling 30-game sample rather than extending it",()=>{
+ const games=Array.from({length:30},(_,i)=>({...rows[0],event_id:String(i+1),
+   commence_time:new Date(now-(i+1)*86400000).toISOString(),opponent:"NYK"}));
+ const samples=new Map();
+ const run=games=>rollingRates(samples,line,sport,{sport_key:sport,player_id:42,player_name:line.player,games},"BKN",now);
+ assert.equal(run(games)?.n,30);
+ assert.equal(run([...games,{...games[0],opponent:"New York Knicks"}])?.n,30);
+ assert.equal(run([...games,{...games[0],opponent:"BOS"}]),undefined);
+ assert.equal(samples.size,0);
+});

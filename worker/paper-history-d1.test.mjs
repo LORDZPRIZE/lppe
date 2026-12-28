@@ -932,12 +932,12 @@ test("cached exact game-log recovery withholds an athlete whose final copies dis
   const {recoverFromGameLogs}=await import("./paper-history-d1.js");
   const at=now+8*3600000,teammate={...offer,playerId:"p2",player:"Other Player"};
   const game={event_id:offer.eventId,commence_time:offer.eventStart,status:"final",season_type:"regular",
-    team_abbr:"BOS",is_home:true,stats:{shots_on_goal:3}};
+    team_abbr:"BOS",is_home:true,opponent:"New York Rangers",stats:{shots_on_goal:3}};
   const entry=(r,event,games)=>[JSON.stringify([r.sport,event,r.playerId,r.player.toLowerCase().replace(/ /g,"")]),
     {time:at-1000,log:{sport_key:r.sport,player_id:r.playerId,player_name:r.player,games}}];
-  for(const patch of [{team_abbr:"NYR"},{is_home:false},{team_abbr:"Boston Bruins"},{team_abbr:undefined}]){
+  for(const patch of [{team_abbr:"NYR"},{is_home:false},{opponent:"New York Islanders"},{opponent:"NYR"},{opponent:undefined},{team_abbr:"Boston Bruins"},{team_abbr:undefined}]){
     const d=db();await archivePaperForecasts(d,{topTen:[offer,teammate]},now);
-    const disputed=patch.team_abbr==="NYR"||patch.is_home===false;
+    const disputed=patch.team_abbr==="NYR"||patch.is_home===false||patch.opponent==="New York Islanders";
     const copies=[entry(offer,"next1",[game]),entry(offer,"next2",[{...game,...patch}]),entry(teammate,"next1",[game])];
     const rec=await recoverFromGameLogs(d,new Map([["free-history/v1",copies]]),[],at,settle,[{...offer,capturedAt:now,result:"pending"}]);
     assert.equal(rec.saved,disputed?1:2);

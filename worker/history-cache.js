@@ -1,5 +1,5 @@
 import {splits} from "./prop-insights.js";
-import {normal,historyCheck,evaluate,statFor,historyValue,clubKey,latestSimultaneousFinal} from "./sport-checks.js";
+import {normal,historyCheck,evaluate,statFor,historyValue,clubKey,latestSimultaneousFinal,historyOpponent} from "./sport-checks.js";
 
 const day=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 const key="free-history/v1";
@@ -25,7 +25,8 @@ function contradictoryFinals(logs,line,sport,now) {
     if(played(g))playedStarts.push([id,at]);
     for(const previous of indexed.get(id)??[]){
       const a=clubKey(line.league,previous.team_abbr),b=clubKey(line.league,g.team_abbr);
-      if(Date.parse(previous.commence_time)!==at||a&&b&&a!==b||dnp(previous)&&played(g)||dnp(g)&&played(previous)||
+      const x=historyOpponent(line.league,previous),y=historyOpponent(line.league,g);
+      if(Date.parse(previous.commence_time)!==at||a&&b&&a!==b||x&&y&&x!==y||dnp(previous)&&played(g)||dnp(g)&&played(previous)||
         typeof previous.is_home==="boolean"&&typeof g.is_home==="boolean"&&previous.is_home!==g.is_home)return true;
       if(Number.isFinite(value(previous))&&Number.isFinite(value(g))&&value(previous)!==value(g))return true;
       if(Object.entries(previous.stats??{}).some(([k,v])=>Number.isFinite(v)&&Number.isFinite(g.stats?.[k])&&v!==g.stats[k]))return true;
@@ -54,7 +55,7 @@ function rollingResearchWindows(samples,line,sport,log,club,now,allowExtend=true
   const badPrior=hasSimultaneousFinal(saved);
   if(badPrior)invalidate();
   const prior=badPrior?[]:saved,priorIndex=new Map(prior);
-  const fresh=new Map(),dnp=new Set(),incomplete=[];
+  const fresh=new Map(),dnp=new Set(),incomplete=[],opponents=new Map();
   for(const g of log.games) {
     if(!g||typeof g!=="object")continue;
     if(String(g.event_id)===String(line.eventId)||g.status!=="final"||
@@ -72,6 +73,11 @@ function rollingResearchWindows(samples,line,sport,log,club,now,allowExtend=true
     // cached statistics. Explicit DNP is not a played game.
     if(!g.event_id||!Number.isFinite(t))return invalidate();
     if(!(t<now && t<Date.parse(line.eventStart))||now-t>180*86400000)continue;
+    const opponent=historyOpponent(line.league,g);
+    if(opponent){
+      if(opponents.has(id)&&opponents.get(id)!==opponent)return invalidate();
+      opponents.set(id,opponent);
+    }
     if(g.did_not_play===true||g.played===false){if(fresh.has(id))return invalidate();dnp.add(id);continue;}
     const v=team?historyValue(g,line,sport):undefined;
     if(!Number.isFinite(v)){incomplete.push([id,t]);continue;}
