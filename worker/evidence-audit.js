@@ -1,6 +1,8 @@
 // One first standard forecast per event. Never use a later grade to train
 // a prediction on an earlier board, even after a retroactive correction.
-import {canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
+import {canonicalPropBook} from "./prop-evidence.js";
+import {researchBookPairs} from "./research-quality.js";
+import {validCalibrationFinal} from "./prop-validation.js";
 const canonical=b=>typeof b==="string"?canonicalPropBook({bookmakerKey:b}):"";
 const valid=p=>Number.isFinite(p)&&p>0&&p<1;
 const time=Date.parse;
@@ -16,18 +18,7 @@ export function auditEvidence(rows,now){
    .filter(r=>{const k=JSON.stringify([r.sport,r.eventId]);if(seen.has(k))return false;seen.add(k);return true});
  for(const r of sample){
    if(!(r.confirmedUntil>r.capturedAt))unknown++;
-   const odds=new Map(),start=time(r.eventStart);
-   const sources=[];
-   for(const [raw,p,,,at] of r.prices??[]){
-     const book=canonical(raw);
-     if(!book||book==="prizepicks")continue;
-     if(valid(p)&&time(at)<=r.capturedAt&&r.capturedAt-time(at)<1800000)sources.push({book,at});
-     if(book&&valid(p)&&time(at)<=r.capturedAt&&r.capturedAt-time(at)<1800000)
-       odds.set(book,odds.has(book)?null:p);
-   }
-   for(const [b,p] of odds)if(!valid(p))odds.delete(b);
-   const selected=new Set(independentBookPairs(sources.filter(s=>odds.has(s.book))).map(x=>x.book));
-   for(const b of odds.keys())if(!selected.has(b))odds.delete(b);
+   const odds=researchBookPairs(r.prices,r.side,r.capturedAt),start=time(r.eventStart);
    if(odds.size<2)missing++;
    if([...odds.values()].some(p=>Math.abs(p-r.consensus)>.05))outliers++;
    const late=r.lastPrice,match=[];let allNear=true;
@@ -50,13 +41,11 @@ export function auditEvidence(rows,now){
      if(allNear)
        closing.push(average(match));
    }
-   if(!["win","loss"].includes(r.result)||!Number.isFinite(r.actual)||r.line===r.actual||
-      !Number.isFinite(r.line)||!Number.isSafeInteger(r.gradedAt)||!(start<r.gradedAt&&r.gradedAt<=now))continue;
+   if(!validCalibrationFinal(r,now)||odds.size<2)continue;
    const y=Number(r.result==="win");
-   if(y!==Number((r.actual>r.line)===(r.side==="MORE")))continue;
    if(Number.isFinite(r.simChance)&&r.simChance>=0&&r.simChance<=1&&Math.abs(r.line%1)===.5)
      models.push(score(r.simChance,y)-score(r.consensus,y));
-   if(Number.isFinite(r.neutralChance)&&Number.isFinite(r.simChance)&&Math.abs(r.line%1)===.5)
+   if(Number.isFinite(r.neutralChance)&&r.neutralChance>=0&&r.neutralChance<=1&&Number.isFinite(r.simChance)&&r.simChance>=0&&r.simChance<=1&&Math.abs(r.line%1)===.5)
      context.push(score(r.simChance,y)-score(r.neutralChance,y));
    const trial=r.side==="MORE"?r.trial?.more:r.trial?.less;
    if(Number.isFinite(trial)&&trial>=0&&trial<=1&&Math.abs(r.line%1)===.5)roles.push(score(trial,y)-score(r.consensus,y));

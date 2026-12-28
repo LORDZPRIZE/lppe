@@ -29,7 +29,7 @@ test("closing proxy requires independent books and no superseding line",()=>{
  const r={sport:"nba",eventId:"1",market:"Points",tier:"standard",period:"Full game",side:"LESS",
    line:3.5,consensus:.55,capturedAt:start,observedAt:iso(start),eventStart:iso(start+600000)};
  const audit=books=>{
-   r.prices=books.map(b=>[b,.55,110,-110,iso(start)]);
+   r.prices=books.map(b=>[b,110/210,110,-110,iso(start)]);
    r.lastPrice={at:iso(start+500000),line:r.line,prices:books.map(b=>[b,120,-120,iso(start+490000)])};
    return auditEvidence([r],start+700000);
  };

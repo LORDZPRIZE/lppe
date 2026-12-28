@@ -10,7 +10,7 @@ const clamp=p=>Math.min(.99,Math.max(.01,p));
 
 // Require both original prices, a pre-capture timestamp and a reproducible
 // no-margin probability. Ambiguous aliases are excluded, not averaged.
-function pairs(prices,side,at) {
+export function researchBookPairs(prices,side,at) {
   const map=new Map(),ambiguous=new Set();
   if(!["MORE","LESS"].includes(side)) return map;
   for(const quote of prices??[]) {
@@ -44,7 +44,7 @@ export function sourceCoverage(offers,now) {
     const set=g.lines.get(key)??new Set();
     if(o.quoteExpiry>now) {
       const qs=o.quotes?.map(q=>[q.book,o.side==="MORE"?q.more:1-q.more,q.over,q.under,q.at]);
-      for(const book of pairs(qs,o.side,now).keys()) set.add(book);
+      for(const book of researchBookPairs(qs,o.side,now).keys()) set.add(book);
     }
     g.lines.set(key,set);groups.set(o.league,g);
   }
@@ -72,7 +72,7 @@ export function researchQuality(rows,now) {
   const bookGroups=new Map(),modelGroups=new Map();
   for(const r of rows.filter(r=>eligible(r,now)).sort(chronological)) {
     const y=Number(r.result==="win"),final=validCalibrationFinal(r,now),event=JSON.stringify([r.sport,String(r.eventId)]);
-    const quotes=pairs(r.prices,r.side,r.capturedAt);
+    const quotes=researchBookPairs(r.prices,r.side,r.capturedAt);
     for(const [book,p] of quotes){
       // Compare against other providers on the identical observation.
       const others=[...quotes].filter(([b])=>b!==book).map(([,q])=>q);

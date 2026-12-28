@@ -39,3 +39,14 @@ test("multiplier scenarios preserve marginals, include partial payouts and rejec
  assert.equal(payoutTrial(p,[0,0,5]),null);
  assert.equal(payoutTrial(p,[0,0,-1,5]),null);
 });
+
+test("audit rejects unverifiable raw prices and nonphysical grades before source or model scoring",()=>{
+ const bad=row(1),invalid=row(2),valid=row(3);
+ bad.prices=[["a",.6,100,-100,iso(bad.capturedAt)],["b",.5,null,-100,iso(bad.capturedAt)]];
+ invalid.actual=3.75; invalid.simChance=.75; valid.simChance=.75;
+ const a=auditEvidence([bad,invalid,valid],t+1e8);
+ assert.equal(a.missing,1);
+ assert.equal(a.late.n,2);
+ assert.equal(a.simulation.n,1);
+ assert.equal(a.bookGroups,2);
+});

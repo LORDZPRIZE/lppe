@@ -998,3 +998,11 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Require exact numeric final statistic, matching win/loss, valid side/line and postgame grade time for calibration and paired research. Freeze first qualifying forecast before examining grades; later grades cannot substitute a pending or contradictory first forecast. Require 90% first-forecast coverage and Brier/log loss better than both market and neutral before research eligibility; reject stale/unversioned evidence. Deduplicate shared-price sportsbook families and reject ambiguous aliases in source accuracy comparison. Display versioned trial label only. Research only; no live probability or ranking changes.
 - 47 targeted tests passed; broad local suite 601 passed and four NBA PDF tests blocked by missing pinned parser dependency. Full CI/production verification required. Zero additional provider queries. Original certification remains 9/94; no measured prediction improvement claimed.
+
+- PR #464 merged; all seven CI/main workflows passed, 833/833 release tests, Worker revision 703b7e5e-2dc2-4c60-bf21-b4d296135c97. See PR verification comment.
+
+## Dec 27 — extend exact forecast recovery and unify accuracy audit (#38, #42, #43)
+
+- 17:32 PT cache-only paper archive: 2,130 due, 1,864 graded, 266 pending, 43 overdue (34 no retained exact final, 7 missing player, 2 conflicting name). Timestamped 445 original checkpoint: 424 resolved, 21 pending; 245 newly due pending separately. 101/101 NHL recovery cohort settled; original 216 IDs still unverified.
+- Extend existing bounded exact-final cached-log and overdue retry horizon from 14 to 30 days, matching rolling tracker horizon. Already occupied one-in-four free-headroom slot only; no idle call, additional provider call, or relaxed event/player/stat matching. Reconstruct evidence-audit prices from the same validated independent two-sided quote helper as paired research; require valid exact actual and consistent outcome for source/model scoring.
+- Three reproduced regression failures now pass; 63 focused tests pass, broad local 604 passed (four PDF tests require CI's pinned dependency). Original 9/94 unchanged, no live score change or measurable prediction gain claimed.
