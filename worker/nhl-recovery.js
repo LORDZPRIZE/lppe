@@ -1,12 +1,14 @@
 // Read-only evidence summary. Keep all names, raw IDs and box scores internal.
 // A retained partial final cannot establish a zero, DNP or absence.
-import {cachedFinal,eventKey} from "./settled-history.js";
+import {cachedFinal,eventKey,selectRetainedFinals} from "./settled-history.js";
 import {hockeyIdentity} from "./nhl-identity.js";
 import {normal,statFor} from "./sport-checks.js";
 import {settle} from "./pick-tracker.js";
 
 export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minAge=72*3600000,gaps=null){
   const boxes=new Map(),pending=new Map(),invalid=new Set(),startsByEvent=new Map();
+  const {games,conflicts}=selectRetainedFinals(history,now);
+  for(const key of conflicts)invalid.add(key);
   for(const g of history??[]){
     if(sport&&g?.sport!==sport)continue;
     const box=cachedFinal(g,now);
@@ -19,6 +21,7 @@ export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minA
       if(!startsByEvent.has(id))startsByEvent.set(id,new Set());
       startsByEvent.get(id).add(g.start);
     }
+    if(conflicts.has(g.key)||!games.includes(g))continue;
     const players=new Map();
     for(const s of box.stats){
       const id=String(s.player_id);
@@ -86,7 +89,7 @@ export async function replayCachedFinals(db,kv,now,sport=null){
   if(!history.length)return 0;
   // Restrict the queue to retained games and inspect the exact pending lines.
   // An incomplete old box must not permanently starve another ready game.
-  const games=new Map(history.filter(g=>g&&Number.isSafeInteger(g.start)&&(!sport||g.sport===sport)&&g.start<now-5*3600000&&
+  const games=new Map(selectRetainedFinals(history,now).games.filter(g=>g&&Number.isSafeInteger(g.start)&&(!sport||g.sport===sport)&&g.start<now-5*3600000&&
     g.start>=now-90*86400000).slice(0,45).map(g=>[g.key,g]));
   if(!games.size)return 0;
   // Bind only exact retained event tuples against the existing D1 index;

@@ -855,3 +855,43 @@ test("cached grading quarantines ambiguous player appearances across exact logs,
    d.sqlite.close();
  }
 });
+
+test("cached final diagnostics and nightly replay exclude conflicting exact duplicate boxes",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider access"));
+ const {retainFinal}=await import("./settled-history.js");
+ const {replayCachedFinals}=await import("./nhl-recovery.js");
+ const {paperReport}=await import("./paper-test.js");
+ const d=db(),at=now+6*86400000,state={rows:[]};
+ t.after(()=>d.sqlite.close());
+ const independent={...offer,eventId:"independent"};
+ await archivePaperForecasts(d,{topTen:[offer,independent]},now);
+ assert(retainFinal(state,final,{...offer,capturedAt:now},at-2000));
+ assert(retainFinal(state,{...final,id:independent.eventId},{...independent,capturedAt:now},at-2000));
+ const duplicate=structuredClone(state.settledHistory.find(g=>g.eventId===offer.eventId));
+ duplicate.observed=at-1000;duplicate.values[0][3]=1;
+ state.settledHistory.push(duplicate);
+ const kv=new Map([["prop-tracker/v1",state]]);
+ const before=await paperReport(d,at,kv);
+ assert.equal(before.grading.cachedFinals.ready,1);
+ assert.equal(await replayCachedFinals(d,kv,at),1);
+ assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE event_id=?").get(offer.eventId).result,null);
+ assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE event_id=?").get(independent.eventId).result,"win");
+});
+
+test("identical duplicate final boxes preserve independent cached log recovery, contradictory copies veto it",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider access"));
+ const {recoverFromGameLogs}=await import("./paper-history-d1.js");
+ const {eventKey}=await import("./settled-history.js");
+ const d=db(),at=now+8*3600000;
+ t.after(()=>d.sqlite.close());
+ await archivePaperForecasts(d,board,now);
+ const prior={key:eventKey(offer),sport:offer.sport,eventId:offer.eventId,start:Date.parse(offer.eventStart),
+   observed:at-3000,values:[[offer.playerId,"fixtureplayer","goals",1],[offer.playerId,"fixtureplayer","assists",2]]};
+ const copy={...structuredClone(prior),observed:at-2000,values:[...prior.values].reverse()};
+ const conflict={...structuredClone(prior),observed:at-1500,values:[],blockedPlayers:[offer.playerId]};
+ const log={sport_key:offer.sport,player_id:offer.playerId,player_name:offer.player,games:[{
+  event_id:offer.eventId,commence_time:offer.eventStart,status:"final",season_type:"regular",stats:{goals:1,assists:2,shots_on_goal:3}}]};
+ const kv=new Map([["free-history/v1",[[JSON.stringify([offer.sport,"next",offer.playerId,"fixtureplayer"]),{time:at-1000,log}]]]]);
+ assert.equal((await recoverFromGameLogs(d,kv,[prior,copy,conflict],at,settle)).saved,0);
+ assert.equal((await recoverFromGameLogs(d,kv,[prior,copy],at,settle)).saved,3);
+});

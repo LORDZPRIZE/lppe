@@ -4,7 +4,7 @@ import {daily,studyKey,legs,gradeStudy,identity as entryId} from "./entry-study.
 import {historicalCoverage,walkForwardResearch} from "./historical-prop-study.js";
 import {mergeCoverage} from "./provider-coverage.js";
 import {signedStat,validPropStat} from "./propline-markets.js";
-import {eventKey,validTrackedEvent,cachedFinal,retainFinal,attachSettledHistory,matchesFinalEvent} from "./settled-history.js";
+import {eventKey,validTrackedEvent,cachedFinal,selectRetainedFinals,retainFinal,attachSettledHistory,matchesFinalEvent} from "./settled-history.js";
 import {captureTopTen,topTenPerformance} from "./top-ten-performance.js";
 import {captureConfidence,settleConfidence,ageConfidence,confidenceSummary} from "./confidence-study.js";
 import {measurements,firstPublications,pairedScores} from "./prop-performance.js";
@@ -307,6 +307,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   if(grade)try{
     paired=legs(await kv.get(studyKey,"json")??[]);
   }catch{console.log("Entry grade queue unavailable");}
+  const retainedGames=grade?selectRetainedFinals(state.settledHistory,now).games:[];
   const missingPaired=paired.filter(r=>["pending","unresolved"].includes(r.result)&&!state.entryGrades?.[entryId(r)]);
   // Rotate through old unresolved games without adding any provider calls.
   // Only one cached D1 settlement batch per grading slot, independent of live lookups.
@@ -328,8 +329,8 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   }catch{cacheError=true;console.log("Cached game-log grading unavailable");}
   // Retained KV tracker recovery does not depend on an optional D1 binding.
   // Keep the existing one-box replay and only archive to D1 when bound.
-  if(grade&&!logRecovered&&!logUpdates.length&&state.settledHistory?.length)try{
-    const games=state.settledHistory;
+  if(grade&&!logRecovered&&!logUpdates.length&&retainedGames.length)try{
+    const games=retainedGames;
     const index=(state.replayIndex??0)%games.length;
     state.replayIndex=(index+1)%games.length;
     const box=cachedFinal(games[index],now);
@@ -371,7 +372,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
       gradeStudy(rows.filter(r=>String(r.playerId)===String(row.playerId)&&normal(r.player)===normal(row.player)&&!state.entryGrades?.[entryId(r)]),
         state.entryGrades??={},box,now,(leg,box,at)=>settleCachedLog(leg,box,at,game,retained,settle));
     }
-    for(const g of state.settledHistory??[]){
+    for(const g of retainedGames){
       const rows=missing.get(g.key);
       if(!rows)continue;
       const box=cachedFinal(g,now);

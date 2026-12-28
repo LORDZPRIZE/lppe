@@ -131,3 +131,20 @@ test('ambiguous same-start exact cached appearances cannot grade rolling or entr
  assert.equal(snap.models.gradingQueue.cachedTrackerRecovered,1);
  assert.equal(snap.models.gradingQueue.cachedPairedRecovered,1);
 });
+
+test('conflicting duplicate exact boxes never settle rolling or paired grades; independent finals remain eligible',async()=>{
+ const {identity,studyKey}=await import('./entry-study.js');
+ const a=fixture('conflict'),b=fixture('independent',1);
+ const state={rows:[],topTenRows:[a,b]};
+ assert(retainFinal(state,box(b),b,now-2000));
+ assert(retainFinal(state,box(a),a,now-1000));
+ const first=state.settledHistory.find(g=>g.eventId===a.eventId);
+ const disputed=structuredClone(first);disputed.observed=now-500;disputed.values[0][3]=8;
+ state.settledHistory.unshift(disputed);
+ const kv=cache(state),get=kv.get;
+ kv.get=async key=>key===studyKey?[{books:[a,b],probability:[a,b]}]:get(key);
+ await track(kv,snapshot(now),()=>assert.fail('unexpected provider read'),now,true,null,false);
+ assert.deepEqual(kv.state().topTenRows.map(r=>r.result),['unresolved','win']);
+ assert.equal(kv.state().entryGrades[identity(a)],undefined);
+ assert.equal(kv.state().entryGrades[identity(b)],'win');
+});

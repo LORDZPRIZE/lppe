@@ -66,6 +66,30 @@ export function retainFinal(state,box,row,now) {
     .sort((a,b)=>b.start-a.start).slice(0,maxEvents);
   return values.length>0;
 }
+// Compare complete cached payloads, including explicit participation vetoes.
+const retainedSignature=(game,box)=>box?JSON.stringify([
+  game.values.map(v=>JSON.stringify(v)).sort(),
+  (game.blockedPlayers??[]).map(String).sort()
+]):null;
+
+// The normal writer stores one copy for each exact event. Legacy duplicate
+// copies can agree or conflict. Keep the latest observation of identical
+// copies; hold contradictory ones until a genuine final replaces them.
+export function selectRetainedFinals(history,now){
+  const byKey=new Map(),conflicts=new Set(),recognized=new Set();
+  for(const g of Array.isArray(history)?history:[]){
+    if(!g||!Number.isSafeInteger(g.start)||!Number.isFinite(g.observed)||
+       !(g.start<g.observed&&g.observed<=now)||
+       g.key!==JSON.stringify([g.sport,String(g.eventId),g.start]))continue;
+    recognized.add(g);
+    let signature=null;
+    try{signature=retainedSignature(g,cachedFinal(g,now));}catch{/* malformed legacy box stays unusable */}
+    const prior=byKey.get(g.key);
+    if(prior&&prior.signature!==signature){conflicts.add(g.key);continue;}
+    if(!prior||g.observed>prior.game.observed)byKey.set(g.key,{game:g,signature});
+  }
+  return {games:[...byKey].filter(([key])=>!conflicts.has(key)).map(([,v])=>v.game),conflicts,recognized};
+}
 function unambiguousAppearances(sport,rows,versions,observed){
   const singleGame=["basketball_nba","hockey_nhl","football_nfl"].includes(sport);
   const startById=new Map(),idByStart=new Map(),reusedIds=new Set(),simultaneousStarts=new Set();
@@ -100,10 +124,7 @@ export function attachSettledHistory(state,offers,now) {
     const box=cachedFinal(game,now);
     // Compare the complete retained payload (including explicit vetoes)
     // rather than only the stat selected by this offer. Ignore tuple order.
-    const signature=box?JSON.stringify([
-      game.values.map(v=>JSON.stringify(v)).sort(),
-      (game.blockedPlayers??[]).map(String).sort()
-    ]):null;
+    const signature=retainedSignature(game,box);
     if(!versions.has(game.key))versions.set(game.key,[]);
     versions.get(game.key).push({observed:game.observed,signature});
     // Keep contradictory tuples retained as a veto for any future replay,
