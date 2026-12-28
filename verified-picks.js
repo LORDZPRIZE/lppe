@@ -548,7 +548,13 @@ export function renderVerified(doc,data,now) {
     const stamp=Date.parse(data.checkedAt);
     const later=current&&data.later&&Date.parse(data.nextEvent)>now?
       data.later+" later-date sides · first game "+clock.format(Date.parse(data.nextEvent)):"";
-    message.textContent=[data.readFailed?"Connection interrupted · retrying":"",Number.isFinite(stamp)?"Last board check "+clock.format(stamp):"",
+    const provenance=data.scheduledEvidence;
+    const nativeTime=Date.parse(provenance?.nativeCheckedAt),supplementalTime=Date.parse(provenance?.supplementalCheckedAt);
+    const sourceChecks=provenance?[Number.isFinite(nativeTime)?"Native board "+clock.format(nativeTime):"",
+      Number.isFinite(supplementalTime)?"Supplemental "+clock.format(supplementalTime)+(provenance.supplementalStatus==="checkpoint"?" (incomplete)":provenance.supplementalStatus==="stale"?" (stale)":""):"",
+      provenance.comparison?.status==="historical"?"Historical comparison only":provenance.comparison?.status==="unavailable"?"No comparison receipt":Number.isFinite(nativeTime)&&nativeTime>supplementalTime?"Comparison covers supplemental board only":""
+    ].filter(Boolean).join(" · "):"";
+    message.textContent=[data.readFailed?"Connection interrupted · retrying":"",Number.isFinite(stamp)?"Last board check "+clock.format(stamp):"",sourceChecks,
       current?(data.offerCount||0)+" fresh sides today":reason,later,
       Date.parse(data.nextCoverageCheckAt)>now && data.nextCoverageCheckAt!==data.nextScheduledCheckAt?
         "Next targeted check "+clock.format(Date.parse(data.nextCoverageCheckAt)):"",

@@ -18,7 +18,7 @@ import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {slotHasFreeQuota,latestLiveAvailability,latestLiveAvailabilitySnapshot,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team,canonicalPropBook,independentBookPairs,matchingNBAEvent,nbaExplicitGameClearance,currentNBAGameReport} from "./prop-evidence.js";
 import {readPropResearchFeed} from "./prop-research-feed.js";
-import {exactEvidenceCohort,compareExactEvidence,latestScheduledEvidence} from "./prop-audit.js";
+import {exactEvidenceCohort,compareExactEvidence,latestScheduledEvidence,scheduledEvidenceStatus} from "./prop-audit.js";
 import {retainedPairs} from "./sport-views.js";
 
 const key="free-board/v1",checkpointKey="free-board/partial-v1";
@@ -1465,7 +1465,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const offers=[...native,...supplemental];
   // Keep the independent paper record readable after the overnight board expires.
   let archive;
-  if(!snapshot?.results || !snapshot?.models?.study || !snapshot?.models?.quality || !snapshot?.coverageLedger || !snapshot?.models?.walkForward || !snapshot?.historicalCoverage) {
+  if(!latestScheduledEvidence(snapshot,null,now) || !snapshot?.results || !snapshot?.models?.study || !snapshot?.models?.quality || !snapshot?.coverageLedger || !snapshot?.models?.walkForward || !snapshot?.historicalCoverage) {
     try {archive=await kv.get("prop-tracker/v1","json");} catch {}
   }
   let models=snapshot?.models;
@@ -1487,7 +1487,10 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
     models={...models,walkForward:walkForwardResearch(recent,now)};
   }
   const retainedCoverage=Array.isArray(archive?.rows)?historicalCoverage([...firstPublications(archive.rows),...(archive.topTenRows??[])],now):snapshot?.historicalCoverage??[];
-  const checkedAt=[native.length?board.lastSuccessfulCheckAt:null,snapshot?.checkedAt].filter(Boolean).sort().at(-1);
+  const nativeStamp=native.length?board.lastSuccessfulCheckAt:null;
+  const checkedAt=[nativeStamp,snapshot?.checkedAt].filter(Boolean).sort().at(-1);
+  const receipt=latestScheduledEvidence(snapshot,archive?.lastScheduledEvidenceComparison,now);
+  const scheduledEvidence=scheduledEvidenceStatus(snapshot,nativeStamp,receipt,models?.gradingQueue,now);
   const coreReports=Object.entries(snapshot?.reports??{}).filter(([k])=>!["soccer","tennis","mma","pga","motorsport","cricket"].includes(k)).map(([,v])=>v);
   const failed=live && coreReports.length>=8 &&
     coreReports.every(v=>["unavailable","request failed","request timeout","response failed","parse failed","evidence failed","assemble failed","collector failed"].includes(v));
@@ -1495,6 +1498,6 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   // ledger. Never add an unbounded client-triggered provider fetch.
   const obsolete=live && snapshot.version===undefined && Number.isFinite(snapshot.slot);
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
-    checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?{...snapshot.historyStats,...(lateNBA?{lateNBA:{observedAt:lateNBA.observedAt,historical:lateNBA.historical,candidates:lateNBA.candidates,alreadyConfirmed:lateNBA.alreadyConfirmed,officialHeld:lateNBA.officialHeld,exclusions:lateNBA.exclusions,sourceStatus:lateNBA.sourceStatus,starterTeams:lateNBA.starterTeams,gameReports:lateNBA.gameReports,officialReportAt:lateNBA.officialReportAt,officialReportRows:lateNBA.officialReportRows,officialReportDiagnostic:lateNBA.officialReportDiagnostic,lineupStatus:lateNBA.lineupStatus,availabilityStatus:lateNBA.availabilityStatus,availabilityCheckedAt:lateNBA.availabilityCheckedAt,officialConfirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now&&o.clearance==="NBA official available").length,injuryCache:lateNBA.injuryCache,rosterCache:lateNBA.rosterCache,confirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now).length}}:{})}:null,evidenceComparison:live?snapshot.evidenceComparison:null,lastScheduledEvidenceComparison:latestScheduledEvidence(snapshot,archive?.lastScheduledEvidenceComparison,now),focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
+    checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?{...snapshot.historyStats,...(lateNBA?{lateNBA:{observedAt:lateNBA.observedAt,historical:lateNBA.historical,candidates:lateNBA.candidates,alreadyConfirmed:lateNBA.alreadyConfirmed,officialHeld:lateNBA.officialHeld,exclusions:lateNBA.exclusions,sourceStatus:lateNBA.sourceStatus,starterTeams:lateNBA.starterTeams,gameReports:lateNBA.gameReports,officialReportAt:lateNBA.officialReportAt,officialReportRows:lateNBA.officialReportRows,officialReportDiagnostic:lateNBA.officialReportDiagnostic,lineupStatus:lateNBA.lineupStatus,availabilityStatus:lateNBA.availabilityStatus,availabilityCheckedAt:lateNBA.availabilityCheckedAt,officialConfirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now&&o.clearance==="NBA official available").length,injuryCache:lateNBA.injuryCache,rosterCache:lateNBA.rosterCache,confirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now).length}}:{})}:null,evidenceComparison:scheduledEvidence.comparison.status==="current_supplemental"?receipt.comparison:null,lastScheduledEvidenceComparison:receipt,scheduledEvidence,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
 
