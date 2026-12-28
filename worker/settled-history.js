@@ -32,9 +32,13 @@ export function retainFinal(state,box,row,now) {
   const allowed=marketLabels(row.sport);
   const players=new Map();
   for(const s of box.stats) {
-    if(!s||!safePlayer(s.player_id)||!normal(s.player_name))continue;
+    if(!s||!safePlayer(s.player_id))continue;
     const id=String(s.player_id),p=players.get(id)??{names:new Set(),stats:new Map(),invalid:false};
-    p.names.add(normal(s.player_name));
+    const name=normal(s.player_name);
+    // An exact ID with a missing name is still evidence about this athlete.
+    // Dropping it can hide a contradictory stat or DNP and turn a live
+    // identity veto into a cached win/loss. Preserve the veto for replay.
+    if(name)p.names.add(name);else p.invalid=true;
     if(s.did_not_play===true||s.played===false)p.invalid=true;
     if(allowed.has(s.stat_type)) {
       const list=p.stats.get(s.stat_type)??[];

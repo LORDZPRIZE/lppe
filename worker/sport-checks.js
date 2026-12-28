@@ -473,7 +473,7 @@ export function historyCheck(line,log,sport,now,club) {
   // Do not extend name-only research with component-derived rebounds.
   const historyLine=sport==="basketball_nba"&&
     String(log.player_id)!==String(line.playerId)?{...line,playerId:null}:line;
-  const games=new Map(),excluded=new Set(),teams=new Map(),missing=new Map();
+  const games=new Map(),excluded=new Set(),teams=new Map(),missing=new Map(),homes=new Map();
   const recordGap=(id,at)=>{
     if(!missing.has(id))missing.set(id,new Set());
     missing.get(id).add(at);
@@ -483,7 +483,13 @@ export function historyCheck(line,log,sport,now,club) {
     const at=when(g.commence_time);
     if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||
       !["regular","postseason","play_in"].includes(g.season_type) || !(at<Math.min(now,when(line.eventStart))))continue;
-    const id=String(g.event_id);
+    const id=String(g.event_id),venueKey=JSON.stringify([id,at]);
+    // A known venue may fill an exact duplicate's missing metadata, but
+    // contradictory explicit flags cannot choose a matchup by row order.
+    if(typeof g.is_home==="boolean"){
+      if(homes.has(venueKey)&&homes.get(venueKey)!==g.is_home)return {reason:"conflicting_history"};
+      homes.set(venueKey,g.is_home);
+    }
     // A contradictory final must veto the matching played record in
     // either order, even when the DNP itself contains no statistics.
     const team=clubKey(line.league,g.team_abbr);
@@ -509,7 +515,7 @@ export function historyCheck(line,log,sport,now,club) {
     if(games.has(id)&&(games.get(id).value!==value||games.get(id).at!==at)) return {reason:"conflicting_history"};
     games.set(id,{value,at,...gameFeatures(g,line)});
   }
-  const rows=[...games.values()].sort((a,b)=>a.at-b.at).slice(-30);
+  const rows=[...games].map(([id,g])=>({...g,home:homes.get(JSON.stringify([id,g.at]))})).sort((a,b)=>a.at-b.at).slice(-30);
   // A valid-observation count is not a consecutive last-N window. Only
   // the same final at the same time can fill an observed gap.
   const simultaneous=latestSimultaneousFinal(sport,Array.from(games,([id,g])=>[id,g.at]));

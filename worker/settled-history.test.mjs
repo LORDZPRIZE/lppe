@@ -205,3 +205,30 @@ test("retained research tolerates reordered duplicate tuples but not conflicting
  assert.equal(early.settledHistory.mean,14);
  assert.equal(late.settledHistory,undefined);
 });
+
+test("same-ID nameless final rows preserve live identity and participation vetoes during cache replay",()=>{
+  const r=row(),other=row("g",{playerId:"nba:456",player:"Teammate"});
+  for(const adverse of [
+    stat({player_name:null,stat_type:"minutes",stat_value:0,did_not_play:true}),
+    stat({player_name:" ",stat_value:8}),
+    stat({player_name:undefined,stat_type:"rebounds",stat_value:3})
+  ]){
+    const state={},final=box(r,[stat(),adverse,stat({player_id:other.playerId,player_name:other.player})]);
+    const live={...r};settle(live,final,now);
+    assert.equal(live.result,"pending");
+    assert.equal(retainFinal(state,final,r,now),true);
+    assert.deepEqual(state.settledHistory[0].blockedPlayers,[r.playerId]);
+    const cached=cachedFinal(state.settledHistory[0],now);
+    const replay={...r};settle(replay,cached,now);
+    assert.equal(replay.result,"pending");
+    settle(other,cached,now);assert.equal(other.result,"win");
+    const offers=[active(),active({playerId:other.playerId,player:other.player})];
+    assert.equal(attachSettledHistory(state,offers,now+2000).matchingSides,1);
+    assert.equal(offers[0].settledHistory,undefined);
+    assert.equal(offers[1].settledHistory.mean,14);
+    other.result="pending";
+    // A later authoritative complete final may replace the veto.
+    assert.equal(retainFinal(state,box(r,[stat()]),r,now+hour),true);
+    assert.equal(state.settledHistory[0].blockedPlayers,undefined);
+  }
+});

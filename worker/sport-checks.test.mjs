@@ -250,3 +250,16 @@ test("fresh team lineup cannot refresh an older or future explicit athlete decla
  assert.equal(confirmed(rosterLine,input(iso(-120000)),injuries,now).until,now+1680000);
  assert.equal(confirmed(rosterLine,roster,injuries,now).until,now+1790000);
 });
+
+test("an exact duplicate cannot turn a home game into an away game based on row order",()=>{
+  const offer={...line,playerId:"p1"};
+  const games=log.games.slice(0,9).map((g,i)=>({...g,is_home:i%2===0}));
+  const first=games[0],opposite={...first,is_home:!first.is_home};
+  for(const rows of [[...games,opposite],[opposite,...games]]){
+    assert.equal(historyCheck(offer,{...log,player_id:"p1",games:rows},"hockey_nhl",now,"ABC").reason,"conflicting_history");
+  }
+  const missing={...first,is_home:undefined};
+  const check=games=>historyCheck(offer,{...log,player_id:"p1",games},"hockey_nhl",now,"ABC");
+  assert.deepEqual(check([missing,...games]).research,check([...games,missing]).research);
+  assert.deepEqual(check([...games,missing]).research,check(games).research);
+});
