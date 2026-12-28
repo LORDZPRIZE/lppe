@@ -337,7 +337,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     if(shared&&!checkedCopies.has(shared)){
       checkedCopies.add(shared);
       const copies=exactCopies.get(shared);
-      if(copies?.length>1&&conflictingCopies(copies,shared,line,sport)){
+      if(copies?.length&&conflictingCopies(copies,shared,line,sport)){
         withdrawHistory(shared);
         rejected.set(shared,"conflicting_history");
         misses.set("conflicting_history",(misses.get("conflicting_history")??0)+1);
@@ -378,10 +378,11 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
           block(reason);
           continue;
         }
-      } else if(retrying && shared===verifiedKey(log) &&
-        [...saved.values()].some(v=>verifiedKey(v.log)===shared&&conflictingCopies([v.log,log],shared,line,sport))) {
-        // Withdraw the exact athlete and undo siblings evaluated earlier
-        // in this scan before the conflicting retry arrived.
+      } else if(shared && shared===verifiedKey(log) &&
+        (conflictingCopies([log],shared,line,sport)||retrying&&
+          [...saved.values()].some(v=>verifiedKey(v.log)===shared&&conflictingCopies([v.log,log],shared,line,sport)))) {
+        // A single exact response can also contain conflicting final copies.
+        // Withdraw the athlete and undo previously assessed sibling markets.
         rejectAthlete(shared,"conflicting_history");
         misses.set("conflicting_history",(misses.get("conflicting_history")??0)+1);
         block("conflicting_history");

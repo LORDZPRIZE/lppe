@@ -38,3 +38,34 @@ test('a reserved short-history retry checks derived conflicts against earlier si
  for(const c of [points,assists]){assert.ok(c.offer.blockers.includes('conflicting_history'));assert.equal(c.offer.score,undefined);assert.equal(c.offer.history,undefined);}
  assert.equal(data.filter(([k])=>k===key('next-game')).length,0);
 });
+
+for(const source of ['cache','reserved lookup'])test('one exact '+source+' with contradictory duplicated raw finals cannot qualify another market',async t=>{
+ t.mock.timers.enable({apis:['Date'],now});
+ const good=log({goals:0,assists:1,points_nhl:1});
+ const conflicting={...good,games:[...good.games,{...good.games[0],stats:{goals:0,assists:3,points_nhl:3}}]};
+ let data=source==='cache'?[[key('next-game'),{time:now-5*minute,log:conflicting}]]:[];
+ const kv={get:async()=>data,put:async(_k,v)=>{data=JSON.parse(v)}};
+ const goals=candidate('Goals',.75),assists=candidate('Assists',.70);
+ let reads=0;
+ const result=await enrich([goals,assists],kv,async()=>{reads++;return conflicting;},now,source==='cache'?0:1);
+ assert.equal(reads,source==='cache'?0:1);
+ assert.equal(result.assessed,0);
+ for(const c of [goals,assists]){
+   assert.ok(c.offer.blockers.includes('conflicting_history'));
+   assert.equal(c.offer.history,undefined);
+   assert.equal(c.offer.score,undefined);
+ }
+ assert.ok(!data.some(([k])=>k===key('next-game')));
+});
+
+test('consistent duplicates within a single exact log retain research without provider reads',async t=>{
+ t.mock.timers.enable({apis:['Date'],now});
+ const good=log({goals:0,assists:1,points_nhl:1});
+ const duplicated={...good,games:[...good.games,{...good.games[0]}]};
+ const kv={get:async()=>[[key('next-game'),{time:now-5*minute,log:duplicated}]],put:async()=>{}};
+ const goals=candidate('Goals',.75),assists=candidate('Assists',.70);
+ const result=await enrich([goals,assists],kv,unexpected,now,0);
+ assert.equal(result.assessed,2);
+ assert.equal(goals.offer.history.games,10);
+ assert.equal(assists.offer.history.games,10);
+});
