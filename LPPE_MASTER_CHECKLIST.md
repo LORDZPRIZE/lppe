@@ -952,3 +952,10 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Match fresh adverse game reports against the stored independently mapped NBA athlete ID as well as normalized name at the qualified provider or canonical tip. Contradictory display names or clubs cannot hide an adverse declaration from the expanded market path. Preserve existing timestamp, ID, no-promotion and quote gates; unrelated or stale declarations remain excluded.
 - Reproduced a direct roster clearance surviving a conflicting exact-ID adverse report; regression covers supported/expanded markets, alternate advertised tip and conflicting club, with unrelated, stale and wrong-tip controls. All 582 local Worker tests passed; no additional provider calls or paid credits. CI and ordinary production evidence pending; original numbering and 9/94 certification unchanged.
+
+- PR #458 merged; all four main push workflows, including Worker deployment, completed successfully. Ordinary scheduled coverage evidence remains distinct from deployment success.
+
+## Dec 27 — prevent duplicate retained finals inflating partial research (#25)
+
+- Count identical cached copies of an exact event only once in partial final-box research. Conflicting full payloads (including participation vetoes) hold that event for research without changing grade replay, forecasts, or provider budgets. Compare only copies available as of the offer's observation; tuple order does not create a conflict.
+- Reproduced inflated game count before the fix; two new regressions cover identical, conflicting, reordered and explicitly blocked copies. 27 focused local tests passed. Full local suite was limited by the uncached pdfjs-serverless dependency; GitHub CI and production verification required. Zero additional paid API credits. Original numbering and 9/94 certification unchanged.

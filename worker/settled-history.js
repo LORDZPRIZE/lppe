@@ -66,7 +66,7 @@ export function retainFinal(state,box,row,now) {
     .sort((a,b)=>b.start-a.start).slice(0,maxEvents);
   return values.length>0;
 }
-function unambiguousAppearances(sport,rows){
+function unambiguousAppearances(sport,rows,versions,observed){
   const singleGame=["basketball_nba","hockey_nhl","football_nfl"].includes(sport);
   const startById=new Map(),idByStart=new Map(),reusedIds=new Set(),simultaneousStarts=new Set();
   for(const {game:{eventId,start}} of rows){
@@ -78,16 +78,34 @@ function unambiguousAppearances(sport,rows){
       idByStart.set(start,id);
     }
   }
-  return rows.filter(({game})=>!reusedIds.has(String(game.eventId))&&!simultaneousStarts.has(game.start));
+  const seen=new Set();
+  return rows.filter(({game})=>{
+    if(reusedIds.has(String(game.eventId))||simultaneousStarts.has(game.start)||seen.has(game.key))return false;
+    // The final writer retains one version per exact game. Legacy duplicate
+    // copies must not inflate the sample; conflicting copies are not a
+    // reliable final. Respect the offer's original observation cutoff.
+    const known=versions.get(game.key).filter(v=>v.observed<=observed);
+    if(new Set(known.map(v=>v.signature)).size!==1)return false;
+    seen.add(game.key);
+    return true;
+  });
 }
 export function attachSettledHistory(state,offers,now) {
   const events=(state.settledHistory??[]).filter(g=>g.start<g.observed&&g.observed<=now&&now-g.start<=90*day);
-  const index=new Map();
+  const index=new Map(),versions=new Map();
   let validatedStats=0;
   for(const game of events) {
     // Legacy cache values predate the numeric-unit guard. Revalidate them
     // through the same replay path; never display a withdrawn stat in research.
     const box=cachedFinal(game,now);
+    // Compare the complete retained payload (including explicit vetoes)
+    // rather than only the stat selected by this offer. Ignore tuple order.
+    const signature=box?JSON.stringify([
+      game.values.map(v=>JSON.stringify(v)).sort(),
+      (game.blockedPlayers??[]).map(String).sort()
+    ]):null;
+    if(!versions.has(game.key))versions.set(game.key,[]);
+    versions.get(game.key).push({observed:game.observed,signature});
     // Keep contradictory tuples retained as a veto for any future replay,
     // but never display the disputed scoring bundle as a research result.
     const scoring=new Map();
@@ -125,7 +143,7 @@ export function attachSettledHistory(state,offers,now) {
     const past=rows.filter(({game})=>String(game.eventId)!==String(o.eventId)&&game.start<observed&&game.observed<=observed);
     // Conflicts apply to the appearance before choosing the market. A
     // box recorded after this offer cannot invalidate earlier evidence.
-    const games=unambiguousAppearances(o.sport,past).filter(({stats})=>stats.has(stat));
+    const games=unambiguousAppearances(o.sport,past,versions,observed).filter(({stats})=>stats.has(stat));
     if(!games.length)continue;
     const v=games.map(({stats})=>stats.get(stat)),hits=v.filter(x=>o.side==="MORE"?x>o.line:x<o.line).length;
     o.settledHistory={scope:"partial_final_box_research",games:v.length,hits,pushes:v.filter(x=>x===o.line).length,
