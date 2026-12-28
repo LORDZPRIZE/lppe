@@ -83,3 +83,17 @@ test('opposite venue flags across exact cached final copies veto all sibling mar
  assert.equal(result.assessed,0);
  for(const c of [goals,assists])assert.ok(c.offer.blockers.includes('conflicting_history'));
 });
+
+test('opponent contradictions across exact cached final copies veto sibling markets',async t=>{
+ t.mock.timers.enable({apis:['Date'],now});
+ const original=log({goals:0,assists:1,points_nhl:1});
+ original.games[0].opponent="New York Rangers";
+ const conflicting=structuredClone(original);conflicting.games[0].opponent="New York Islanders";
+ let data=[[key('older-event'),{time:now-10*minute,log:original}],
+   [key('next-game'),{time:now-5*minute,log:conflicting}]];
+ const kv={get:async()=>data,put:async()=>{}};
+ const goals=candidate('Goals',.75),assists=candidate('Assists',.70);
+ const result=await enrich([goals,assists],kv,unexpected,now,0);
+ assert.equal(result.assessed,0);
+ for(const c of [goals,assists])assert.ok(c.offer.blockers.includes('conflicting_history'));
+});

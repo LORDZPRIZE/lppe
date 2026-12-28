@@ -2,7 +2,7 @@
 // or access private paid-entry tables. First exact observation wins.
 import {mappedStat} from "./propline-markets.js";
 import {cachedFinal,validTrackedEvent,selectRetainedFinals} from "./settled-history.js";
-import {normal,historyValue,statFor,clubKey} from "./sport-checks.js";
+import {normal,historyValue,statFor,clubKey,historyOpponent} from "./sport-checks.js";
 import {propModelVersion} from "./prop-validation.js";
 import {hockeyIdentity} from "./nhl-identity.js";
 // Bound recovery to the same 30-day rolling forecast horizon; the D1 archive remains permanent.
@@ -268,9 +268,9 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle,trackerRows=
       // happens to agree. Compare explicit metadata before filtering stats.
       const league=({basketball_nba:"NBA",hockey_nhl:"NHL",football_nfl:"NFL"})[log.sport_key]??log.sport_key;
       const prior=metadataByPlayer.get(k)??{},club=clubKey(league,g.team_abbr);
-      const home=typeof g.is_home==="boolean"?g.is_home:undefined;
-      if(prior.club&&club&&prior.club!==club||prior.home!==undefined&&home!==undefined&&prior.home!==home)logs.set(k,null);
-      metadataByPlayer.set(k,{club:prior.club||club,home:prior.home??home});
+      const home=typeof g.is_home==="boolean"?g.is_home:undefined,opponent=historyOpponent(league,g);
+      if(prior.club&&club&&prior.club!==club||prior.opponent&&opponent&&prior.opponent!==opponent||prior.home!==undefined&&home!==undefined&&prior.home!==home)logs.set(k,null);
+      metadataByPlayer.set(k,{club:prior.club||club,home:prior.home??home,opponent:prior.opponent||opponent});
       // Do not let an otherwise usable line override conflicting participation
       // in another copy of the same final, even if the DNP has no stats.
       if(g.did_not_play===true||g.played===false){logs.set(k,null);continue;}
