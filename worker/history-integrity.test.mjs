@@ -257,3 +257,28 @@ test("an observed missing played statistic cannot supply a bridged approval mode
  const dnp={...gap,played:false};
  assert.equal(evaluate(offer,price,availability,check([...rows.slice(0,7),dnp,...rows.slice(8)]),now).score,.85);
 });
+
+test("undated played finals must not manufacture complete recent-game windows or model forecasts",()=>{
+ const bad={...rows[0],event_id:"unplaced",played:true,stats:{}};
+ for(const date of [undefined,"2026-11-30T00:00:00","not-a-date"]){
+   for(const team of ["BKN",undefined]){
+     const game={...bad,commence_time:date,team_abbr:team};
+     for(const games of [[...rows,game],[game,...rows]]){
+       const result=check(games);
+       assert.equal(result.reason,"incomplete_history_window");
+       assert.equal(result.games,20);assert.equal(result.consecutiveGames,0);
+       assert.deepEqual(result.rates,[]);assert.equal(result.forecast,undefined);assert.equal(result.support,undefined);
+     }
+   }
+ }
+ // A definitively different club and a known DNP are outside the played sample.
+ for(const game of [{...bad,commence_time:null,team_abbr:"BOS"},{...bad,commence_time:null,played:false}]){
+   assert.deepEqual(check([...rows,game]).rates.map(r=>r.n),[5,10,15,20]);
+ }
+ // A missing ID with a known timestamp limits the recent windows to the
+ // unambiguous observations after the event, rather than inventing a count.
+ const noId={...rows[7],event_id:null,played:true,stats:{}};
+ const partial=check([...rows,noId]);
+ assert.equal(partial.reason,"incomplete_history_window");assert.deepEqual(partial.rates.map(r=>r.n),[5]);
+ assert.equal(partial.forecast,undefined);
+});

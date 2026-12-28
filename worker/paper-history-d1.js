@@ -2,7 +2,7 @@
 // or access private paid-entry tables. First exact observation wins.
 import {mappedStat} from "./propline-markets.js";
 import {cachedFinal,validTrackedEvent,selectRetainedFinals} from "./settled-history.js";
-import {normal,historyValue,statFor} from "./sport-checks.js";
+import {normal,historyValue,statFor,clubKey} from "./sport-checks.js";
 import {propModelVersion} from "./prop-validation.js";
 import {hockeyIdentity} from "./nhl-identity.js";
 // Bound recovery to the same 30-day rolling forecast horizon; the D1 archive remains permanent.
@@ -229,7 +229,7 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle,trackerRows=
   if((!db&&!trackerRows.length)||!kv||!Number.isSafeInteger(now))return empty;
   const cache=await kv.get("free-history/v1","json");
   if(!Array.isArray(cache))return empty;
-  const logs=new Map(),events=new Set(),byEvent=new Map(),byStart=new Map();
+  const logs=new Map(),events=new Set(),byEvent=new Map(),byStart=new Map(),metadataByPlayer=new Map();
   const record=(index,identity,key)=>{
     if(!index.has(identity))index.set(identity,new Set());
     index.get(identity).add(key);
@@ -263,6 +263,14 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle,trackerRows=
       if(singleGame.has(log.sport_key)&&g.did_not_play!==true&&g.played!==false&&
          (g.played===true||Object.values(g.stats??{}).some(Number.isFinite)))
         record(byStart,JSON.stringify([...athlete,start]),k);
+      // An exact athlete/event with incompatible club or venue declarations
+      // is not an independently verified final, even when its numeric stat
+      // happens to agree. Compare explicit metadata before filtering stats.
+      const league=({basketball_nba:"NBA",hockey_nhl:"NHL",football_nfl:"NFL"})[log.sport_key]??log.sport_key;
+      const prior=metadataByPlayer.get(k)??{},club=clubKey(league,g.team_abbr);
+      const home=typeof g.is_home==="boolean"?g.is_home:undefined;
+      if(prior.club&&club&&prior.club!==club||prior.home!==undefined&&home!==undefined&&prior.home!==home)logs.set(k,null);
+      metadataByPlayer.set(k,{club:prior.club||club,home:prior.home??home});
       // Do not let an otherwise usable line override conflicting participation
       // in another copy of the same final, even if the DNP has no stats.
       if(g.did_not_play===true||g.played===false){logs.set(k,null);continue;}

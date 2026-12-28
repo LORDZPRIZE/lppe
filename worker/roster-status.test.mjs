@@ -158,3 +158,21 @@ test("fresh NBA game-specific checked_at reobserves unchanged confirmed lineup w
  assert.deepEqual(receipt.providerCheckClocks,{fresh:1,stale:1,unknownOrConflicting:3});
  assert.doesNotMatch(JSON.stringify(receipt),/fixtureplayer|conflict"|future"/);
 });
+
+test("a conflicting exact-event roster schedule vetoes independent clearance even when the athlete is omitted",()=>{
+  const generic={athlete:line.player,athleteId:line.playerId,eventId:line.eventId,team:line.team,
+    statusCategory:"active",status:"Active",sourceUpdatedAt:at};
+  const official={athlete:line.player,athleteId:line.playerId,team:line.team,statusCategory:"available",status:"Available",
+    official:{status:"Available",game:line.eventStart,at}};
+  const game={event_id:line.eventId,commence_time:line.eventStart,teams:[{team_abbr:line.team,players:[]}]};
+  for(const report of [generic,official]){
+    const check=games=>confirmed(line,{games},{...injuries,records:[report]},now);
+    assert.ok(check([game]).until>now);
+    for(const [patch,detail] of [[{commence_time:new Date(now+2*3600000).toISOString()},"event_time_conflict"],
+      [{game_date:"2026-12-22"},"event_date_conflict"]]){
+      assert.deepEqual(check([{...game,...patch}]),{reason:"availability_unverified",detail});
+      assert.deepEqual(check([game,{...game,...patch}]),{reason:"availability_unverified",detail});
+      assert.ok(check([{...game,...patch,event_id:"other"},game]).until>now);
+    }
+  }
+});
