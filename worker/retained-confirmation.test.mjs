@@ -96,3 +96,26 @@ test("scheduled retained NBA side may use fresh exact official clearance with a 
     assert.equal(blocked[0].confirmedUntil,undefined);
   }
 });
+
+test("a newer shared availability snapshot missing the retained league revokes older clearance",async t=>{
+  t.mock.method(globalThis,"fetch",()=>assert.fail("provider call"));
+  const row={...offer,team:"KC",confirmedUntil:now+1200000,clearance:"Confirmed active",
+    score:.65,expiresAt:now+600000,blockers:[]};
+  const receipt=(observedAt,reports)=>({PRIZEPICKS_BOARD:{get:async key=>
+    key.startsWith("availability/live/v1/")?{observedAt,reports}:null}});
+  for(const reports of [{},{nba:{status:"ok",records:[]}},{nfl:null}]){
+    for(const writer of [false,true]){
+      const rows=[row];
+      await recheckRetainedAvailability(receipt(iso(-1000),reports),rows,now,writer?new Set(rows):null);
+      assert.equal(rows[0].confirmedUntil,undefined);
+      assert.equal(rows[0].score,undefined);
+      assert.ok(rows[0].blockers.includes("injury_report_unavailable"));
+    }
+  }
+  const intact=[row];
+  await recheckRetainedAvailability(receipt(iso(-1000),{nfl:{status:"ok",records:[]}}),intact,now);
+  assert.equal(intact[0].confirmedUntil,row.confirmedUntil);
+  const older=[row];
+  await recheckRetainedAvailability(receipt(iso(-900000),{}),older,now);
+  assert.equal(older[0].confirmedUntil,row.confirmedUntil);
+});
