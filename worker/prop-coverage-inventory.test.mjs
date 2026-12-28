@@ -47,3 +47,19 @@ test("explicit unavailable offer stays blocked across normalized event times and
   const rejected={...base,player:"EXAMPLE",eventStart:base.eventStart.replace(".000Z","+00:00"),available:false};
   assert.equal(normalizeResearchFeed({offers:[base,rejected]},now).offers.length,0);
 });
+
+test("coverage uses the same four-game research and explicit clearance gates as the scheduled comparison",()=>{
+ const baseRow={...priced,sport:"basketball_nba",league:"NBA",books:2,consensus:{probability:.62,n:2,agree:2,spread:.01},
+   reference:.62,history:{games:6},confirmedUntil:now+1000,clearance:"Confirmed active",blockers:[]};
+ const rows=[baseRow,{...baseRow,player:"Unavailable",blockers:["injury_report_unavailable"]},
+   {...baseRow,player:"No proof",clearance:undefined},{...baseRow,player:"Long sample",history:{games:10}}];
+ const result=publishPicks({status:"current",offers:rows},now);
+ const inventory=result.coverageInventory.find(g=>g.league==="NBA");
+ assert.equal(result.funnel.withHistory,4);
+ assert.equal(inventory.history,4);
+ assert.equal(inventory.history8Plus,1);
+ assert.equal(result.funnel.cleared,2);
+ assert.equal(result.funnel.byLeague[0].confirmed,2);
+ assert.equal(result.coverage[0].confirmed,2);
+ assert.equal(inventory.confirmed,2);
+});

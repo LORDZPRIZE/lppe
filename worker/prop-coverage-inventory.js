@@ -1,4 +1,5 @@
 // Cache-only research diagnostics. A missing league is not proof that no props exist.
+import {measuredClearance,measuredHistory} from "./prop-audit.js";
 import {commonPrizePicksLeagues,prizePicksLeague} from "../prizepicks-leagues.js";
 
 const scheduled = Object.freeze({
@@ -19,13 +20,14 @@ export function coverageInventory(offers,reports,now,eligible,topTen) {
       priceReady(o,now)===priceReady(prior,now)&&Date.parse(o.observedAt)>Date.parse(prior.observedAt)) rows.set(id,o);
   }
   const count=rows=>{
-    const out={sides:rows.length,more:0,less:0,priced:0,twoBooks:0,history:0,confirmed:0,verified:0};
+    const out={sides:rows.length,more:0,less:0,priced:0,twoBooks:0,history:0,history8Plus:0,confirmed:0,verified:0};
     for(const o of rows) {
       if(o.side==="MORE")out.more++;
       if(o.side==="LESS")out.less++;
       if(priceReady(o,now)){out.priced++;if(o.consensus.n>=2)out.twoBooks++;}
-      if(o.history?.games>=8)out.history++;
-      if(o.confirmedUntil>now)out.confirmed++;
+      if(measuredHistory(o))out.history++;
+      if(measuredHistory(o,8))out.history8Plus++;
+      if(measuredClearance(o,now))out.confirmed++;
       if(eligible(o))out.verified++;
     }
     return out;

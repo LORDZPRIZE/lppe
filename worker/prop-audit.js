@@ -6,6 +6,12 @@ const counts=items=>{
 };
 // Independent gate counts: unlike the sequential funnel these cannot be
 // inflated by an upstream approval or hidden behind an earlier failed gate.
+// Keep public descriptive counts aligned with the scheduled exact-side receipt.
+// A score or a stale legacy timestamp alone is not participation evidence.
+export const measuredHistory=(o,n=4)=>Number.isInteger(o.history?.games)&&o.history.games>=n;
+export const measuredClearance=(o,at)=>Number.isFinite(o.confirmedUntil)&&o.confirmedUntil>at&&
+  typeof o.clearance==="string"&&o.clearance.trim().length>0&&
+  !o.blockers?.some(b=>["availability_hold","availability_unverified","player_id_conflict","ambiguous_player","injury_report_unavailable","refresh_failed"].includes(b));
 export function coverageDiagnostics(offers,now,currentPrice=o=>o.quoteExpiry>now) {
   const groups=new Map();
   for(const o of offers) {
@@ -17,11 +23,10 @@ export function coverageDiagnostics(offers,now,currentPrice=o=>o.quoteExpiry>now
     const standard=rows.filter(o=>o.tier==="standard");
     const exact=standard.filter(o=>Number.isInteger(o.books)&&o.books>=1&&currentPrice(o));
     const matched=exact.filter(o=>o.books>=2);
-    const confirmed=o=>o.confirmedUntil>now&&!o.blockers?.some(b=>
-      /availability_hold|player_id_conflict|ambiguous_player|injury_report_unavailable/.test(b));
+    const confirmed=o=>measuredClearance(o,now);
     const probability=o=>o.consensus?.probability??o.reference;
     return {league,standard:standard.length,exact:exact.length,matched:matched.length,
-      history:matched.filter(o=>o.history?.games>=4).length,
+      history:matched.filter(o=>measuredHistory(o)).length,
       confirmed:matched.filter(confirmed).length,
       aboveThreshold:matched.filter(o=>Number.isFinite(probability(o))&&probability(o)>=.60&&probability(o)<=1).length,
       missingConfirmation:counts(matched.filter(o=>!confirmed(o)).map(o=>
@@ -35,8 +40,8 @@ export function funnel(received,offers,later,ranked,unique,now,currentPrice=o=>o
   const standard=o=>o.tier==="standard";
   const priced=o=>o.books>=1&&currentPrice(o);
   const matched=o=>priced(o)&&o.books>=2;
-  const history=o=>o.history?.games>=4;
-  const confirmed=o=>o.confirmedUntil>now && !o.blockers?.includes("availability_hold");
+  const history=o=>measuredHistory(o);
+  const confirmed=o=>measuredClearance(o,now);
   const probability=o=>(o.consensus?.probability??o.reference)>=.60;
   const reason=o=>o.blockers?.includes("availability_hold")?o.rosterIssue||"availability_hold":
     o.confirmedUntil<=now?"confirmation_expired":o.rosterIssue??o.blockers?.find(s=>/availability|injury|conflict|ambiguous/.test(s))??"no_explicit_clearance";
@@ -87,7 +92,7 @@ export function leaders(ranked,candidates,now) {
       quoteExpiry,confirmedUntil,expiresAt,rosterIssue,clearance,priceMove,blockers};
   });
   return {more:select(o=>o.side==="MORE"),less:select(o=>o.side==="LESS"),
-    awaiting:select(o=>!(o.confirmedUntil>now)),agreement:select(o=>o.consensus.agree>0,byAgreement),
+    awaiting:select(o=>!measuredClearance(o,now)),agreement:select(o=>o.consensus.agree>0,byAgreement),
     movement:select(o=>Math.abs(o.priceMove?.delta)>=.02,byMove)};
 }
 
@@ -115,10 +120,9 @@ export function exactEvidenceCohort(offers,at){
     const name=String(o.player).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
     if(!name)continue;
     const key=JSON.stringify([o.sport,String(o.eventId),event,String(o.playerId),name,o.market,o.period,o.side,o.line]);
-    const facts={history:Number.isInteger(o.history?.games)&&o.history.games>=4,
+    const facts={history:measuredHistory(o),
       ...Object.fromEntries(historyWindows.map(n=>["history"+n,measuredWindow(o,n)])),
-      confirmed:Number.isFinite(o.confirmedUntil)&&o.confirmedUntil>at&&typeof o.clearance==="string"&&o.clearance.length>0&&
-        !o.blockers?.some(b=>["availability_hold","availability_unverified","player_id_conflict","ambiguous_player","injury_report_unavailable","refresh_failed"].includes(b))};
+      confirmed:measuredClearance(o,at)};
     if(conflicts.has(key))continue;
     const prior=rows.get(key);
     if(prior&&Object.keys(facts).some(k=>prior[k]!==facts[k])){

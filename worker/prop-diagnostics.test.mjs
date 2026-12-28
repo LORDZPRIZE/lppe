@@ -15,7 +15,7 @@ const o={sport:"basketball_nba",league:"NBA",eventId:"123",player:"A Player",pla
 const board=offers=>publishPicks({status:"current",checkedAt:iso(0),offers},now);
 test("funnel conserves counts, independent threshold and eligibility remain separate",()=>{
   const data=board([o,{...o,player:"Other",playerId:"other",tier:"demon"},{...o,player:"Held",playerId:"held",blockers:["availability_hold"]},
-    {...o,player:"Confirmed",playerId:"confirmed",confirmedUntil:now+10000,score:.61,blockers:[]},{...o,player:"Started",eventStart:iso(-1)}]);
+    {...o,player:"Confirmed",playerId:"confirmed",confirmedUntil:now+10000,clearance:"Confirmed active",score:.61,blockers:[]},{...o,player:"Started",eventStart:iso(-1)}]);
   assert.equal(data.funnel.above,3);
   assert.equal(data.funnel.cleared,1);
   assert.equal(data.funnel.stages.at(-1).passed,1);
@@ -151,7 +151,7 @@ test("dashboard explanations prefer availability vetoes to superseded clearance"
 test("ranked publication and coverage exclude expired constituent quotes and explicit expired clearance",()=>{
  const quotes=[{book:"draftkings",at:iso(-1000),over:-145,under:125,more:.57},
    {book:"fanduel",at:iso(-1000),over:-145,under:125,more:.57}];
- const base={...o,blockers:[],score:.61,quoteExpiry:now+10000,confirmedUntil:now+10000,expiresAt:now+10000,quotes};
+ const base={...o,blockers:[],score:.61,quoteExpiry:now+10000,confirmedUntil:now+10000,clearance:"Confirmed active",expiresAt:now+10000,quotes};
  const stale={...base,player:"Expired price",playerId:"price",quotes:[{...quotes[0],at:iso(-1800000)},quotes[1]]};
  const expired={...base,player:"Expired clearance",playerId:"clearance",confirmedUntil:now};
  const fresh={...base,player:"Current",playerId:"current"};
