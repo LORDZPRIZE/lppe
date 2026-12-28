@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {roleScenarios,marketStrength,validateHistory,attachValidation,propModelVersion} from "./prop-validation.js";
+import {roleScenarios,marketStrength,validateHistory,attachValidation,propModelVersion,calibrationEvidenceVersion} from "./prop-validation.js";
 import {publishPicks} from "./prop-research-feed.js";
 import {combinedFeed} from "./free-board.js";
 import {eveningDue,PrizePicksRefresh} from "./lppe-api.js";
 import {renderVerified,readBoard} from "../verified-picks.js";
 const now=Date.parse("2026-12-14T03:15Z"),iso=t=>new Date(now+t).toISOString();
-const offer={league:"NBA",player:"Player",playerId:"player",period:"Full game",modelVersion:propModelVersion,market:"Points",side:"MORE",tier:"standard",eventId:"ev",line:15.5,
+const offer={sport:"basketball_nba",league:"NBA",player:"Player",playerId:"player",period:"Full game",modelVersion:propModelVersion,market:"Points",side:"MORE",tier:"standard",eventId:"ev",line:15.5,
   eventStart:iso(3600000),observedAt:iso(-2000),reference:.62,score:.62,confirmedUntil:now+2000,quoteExpiry:now+5000,books:2};
 test("evening polls share recovery allowance and never repeat a slot",async t=>{
   const storage=new Map();storage.put=storage.set;storage.transaction=fn=>fn(storage);
@@ -64,21 +64,21 @@ test("walk-forward learning ignores delayed grades, repeated events, pushes and 
   const rows=Array.from({length:80},(_,i)=>{
     const t=now-100000+i*1000;
     return {...offer,eventId:String(i),observedAt:new Date(t-10).toISOString(),kind:"lean",
-      capturedAt:t,eventStart:new Date(t+100).toISOString(),gradedAt:t+500,result:"loss",consensus:.60};
+      capturedAt:t,eventStart:new Date(t+100).toISOString(),gradedAt:t+500,result:"win",actual:16,consensus:.60};
   });
   const [g]=validateHistory([...rows,...rows,{...rows[0],eventId:"late",capturedAt:now},{...rows[0],eventId:"push",result:"push"}],now);
   assert.equal(g.size,80);assert.equal(g.n,60);assert.equal(g.eligible,true);
   assert.equal(validateHistory(rows.map(r=>({...r,gradedAt:now})),now)[0].n,0);
   assert.equal(validateHistory(rows.slice(0,40),now)[0].eligible,false);
   const trial={...offer,score:undefined};
-  attachValidation([trial],[g]);assert.ok(trial.calibrated.estimate<trial.reference);assert.equal(trial.score,undefined);
+  attachValidation([trial],[g]);assert.ok(trial.calibrated.estimate>trial.reference);assert.equal(trial.score,undefined);
 });
 
 test("calibration isolates period and model version and excludes unverified historical identity and push lines",()=>{
   const rows=Array.from({length:80},(_,i)=>{
     const t=now-100000+i*1000;
     return {...offer,eventId:String(i),observedAt:new Date(t-10).toISOString(),kind:"lean",
-      capturedAt:t,eventStart:new Date(t+100).toISOString(),gradedAt:t+500,result:"loss",consensus:.60};
+      capturedAt:t,eventStart:new Date(t+100).toISOString(),gradedAt:t+500,result:"win",actual:16,consensus:.60};
   });
   const mixed=[...rows,...rows.map(r=>({...r,modelVersion:"pregame-v3"})),
     ...rows.map(r=>({...r,period:"First half"})),...rows.map(r=>({...r,playerId:null})),
@@ -106,14 +106,42 @@ test("role scenarios ignore malformed workload baselines and reject empty or rep
 test("walk-forward calibration rejects malformed capture and grade clocks and invalid cached deltas",()=>{
  const t=now-10000;
  const row={...offer,eventId:"clock",observedAt:iso(-11000),kind:"lean",capturedAt:t,
-  eventStart:iso(-9000),gradedAt:t+2000,result:"win",consensus:.60};
+  eventStart:iso(-9000),gradedAt:t+2000,result:"win",actual:16,consensus:.60};
  assert.equal(validateHistory([row],now)[0].size,1);
  assert.deepEqual(validateHistory([{...row,capturedAt:String(t)}],now),[]);
  assert.deepEqual(validateHistory([{...row,gradedAt:String(t+2000)}],now),[]);
  const trial={...offer,score:undefined};
- const summary={...offer,kind:"lean",eligible:true,n:50,delta:0.5};
+ const summary={...offer,kind:"lean",eligible:true,n:50,size:70,recorded:70,evidenceVersion:calibrationEvidenceVersion,bookBrier:.20,trialBrier:.19,bookLogLoss:.6,trialLogLoss:.58,delta:0.5};
  attachValidation([trial],[summary]);assert.equal(trial.calibrated,undefined);
  attachValidation([trial],[{...summary,delta:-.03}]);assert.ok(trial.calibrated);
  const invalid={...trial,reference:1.5};
  attachValidation([invalid],[{...summary,delta:-.03}]);assert.equal(invalid.calibrated,undefined);
+});
+test("calibration cannot train on contradictory, missing, or fractional final statistics",()=>{
+ const at=now-20000,r={...offer,sport:"basketball_nba",capturedAt:at,observedAt:iso(-21000),eventStart:iso(-15000),
+   gradedAt:now-1000,kind:"lean",result:"win",actual:16,consensus:.6};
+ assert.equal(validateHistory([r],now)[0].size,1);
+ for(const actual of [15,15.5,NaN,undefined,16.5,-1])
+   assert.deepEqual(validateHistory([{...r,actual}],now),[]);
+ assert.deepEqual(validateHistory([{...r,actual:15},{...r,capturedAt:at+1}],now),[]);
+});
+
+test("a calibration improvement over a weak market must also beat chance and retain first-forecast coverage",()=>{
+ const rows=Array.from({length:80},(_,i)=>{
+   const t=now-100000+i*1000;
+   return {...offer,eventId:String(i),kind:"lean",capturedAt:t,observedAt:new Date(t-1).toISOString(),
+     eventStart:new Date(t+100).toISOString(),gradedAt:t+500,actual:16,result:"win",consensus:.6};
+ });
+ const [positive]=validateHistory(rows,now);
+ assert.equal(positive.eligible,true);
+ const [weak]=validateHistory(rows.map(r=>({...r,result:"loss",actual:15})),now);
+ assert.ok(weak.trialBrier<weak.bookBrier);
+ assert.ok(weak.trialBrier>.25);
+ assert.equal(weak.eligible,false);
+ const [sparse]=validateHistory([...rows,...rows.slice(0,20).map(r=>({...r,eventId:"unsettled-"+r.eventId,result:"pending",actual:undefined}))],now);
+ assert.equal(sparse.coverage,.8);assert.equal(sparse.eligible,false);
+ for(const patch of [{evidenceVersion:undefined},{recorded:100},{trialBrier:.26}]){
+   const trial={...offer,score:undefined};
+   attachValidation([trial],[{...positive,...patch}]);assert.equal(trial.calibrated,undefined);
+ }
 });

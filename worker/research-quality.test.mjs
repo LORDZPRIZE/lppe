@@ -7,7 +7,7 @@ const chance=(a,b)=>{const f=x=>x>0?100/(100+x):-x/(100-x);return f(a)/(f(a)+f(b
 const price=(book,a,b,t)=>[book,chance(a,b),a,b,iso(t)];
 const sample=(id,ago=1)=>{const capturedAt=now-ago*day;return {
   league:"NBA",sport:"basketball_nba",market:"Points",period:"Full game",modelVersion:"v1",eventId:id,playerId:"p",
-  side:"MORE",line:10.5,tier:"standard",kind:"lean",result:"win",capturedAt,observedAt:iso(capturedAt-1000),
+  side:"MORE",line:10.5,tier:"standard",kind:"lean",result:"win",actual:11,capturedAt,observedAt:iso(capturedAt-1000),
   eventStart:iso(capturedAt+3600000),gradedAt:capturedAt+7200000,
   consensus:.6,simChance:.8,prices:[price("fanduel",-150,120,capturedAt-1000),price("draftkings",-110,-110,capturedAt-1000),
   price("pinnacle",-110,-110,capturedAt-1000)]};};
@@ -58,4 +58,17 @@ test("older saved board obtains research scorecard from retained tracker without
     {checkedAt:iso(now),offers:[],results:{},models:{study:[]},version:4}}};
   const feed=await combinedFeed(env,()=>assert.fail("provider call"),now);
   assert.equal(feed.models.quality.bookScores.length,3);
+});
+test("paired research reserves the first qualifying forecast even when its outcome is missing or contradictory",()=>{
+ const r={...sample("first"),actual:11},later={...r,capturedAt:r.capturedAt+100,playerId:"p2"};
+ assert.equal(researchQuality([r],now).modelTrials[0].periods[1].market.n,1);
+ for(const first of [{...r,result:"pending",actual:undefined},{...r,result:"win",actual:10},{...r,actual:10.5},{...r,actual:11.5}]){
+   const q=researchQuality([later,first],now);
+   assert.equal(q.bookScores.length,0);assert.equal(q.modelTrials.length,0);
+ }
+});
+test("paired source scores do not treat shared-price platforms as independent books",()=>{
+ const r={...sample("shared"),actual:11};
+ const qs=[price("fanduel",-150,120,r.capturedAt),price("ballybet",-110,-110,r.capturedAt),price("betparx",-110,-110,r.capturedAt-1000)];
+ assert.equal(researchQuality([{...r,prices:qs}],now).bookScores.length,0);
 });

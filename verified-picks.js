@@ -73,7 +73,7 @@ function explain(doc,li,row,now) {
   if(sim) note("NBA scenarios · "+sim.scenarios+" combinations from "+sim.games+" games · middle 80%: "+sim.minutes[0].toFixed(1)+"–"+sim.minutes[2].toFixed(1)+" min, "+sim.range[0]+"–"+sim.range[2]+" "+row.market+" · "+sim.wins+" clears, "+sim.pushes+" ties · pace adjustment "+((sim.pace-1)*100).toFixed(1)+"%. Research only.");
   if(sim && Number.isFinite(sim.shift))
     note("Scenario adjustment "+sim.shift.toFixed(2)+" stat units · "+pct(sim.wins/sim.scenarios)+" cleared in simulation. Research only.");
-  if(row.calibrated) note("Trial adjustment · "+pct(row.calibrated.estimate)+" after "+row.calibrated.n+" held-out events. Excluded from verification.");
+  if(row.calibrated?.evidenceVersion==="exact-final-v2") note("Trial adjustment · "+pct(row.calibrated.estimate)+" after "+row.calibrated.n+" held-out events. Excluded from verification.");
   if(row.opening && row.opening.line!==row.line){
     const shift=(row.line-row.opening.line)*(row.side==="MORE"?1:-1);
     note("Since first observation · "+Math.abs(shift)+" "+(shift>0?"harder":"easier")+" for "+row.side);
