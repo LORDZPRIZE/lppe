@@ -113,3 +113,21 @@ test('isolated paired study forecasts recover from retained exact box without a 
  assert.equal(again.models.gradingQueue.cachedPairedRecovered,0);
  assert.equal(kv.state().lastGradeRun.cachedPairedRecovered,0);
 });
+
+test('ambiguous same-start exact cached appearances cannot grade rolling or entry study rows',async()=>{
+ const {identity,studyKey}=await import('./entry-study.js');
+ const a=fixture('game-one'),b={...a,eventId:'game-two'},c=fixture('separate-game',2);
+ const kv=cache({rows:[],topTenRows:[a,b,c]});
+ const get=kv.get;
+ const game=r=>({event_id:r.eventId,commence_time:r.eventStart,status:'final',season_type:'regular',stats:{points:14}});
+ kv.get=async key=>key===studyKey?[{books:[a,b,c],probability:[a,b,c]}]:
+   key==='free-history/v1'?[[JSON.stringify([a.sport,'next',a.playerId,'fixtureplayer']),
+      {time:now-1000,log:{sport_key:a.sport,player_id:a.playerId,player_name:a.player,games:[a,b,c].map(game)}}]]:get(key);
+ const snap=snapshot(now);await track(kv,snap,()=>assert.fail('unexpected provider read'),now,true,null,false);
+ assert.deepEqual(kv.state().topTenRows.map(r=>r.result),['unresolved','unresolved','win']);
+ assert.equal(kv.state().entryGrades[identity(a)],undefined);
+ assert.equal(kv.state().entryGrades[identity(b)],undefined);
+ assert.equal(kv.state().entryGrades[identity(c)],'win');
+ assert.equal(snap.models.gradingQueue.cachedTrackerRecovered,1);
+ assert.equal(snap.models.gradingQueue.cachedPairedRecovered,1);
+});

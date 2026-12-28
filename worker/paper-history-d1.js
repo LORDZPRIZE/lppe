@@ -227,7 +227,12 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle,trackerRows=
   if((!db&&!trackerRows.length)||!kv||!Number.isSafeInteger(now))return empty;
   const cache=await kv.get("free-history/v1","json");
   if(!Array.isArray(cache))return empty;
-  const logs=new Map(),events=new Set();
+  const logs=new Map(),events=new Set(),byEvent=new Map(),byStart=new Map();
+  const record=(index,identity,key)=>{
+    if(!index.has(identity))index.set(identity,new Set());
+    index.get(identity).add(key);
+  };
+  const singleGame=new Set(["basketball_nba","hockey_nhl","football_nfl"]);
   // history-cache appends up to three metadata rows after 72 logs.
   // Keep the read bounded but count only athlete entries against the cap.
   const metadata=new Set(["rolling","lookup-failures","short-retries"]);
@@ -247,6 +252,15 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle,trackerRows=
       const start=Date.parse(g.commence_time);
       if(!(start<item.time&&now-start>5*3600000&&now-start<=14*86400000))continue;
       const event=eventKey(log.sport_key,g.event_id,start),k=playerKey(event,log.player_id);
+      // One exact athlete cannot establish two final appearances for the
+      // same provider event ID at different times; in these team sports
+      // two different played event IDs at one start are also ambiguous.
+      // Index the source declarations before filtering usable statistics.
+      const athlete=[log.sport_key,String(log.player_id)];
+      record(byEvent,JSON.stringify([...athlete,String(g.event_id)]),k);
+      if(singleGame.has(log.sport_key)&&g.did_not_play!==true&&g.played!==false&&
+         (g.played===true||Object.values(g.stats??{}).some(Number.isFinite)))
+        record(byStart,JSON.stringify([...athlete,start]),k);
       // Do not let an otherwise usable line override conflicting participation
       // in another copy of the same final, even if the DNP has no stats.
       if(g.did_not_play===true||g.played===false){logs.set(k,null);continue;}
@@ -258,6 +272,10 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle,trackerRows=
       events.add(event);
     }
   }
+  // This is an observation-level veto, not a new grade or a correction.
+  // Keep other appearances and teammates eligible for the same recovery.
+  for(const index of [byEvent,byStart])for(const keys of index.values())
+    if(keys.size>1)for(const k of keys)logs.set(k,null);
   if(!logs.size)return empty;
   // A retained box can have the right player but lack this market. Only a
   // newer single log that agrees with every retained stat is eligible.

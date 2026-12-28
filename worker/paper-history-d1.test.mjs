@@ -830,3 +830,28 @@ test("live exact finals report distinct new entry grades separately from cached 
    assert.equal(again.models.gradingQueue.livePairedRecovered,0);
  }finally{d.sqlite.close();}
 });
+
+test("cached grading quarantines ambiguous player appearances across exact logs, preserving unrelated athletes",async t=>{
+ const {recoverFromGameLogs}=await import("./paper-history-d1.js");
+ t.mock.method(globalThis,"fetch",()=>assert.fail("no provider lookup"));
+ for(const collision of [
+   {...offer,eventId:"competing-id"},
+   {...offer,eventStart:iso(3600000+60000)}
+ ])for(const split of [false,true]){
+   const d=db(),at=now+8*3600000;
+   const teammate={...offer,playerId:"p2",player:"Other Player"};
+   await archivePaperForecasts(d,{topTen:[offer,collision,teammate]},now);
+   const game=r=>({event_id:r.eventId,commence_time:r.eventStart,status:"final",season_type:"regular",stats:{shots_on_goal:3}});
+   const item=(r,event,games)=>[JSON.stringify([r.sport,event,r.playerId,r.player.toLowerCase().replace(/ /g,"")]),
+     {time:at-1000,log:{sport_key:r.sport,player_id:r.playerId,player_name:r.player,games}}];
+   const entries=split?[item(offer,"next1",[game(offer)]),item(offer,"next2",[game(collision)])]:
+      [item(offer,"next1",[game(offer),game(collision)])];
+   entries.push(item(teammate,"next1",[game(teammate)]));
+   const kv=new Map([["free-history/v1",entries]]);
+   const recovered=await recoverFromGameLogs(d,kv,[],at,settle);
+   assert.equal(recovered.saved,1);
+   assert.deepEqual(d.sqlite.prepare("SELECT player_id,result FROM pp_paper_latest_results ORDER BY player_id,event_start,event_id").all()
+     .map(r=>[r.player_id,r.result]),[["p1",null],["p1",null],["p2","win"]]);
+   d.sqlite.close();
+ }
+});
