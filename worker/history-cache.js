@@ -25,7 +25,8 @@ function contradictoryFinals(logs,line,sport,now) {
     if(played(g))playedStarts.push([id,at]);
     for(const previous of indexed.get(id)??[]){
       const a=clubKey(line.league,previous.team_abbr),b=clubKey(line.league,g.team_abbr);
-      if(Date.parse(previous.commence_time)!==at||a&&b&&a!==b||dnp(previous)&&played(g)||dnp(g)&&played(previous))return true;
+      if(Date.parse(previous.commence_time)!==at||a&&b&&a!==b||dnp(previous)&&played(g)||dnp(g)&&played(previous)||
+        typeof previous.is_home==="boolean"&&typeof g.is_home==="boolean"&&previous.is_home!==g.is_home)return true;
       if(Number.isFinite(value(previous))&&Number.isFinite(value(g))&&value(previous)!==value(g))return true;
       if(Object.entries(previous.stats??{}).some(([k,v])=>Number.isFinite(v)&&Number.isFinite(g.stats?.[k])&&v!==g.stats[k]))return true;
     }
