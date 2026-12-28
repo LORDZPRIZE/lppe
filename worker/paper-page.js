@@ -18,12 +18,19 @@ function studyCard(data){
  const study=data.calibrationStudy;
  if(!study)return "";
  const status={collecting:"Collecting evidence",keep_market:"Improvement over both baselines not established",review_only:"Ready for review only"};
+ const guard=study.guardedTrial;
+ const guarded=guard?'<details open><summary>Guarded sport calibration · new paper challenger</summary><p>Keep the market estimate unless at least '+guard.thresholds.games+' earlier settled games across '+guard.thresholds.days+' Pacific days in that sport show lower Brier and log loss for a fixed half-edge estimate. No live probability changes.</p>'+
+   comparison("Prospective games from "+date(guard.start),guard.forward)+
+   '<p>'+guard.forward.activation.recorded+' forecasts activated shrinkage · '+guard.forward.activation.graded+' graded.</p>'+
+   '<details><summary>Exploratory historical replay (not a prospective result)</summary>'+comparison("Earlier games",guard.replay)+
+   '<p>'+guard.replay.activation.graded+' graded activations.</p></details></details>':"";
  const bySport=study.sports.filter(x=>x.forward.n).map(x=>comparison(esc(x.sport),x.forward)).join("");
  return `<article id="calibration"><b>Standard probability calibration · Paper only</b>
  <h2>${status[study.forward.status]}</h2>
  <p>Live picks still use market estimates. The trial reduces confidence toward 50% when past results support it. Lower Brier and log loss scores are better.</p>
  ${study.forward.readiness?'<p>Review progress: '+study.forward.readiness.pairs+'/'+study.forward.readiness.pairsRequired+' paired games · '+study.forward.readiness.days+'/'+study.forward.readiness.daysRequired+' days · '+pct(study.forward.coverage)+' binary-grade coverage (90% required).</p>':""}
  ${comparison("New games from "+date(study.start),study.forward)}
+ ${guarded}
  ${study.marketTrial?comparison("Sport, market and direction trial · Dec 21 onward · 20 earlier grades required",study.marketTrial):""}
  ${bySport?`<details><summary>New games by sport</summary>${bySport}</details>`:""}
  <details><summary>Historical replay and scoring rules</summary>

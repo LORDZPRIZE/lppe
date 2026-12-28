@@ -335,3 +335,50 @@ test("paper report distinguishes newly recovered entry-study legs from archive g
  d.lastGradeRun.livePairedRecovered=0;
  assert.match(paperPage(d,new URLSearchParams()),/0 distinct entry-study legs newly graded from the live final/);
 });
+
+test("guarded shrinkage applies only with enough strictly earlier same-sport evidence",()=>{
+ const losses=Array.from({length:20},(_,i)=>sampleGame(i-20));
+ const first=sampleGame(0), winning=losses.map(r=>({...r,actual:3,result:"win"}));
+ const run=rows=>calibrationStudy(rows,future).guardedTrial;
+ const retrospective=run([...losses,first]).replay;
+ assert.equal(retrospective.activation.graded,1);
+ assert.equal(retrospective.activation.recorded,1);
+ assert.ok(retrospective.trial.brier<retrospective.market.brier);
+ assert.equal(run([...winning,first]).replay.activation.graded,0);
+ assert.equal(run([...losses.slice(1),first]).replay.activation.graded,0);
+ assert.equal(run([...losses.map(r=>({...r,sport:"football_nfl",market:"Receiving yards"})),first]).replay.activation.graded,0);
+ assert.equal(run([...losses.map(r=>({...r,graded_at:first.captured_at})),first]).replay.activation.graded,0);
+ assert.equal(run([...losses,first]).forward.n,0);
+});
+test("guarded shrinkage uses revision available as of capture and starts prospective reporting at fixed cutoff",()=>{
+ const losses=Array.from({length:20},(_,i)=>sampleGame(i-20));
+ const first=sampleGame(20), corrected=losses[0], revision=first.captured_at+100000;
+ const late={...corrected,actual:3,result:"win",graded_at:revision,settlement_history:JSON.stringify([
+  {graded_at:corrected.graded_at,actual:1,result:"loss"},{graded_at:revision,actual:3,result:"win"}
+ ])};
+ const output=calibrationStudy([...losses,first],future).guardedTrial;
+ const changed=calibrationStudy([late,...losses.slice(1),first],future).guardedTrial;
+ assert.equal(output.forward.n,1);
+ assert.equal(output.forward.activation.graded,1);
+ assert.deepEqual(output.forward,changed.forward);
+ const held={...first,result:null,actual:null};
+ const pending=calibrationStudy([...losses,held],future).guardedTrial.forward;
+ assert.equal(pending.activation.recorded,1);assert.equal(pending.activation.graded,0);assert.equal(pending.pending,1);
+ assert.equal(output.forward.status,"collecting");
+});
+test("guarded trial requires slate diversity and applies known retractions before prediction",()=>{
+ const losses=Array.from({length:20},(_,i)=>sampleGame(i-20));
+ const first=sampleGame(20);
+ const concentrated=losses.map((r,i)=>{const at=first.captured_at-86400000+i*60000;
+  return {...r,captured_at:at,observed_at:new Date(at-1).toISOString(),event_start:new Date(at+60000).toISOString(),graded_at:at+120000};
+ });
+ const run=rows=>calibrationStudy(rows,future).guardedTrial.forward;
+ assert.equal(run([...concentrated,first]).activation.recorded,0);
+ const prior=losses[0],retraction=first.captured_at-1000;
+ const voided={...prior,actual:null,result:"void",graded_at:retraction,settlement_history:JSON.stringify([
+  {graded_at:prior.graded_at,actual:1,result:"loss"},{graded_at:retraction,actual:null,result:"void"}
+ ])};
+ assert.equal(run([voided,...losses.slice(1),first]).activation.recorded,0);
+ assert.equal(run([...losses,first]).trial.expected,.6);
+ assert.equal(run([...losses,first]).market.expected,.7);
+});
