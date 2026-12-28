@@ -256,13 +256,16 @@ export function confirmed(line,roster,injuries,now,{officialGameStart=null}={}) 
     if(!line.eventId||String(game.event_id)!==String(line.eventId)) continue;
     if(!Array.isArray(game.teams)||game.teams.some(t=>!t||!Array.isArray(t.players)||
       t.players.some(p=>!p||typeof p!=="object")))return badRoster;
+    // Schedule identity belongs to the whole game, not only listed athletes.
+    // An exact-ID roster at another tip cannot support independent clearance
+    // merely because the athlete was omitted from the team rows.
+    const conflict=rosterScheduleConflict(game,line.eventStart);
+    if(conflict)return {reason:"availability_unverified",detail:conflict};
     for(const team of game.teams) for(const player of team.players) {
       if(!normal(line.player)) continue;
       const sameId=line.playerId && String(player.player_id)===String(line.playerId);
       if(!sameId && normal(player.player_name)!==normal(line.player)) continue;
       const token=x=>String(x??"").trim().toLowerCase().replace(/[ -]+/g,"_");
-      const conflict=rosterScheduleConflict(game,line.eventStart);
-      if(conflict)return {reason:"availability_unverified",detail:conflict};
       if(player.minutes_limit!=null && Number(player.minutes_limit)>0 ||
           player.workload_restriction===true || player.snap_count_limit>0 || player.pitch_count_limit>0 ||
           availabilityReportHold({statusCategory:"active",status:player.status,details:player.details,note:player.note})==="workload_restriction")
@@ -493,6 +496,7 @@ export function historyCheck(line,log,sport,now,club) {
   const historyLine=sport==="basketball_nba"&&
     String(log.player_id)!==String(line.playerId)?{...line,playerId:null}:line;
   const games=new Map(),excluded=new Set(),teams=new Map(),missing=new Map(),homes=new Map();
+  let unplacedGap=-Infinity;
   const recordGap=(id,at)=>{
     if(!missing.has(id))missing.set(id,new Set());
     missing.get(id).add(at);
@@ -500,9 +504,22 @@ export function historyCheck(line,log,sport,now,club) {
   for(const g of log.games) {
     if(!g||typeof g!=="object")continue;
     const at=when(g.commence_time);
-    if(!g.event_id||String(g.event_id)===String(line.eventId)||g.status!=="final"||
-      !["regular","postseason","play_in"].includes(g.season_type) || !(at<Math.min(now,when(line.eventStart))))continue;
-    const id=String(g.event_id),venueKey=JSON.stringify([id,at]);
+    if(String(g.event_id)===String(line.eventId)||g.status!=="final"||
+      !["regular","postseason","play_in"].includes(g.season_type))continue;
+    if(Number.isFinite(at)&&!(at<Math.min(now,when(line.eventStart))))continue;
+    const team=clubKey(line.league,g.team_abbr),id=String(g.event_id??"");
+    const outside=g.did_not_play===true||g.played===false||(club&&team&&team!==clubKey(line.league,club));
+    // An eligible final whose time/ID cannot be ordered is an observed gap,
+    // not evidence that the older games are a complete recent window.
+    // A known timestamp can bound the gap; an undated played final can be
+    // anywhere in the window. Known non-appearances/other clubs stay out.
+    if(!g.event_id||!Number.isFinite(at)){
+      if(outside){
+        if(id){if(games.has(id))return {reason:"conflicting_history"};excluded.add(id);}
+      }else unplacedGap=Math.max(unplacedGap,Number.isFinite(at)?at:Infinity);
+      continue;
+    }
+    const venueKey=JSON.stringify([id,at]);
     // A known venue may fill an exact duplicate's missing metadata, but
     // contradictory explicit flags cannot choose a matchup by row order.
     if(typeof g.is_home==="boolean"){
@@ -511,9 +528,7 @@ export function historyCheck(line,log,sport,now,club) {
     }
     // A contradictory final must veto the matching played record in
     // either order, even when the DNP itself contains no statistics.
-    const team=clubKey(line.league,g.team_abbr);
-    if(g.did_not_play===true||g.played===false||
-      (club && team && team!==clubKey(line.league,club))) {
+    if(outside) {
       if(games.has(id))return {reason:"conflicting_history"};
       excluded.add(id);
       continue;
@@ -538,7 +553,7 @@ export function historyCheck(line,log,sport,now,club) {
   // A valid-observation count is not a consecutive last-N window. Only
   // the same final at the same time can fill an observed gap.
   const simultaneous=latestSimultaneousFinal(sport,Array.from(games,([id,g])=>[id,g.at]));
-  let gap=simultaneous;
+  let gap=Math.max(simultaneous,unplacedGap);
   for(const [id,times] of missing){
     const exact=games.get(id)?.at;
     for(const at of times)if(at!==exact)gap=Math.max(gap,at);
