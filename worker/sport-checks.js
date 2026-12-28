@@ -159,7 +159,7 @@ export function reportClubConflict(r,line,club) {
   return !!(club && r.team && line.eventId && r.eventId!=null && eventApplies(r,line) &&
     reportIdMatches(r,line) && !sameClub(line.league,club,r.team));
 }
-function inMatchup(line,club) {
+export function inMatchup(line,club) {
   if(line.league==="NHL"){
     // Current odds and retained availability contexts include the raw pair.
     // Prefer it to the legacy NBA-normalized team/opponent labels. A supplied
@@ -171,8 +171,13 @@ function inMatchup(line,club) {
     return teams.every(Boolean)&&teams[0]!==teams[1]&&teams.includes(clubKey("NHL",club));
   }
   if(!["NBA","NFL"].includes(line.league))return true;
-  const pair=line.homeName&&line.awayName?[line.homeName,line.awayName]:[line.team,line.opponent];
-  return !pair.every(Boolean)||pair.some(x=>sameClub(line.league,x,club));
+  // The raw advertised pair is authoritative when supplied; do not
+  // silently replace a malformed/missing side with a legacy abbreviation.
+  const raw=Object.hasOwn(line,"homeName")||Object.hasOwn(line,"awayName");
+  const pair=raw?[line.homeName,line.awayName]:[line.team,line.opponent];
+  const teams=pair.map(x=>clubKey(line.league,x));
+  if(!raw&&!teams.every(Boolean))return true; // legacy exact-event callers
+  return teams.every(Boolean)&&teams[0]!==teams[1]&&teams.includes(clubKey(line.league,club));
 }
 // Validate the envelope before a roster can supply positive participation
 // evidence or be used by a collector. Persist only a coarse diagnostic code

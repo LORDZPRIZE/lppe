@@ -119,3 +119,17 @@ test("a newer shared availability snapshot missing the retained league revokes o
   await recheckRetainedAvailability(receipt(iso(-900000),{}),older,now);
   assert.equal(older[0].confirmedUntil,row.confirmedUntil);
 });
+
+test("read-only retained clearance is revoked for an invalid exact matchup even without fresh injury data",async()=>{
+ const cleared={...offer,team:"KC",confirmedUntil:now+1200000,clearance:"Confirmed active",
+  score:.65,expiresAt:now+600000,blockers:[]};
+ const env={PRIZEPICKS_BOARD:{get:async()=>null}};
+ for(const match of [{homeName:"KC",awayName:"Kansas City Chiefs"},{homeName:"Kansas City Chiefs"}]){
+   const rows=[{...cleared,availabilityContext:match}];
+   await recheckRetainedAvailability(env,rows,now);
+   assert.equal(rows[0].confirmedUntil,undefined);
+   assert.equal(rows[0].score,undefined);
+ }
+ const rows=[cleared];await recheckRetainedAvailability(env,rows,now);
+ assert.equal(rows[0].confirmedUntil,cleared.confirmedUntil);
+});

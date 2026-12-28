@@ -13,7 +13,7 @@ import {researchQuality} from "./research-quality.js";
 import {measurements,firstPublications,pairedScores,scoreEvidenceVersion} from "./prop-performance.js";
 import {track,replayThresholds} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
-import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,clubKey,reportClubConflict,eventApplies,rosterPayloadIssue,rosterPlayerHold,officialTipMatches,validRosterDate,rosterScheduleConflict} from "./sport-checks.js";
+import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,clubKey,reportClubConflict,eventApplies,rosterPayloadIssue,rosterPlayerHold,officialTipMatches,validRosterDate,rosterScheduleConflict,inMatchup} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {slotHasFreeQuota,latestLiveAvailability,latestLiveAvailabilitySnapshot,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team,canonicalPropBook,independentBookPairs,matchingNBAEvent,nbaExplicitGameClearance,currentNBAGameReport} from "./prop-evidence.js";
@@ -53,6 +53,16 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
   const rosters=new Map();
   const sports=new Map(Object.entries(PROPLINE_SPORTS).map(([league,sport])=>[sport,league]));
   if(!offers.some(o=>sports.has(o.sport)))return offers;
+  // These contradictions already exist in the retained envelope. They
+  // cannot be renewed or kept just because a newer injury poll is absent.
+  for(let i=0;i<offers.length;i++){
+    const o=offers[i],match=o.availabilityContext;
+    if(["NBA","NFL","NHL"].includes(o.league)&&match&&
+       (Object.hasOwn(match,"homeName")||Object.hasOwn(match,"awayName"))&&
+       (o.confirmedUntil>now||Number.isFinite(o.score))&&
+       !inMatchup({...o,...match},o.team))
+      offers[i]=revokeClearance(o,"player_id_conflict","wrong_matchup");
+  }
   const snapshot=await latestLiveAvailabilitySnapshot(env,now);
   if(!fresh(snapshot?.observedAt,now))return offers;
   const indexes=new Map();
