@@ -7,12 +7,27 @@ import {splits,assists,distribution} from "./prop-insights.js";
 import {teamCode} from "../fanduel-optimizer.js";
 export const normal=x=>String(x??"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const identity=o=>JSON.stringify([o.league,String(o.eventId),when(o.eventStart),normal(o.player),o.period,o.market,o.line]);
+const athleteIdentity=o=>JSON.stringify([o.league,String(o.eventId),when(o.eventStart),normal(o.player)]);
 const age=1800000;
 const when=s=>typeof s==="string" && /(?:Z|[+-]\d\d:\d\d)$/.test(s)?Date.parse(s):NaN;
 const implied=n=>n>0?100/(100+n):-n/(100-n);
 
+// Record stable identity separately from the latest quote pair so a
+// replacement price cannot erase a still-fresh competing athlete.
+export function recordQuoteIdentity(evidence,q,t){
+  if(!Number.isFinite(t)||!Number.isFinite(when(q.eventStart))||!q.eventId||!normal(q.player)||q.playerId==null||!String(q.playerId))return;
+  const athlete=athleteIdentity(q),id=String(q.playerId);
+  if(!evidence.has(athlete))evidence.set(athlete,new Map());
+  const seen=evidence.get(athlete);
+  seen.set(id,Math.max(t,seen.get(id)??-Infinity));
+}
+export function freshQuoteIdentityIds(evidence,line,now){
+  return new Set([...(evidence.get(athleteIdentity(line))??[])].filter(([,t])=>t<=now&&t+age>now).map(([id])=>id));
+}
+
 export function priceIndex(quotes,now) {
   const index=new Map();
+  index.athleteEvidence=new Map();
   for(const q of quotes) {
     const t=when(q.updatedAt),book=canonicalPropBook(q);
     if(!Number.isFinite(when(q.eventStart)) || !q.eventId || !normal(q.player) || !(t<=now&&now-t<age) || !Number.isFinite(q.americanOdds) ||
@@ -22,6 +37,11 @@ export function priceIndex(quotes,now) {
     const group=index.get(key);
     if(!group.has(book)||group.get(book).t<t) group.set(book,{t,ids:new Set(),MORE:new Set(),LESS:new Set()});
     const pair=group.get(book);
+    // Identity evidence spans the exact event and athlete name, not a
+    // particular threshold, book, period or market. A fresh competing ID
+    // must not disappear when a newer anonymous quote replaces its price.
+    // Track each ID's actual observation clock independently of pricing.
+    recordQuoteIdentity(index.athleteEvidence,q,t);
     if(pair.t===t) {
       if(q.playerId!=null&&String(q.playerId)){
         pair.ids.add(String(q.playerId));
@@ -36,14 +56,13 @@ export function priceIndex(quotes,now) {
 export function consensus(line,index,now) {
   let prices=[];
   const group=index.get(identity(line));
-  const known=new Set();
-  for(const pair of group?.values()??[])if(pair.t+age>now)for(const id of pair.ids)known.add(id);
+  const known=freshQuoteIdentityIds(index.athleteEvidence,line,now);
   const playerId=line.playerId==null?"":String(line.playerId);
   if(!playerId&&known.size>1)return {prices,reason:"player_id_conflict"};
   const competing=!!playerId&&[...known].some(id=>id!==playerId);
   for(const [book,p] of group??[]) {
     if(p.ids.size>1||(playerId&&p.ids.size&&!p.ids.has(playerId)))continue;
-    // If a competing identity appeared at this event and line, both
+    // If a competing identity appeared at this exact event, both
     // prices must explicitly name the intended athlete.
     if(competing&&(!p.ids.has(playerId)||p.identifiedSides?.size!==2))continue;
     if(p.MORE.size!==1||p.LESS.size!==1||p.t+age<=now) continue;

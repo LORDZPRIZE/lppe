@@ -1,4 +1,4 @@
-import {normal} from "./sport-checks.js";
+import {normal,recordQuoteIdentity,freshQuoteIdentityIds} from "./sport-checks.js";
 import {independentBookPairs} from "./prop-evidence.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 const minute=60000;
@@ -13,24 +13,29 @@ export function target(offers,slot) {
 }
 
 export function comparisons(quotes,now) {
-  const groups=new Map();
+  const groups=new Map(),identityEvidence=new Map();
   for(const q of quotes) {
     const t=Date.parse(q.updatedAt);
     if(!Number.isFinite(q.line)||!(t<=now&&t+30*minute>now)) continue;
+    recordQuoteIdentity(identityEvidence,q,t);
     const k=market(q);
     if(!groups.has(k)) groups.set(k,new Map());
     const books=groups.get(k);
     if(!books.has(q.bookmakerKey)||books.get(q.bookmakerKey).t<t)
-      books.set(q.bookmakerKey,{t,lines:new Set(),ids:new Set(),sides:new Set()});
+      books.set(q.bookmakerKey,{t,lines:new Set(),ids:new Set(),sides:new Set(),identifiedSides:new Set()});
     const b=books.get(q.bookmakerKey);
     if(b.t===t) {
       b.lines.add(q.line);b.sides.add(q.side);
-      if(q.playerId) b.ids.add(String(q.playerId));
+      if(q.playerId!=null&&String(q.playerId)){b.ids.add(String(q.playerId));b.identifiedSides.add(q.side);}
     }
   }
   return o=>{
+    const ids=freshQuoteIdentityIds(identityEvidence,o,now),id=o.playerId==null?"":String(o.playerId);
+    if(!id&&ids.size>1)return;
+    const competing=!!id&&[...ids].some(other=>other!==id);
     const books=independentBookPairs([...(groups.get(market(o))?.entries()??[])].map(([book,b])=>({...b,book})).filter(b=>b.lines.size===1&&b.sides.has("MORE")&&
-      b.sides.has("LESS")&&b.ids.size<=1&&(!b.ids.size||!o.playerId||b.ids.has(String(o.playerId)))),r=>r.book,r=>r.t);
+      b.sides.has("LESS")&&b.ids.size<=1&&(!b.ids.size||!id||b.ids.has(id))&&
+      (!competing||b.ids.has(id)&&b.identifiedSides.has("MORE")&&b.identifiedSides.has("LESS"))),r=>r.book,r=>r.t);
     if(books.length<2||(!o.playerId&&new Set(books.flatMap(b=>[...b.ids])).size>1)) return;
     const lines=books.map(b=>[...b.lines][0]).sort((a,b)=>a-b);
     const median=(lines[Math.floor(lines.length/2)]+lines[Math.floor((lines.length-1)/2)])/2;

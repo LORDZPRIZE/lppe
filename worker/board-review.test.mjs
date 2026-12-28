@@ -159,3 +159,15 @@ test("a failed late review or recovery does not cancel the independently reserve
     assert.equal(storage.get("boardRecovery")?.count,failedFocus?undefined:1);
   }
 });
+
+test("book line gaps cannot use anonymous pairs while a fresh competing same-name ID remains",()=>{
+  const pair=(bookmakerKey,playerId,extra={})=>["MORE","LESS"].map(side=>({...row,bookmakerKey,
+    playerId,side,line:3.5,updatedAt:iso(-1),...extra}));
+  const anonymous=[...pair("a",undefined),...pair("b",undefined)];
+  const rival=pair("a","nhl:2",{updatedAt:iso(-2),market:"Goals",line:.5});
+  assert.equal(comparisons([...anonymous,...rival],now)(row),undefined);
+  const exact=[...pair("a",row.playerId),...pair("b",row.playerId)];
+  assert.equal(comparisons([...exact,...rival],now)(row).gap,1);
+  assert.equal(comparisons([...exact,...rival],now)({...row,playerId:null}),undefined);
+  assert.equal(comparisons([...anonymous,...pair("a","nhl:2",{updatedAt:iso(-30)})],now)(row).gap,1);
+});
