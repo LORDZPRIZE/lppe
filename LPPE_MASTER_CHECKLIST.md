@@ -938,3 +938,10 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Audit exact cached finals by sport and athlete before selecting D1 or KV recovery candidates. Reused event IDs at different starts, and distinct played event IDs at the same start in NBA, NFL and NHL, invalidate only those ambiguous appearances. Preserve unrelated athletes, distinct games, existing settled outcomes, and the two-event cache replay cap. No additional provider reads or paid API credits.
 - Two new regressions reproduce the issue in real SQLite archival settlement and KV rolling/entry-study recovery, with both single-log and cross-log conflicts and independent athlete/game controls. All 87 focused and 579 local Worker tests passed. CI and ordinary production evidence remain pending; original numbering and 9/94 certification unchanged.
+
+- PR #456 merged; all four main workflows passed and production Worker deployment verified 814/814 release tests. Live cached reads succeeded; the next full grading scan remains separate from the release result.
+
+## Dec 27 — preserve sibling history during optional short-log retries (#25)
+
+- Check all existing current sibling markets before an improving optional short exact-log retry can replace the athlete's previous cache. Preserve prior genuine source age and evidence if any sibling loses valid games or a consecutive last-N window; accept a consistent improvement when no current sibling regresses. Existing contradiction veto, cooldown, freshness, and provider request cap are unchanged.
+- Reproduced loss of verified historical observations in a subsequent cache-only scan. Added regressions for sibling game-count loss and consecutive-window loss even with unchanged valid count, with a non-regressing improvement control. All 581 local Worker tests passed. Zero additional provider requests or paid credits. CI and scheduled production evidence pending; original numbering and 9/94 certification unchanged.

@@ -229,10 +229,20 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     const k=lookupKey(c),l=c.line;
     if(!k)continue;
     if(!siblingLines.has(k))siblingLines.set(k,new Map());
-    siblingLines.get(k).set(JSON.stringify([l.market,l.period,!!l.expanded,String(l.eventId),l.eventStart]),l);
+    siblingLines.get(k).set(JSON.stringify([l.market,l.period,!!l.expanded,String(l.eventId),l.eventStart,c.availability.club]),c);
   }
-  const conflictingCopies=(logs,k,line,sport)=>[...(siblingLines.get(k)?.values()??[line])]
-    .some(l=>contradictoryFinals(logs,l,sport,now));
+  const conflictingCopies=(logs,k,line,sport)=>[...(siblingLines.get(k)?.values()??[{line}])]
+    .some(c=>contradictoryFinals(logs,c.line,sport,now));
+  // An incomplete optional response may improve one market while removing
+  // valid observations for another. Retain the original exact sample and
+  // its age unless the replacement preserves every current sibling window.
+  const siblingLoss=(log,k)=>[...(siblingLines.get(k)?.values()??[])].some(c=>{
+    const prior=cached(c);
+    if(!prior||verifiedKey(prior.log)!==k)return false;
+    const old=historyCheck(c.line,prior.log,c.sport,now,c.availability.club);
+    const next=historyCheck(c.line,log,c.sport,now,c.availability.club);
+    return (next.games??0)<(old.games??0)||(old.rates??[]).some(w=>!(next.rates??[]).some(v=>v.n===w.n));
+  });
   // Spend scarce lookups on comparable standard lines first. A single
   // player log is still applied to every eligible market for that player.
   const comparable=c=>c.offer.books>=2 && !c.line.expanded && c.line.id &&
@@ -387,6 +397,9 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
         misses.set("conflicting_history",(misses.get("conflicting_history")??0)+1);
         block("conflicting_history");
         continue;
+      } else if(retrying && shared===verifiedKey(log)&&
+        (historyCheck(line,log,sport,now,availability.club).games??0)>priorHistory.games&&siblingLoss(log,shared)) {
+        misses.set("history_short_retry_sibling_loss",(misses.get("history_short_retry_sibling_loss")??0)+1);
       } else if(!retrying || shared===verifiedKey(log)&&
          (historyCheck(line,log,sport,now,availability.club).games??0)>
          priorHistory.games) {
