@@ -1,7 +1,7 @@
 // Cache-only D1 archive. It does not fetch providers, change approval/ranking,
 // or access private paid-entry tables. First exact observation wins.
 import {mappedStat} from "./propline-markets.js";
-import {cachedFinal,validTrackedEvent} from "./settled-history.js";
+import {cachedFinal,validTrackedEvent,selectRetainedFinals} from "./settled-history.js";
 import {normal,historyValue,statFor} from "./sport-checks.js";
 import {propModelVersion} from "./prop-validation.js";
 import {hockeyIdentity} from "./nhl-identity.js";
@@ -280,7 +280,10 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle,trackerRows=
   // A retained box can have the right player but lack this market. Only a
   // newer single log that agrees with every retained stat is eligible.
   // Use the partial box as a veto only, never as a source of extra values.
-  for(const box of retained??[]){
+  const selected=selectRetainedFinals(retained,now);
+  for(const [k,item] of logs)if(item&&selected.conflicts.has(item.event))logs.set(k,null);
+  // Preserve the prior athlete-level veto from malformed legacy tuples.
+  for(const box of [...selected.games,...(retained??[]).filter(g=>!selected.recognized.has(g))]){
     if(!events.has(box?.key)||!Array.isArray(box.values))continue;
     let valid=false;
     try {valid=!!cachedFinal(box,now);} catch { /* malformed retained tuple */ }

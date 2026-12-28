@@ -959,3 +959,10 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Count identical cached copies of an exact event only once in partial final-box research. Conflicting full payloads (including participation vetoes) hold that event for research without changing grade replay, forecasts, or provider budgets. Compare only copies available as of the offer's observation; tuple order does not create a conflict.
 - Reproduced inflated game count before the fix; two new regressions cover identical, conflicting, reordered and explicitly blocked copies. 27 focused local tests passed. Full local suite was limited by the uncached pdfjs-serverless dependency; GitHub CI and production verification required. Zero additional paid API credits. Original numbering and 9/94 certification unchanged.
+
+- PR #459 merged; all three PR and four main workflows passed; 819/819 release tests and production Worker revision f0f1d659-745d-41e8-bd66-48bf628da1a9 verified. Ordinary scheduled evidence remains separate.
+
+## Dec 27 — quarantine conflicting retained duplicate boxes across grading paths (#42/#43)
+
+- Select one identical exact cached final (latest observation) per game. Hold conflicting copies, including blocked participation, across rolling KV, frozen entry studies, nightly D1 recovery, read-only readiness metrics and independent cached-game-log grading. Preserve malformed legacy athlete-level vetoes, existing settled outcomes and exact event/identity gates. Independent non-conflicting games remain eligible; do not expand lookup or grading caps.
+- Three regression tests reproduce duplicate-copy settlement and verify matching independent logs. 66 focused local tests passed. Broad local run passed 590 tests with four NBA PDF-dependent failures caused by unavailable pinned pdfjs-serverless; full CI required before merge. No new provider requests or paid API credits. Original certification stays 9/94 until ordinary evidence supports completion.
