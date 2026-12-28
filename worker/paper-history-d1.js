@@ -5,6 +5,8 @@ import {cachedFinal,validTrackedEvent,selectRetainedFinals} from "./settled-hist
 import {normal,historyValue,statFor} from "./sport-checks.js";
 import {propModelVersion} from "./prop-validation.js";
 import {hockeyIdentity} from "./nhl-identity.js";
+// Bound recovery to the same 30-day rolling forecast horizon; the D1 archive remains permanent.
+export const paperRecoveryHorizon=30*86400000;
 const probability=p=>Number.isFinite(p)&&p>0&&p<1;
 const timestamp=x=>typeof x==="string"&&Number.isFinite(Date.parse(x));
 const key=(o,model)=>JSON.stringify([o.sport,String(o.eventId),Date.parse(o.eventStart),String(o.playerId),o.market,o.period,o.tier,o.side,o.line,model]);
@@ -250,7 +252,7 @@ export async function recoverFromGameLogs(db,kv,retained,now,settle,trackerRows=
       if(!g||!g.event_id||!timestamp(g.commence_time)||!/(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time)||g.status!=="final"||
          !["regular","postseason","play_in"].includes(g.season_type))continue;
       const start=Date.parse(g.commence_time);
-      if(!(start<item.time&&now-start>5*3600000&&now-start<=14*86400000))continue;
+      if(!(start<item.time&&now-start>5*3600000&&now-start<=paperRecoveryHorizon))continue;
       const event=eventKey(log.sport_key,g.event_id,start),k=playerKey(event,log.player_id);
       // One exact athlete cannot establish two final appearances for the
       // same provider event ID at different times; in these team sports

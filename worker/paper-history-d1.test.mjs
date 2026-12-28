@@ -895,3 +895,34 @@ test("identical duplicate final boxes preserve independent cached log recovery, 
  assert.equal((await recoverFromGameLogs(d,kv,[prior,copy,conflict],at,settle)).saved,0);
  assert.equal((await recoverFromGameLogs(d,kv,[prior,copy],at,settle)).saved,3);
 });
+
+test("old archived games beyond 14 days recover inside the existing occupied free slot",async()=>{
+ const {track}=await import("./pick-tracker.js");
+ const d=db(),hour=3600000,t=now+21*24*hour;
+ const recent={...offer,eventId:"recent",observedAt:new Date(t-8*hour).toISOString(),
+   eventStart:new Date(t-7*hour).toISOString(),quoteExpiry:t-7*hour};
+ await archivePaperForecasts(d,board,now);
+ const kv=new Map();kv.put=(k,v)=>kv.set(k,JSON.parse(v));
+ const calls=[];
+ const lookup=async path=>{calls.push(path);return final;};
+ await track(kv,{offers:[]},lookup,t,true,d,true);
+ assert.equal(calls.length,0);
+ await archivePaperForecasts(d,{topTen:[recent]},t-8*hour);
+ await track(kv,{offers:[]},lookup,t+1,true,d,true);
+ assert.deepEqual(calls,["hockey_nhl/events/game1/stats"]);
+ assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_latest_results WHERE result IS NOT NULL").get().n,3);
+ d.sqlite.close();
+});
+test("fresh exact cached log can recover 21-day-old forecasts without a lookup; 31-day age remains bounded",async()=>{
+ const {recoverFromGameLogs}=await import("./paper-history-d1.js");
+ for(const [days,expected] of [[21,3],[31,0]]){
+   const d=db(),at=now+days*86400000;
+   await archivePaperForecasts(d,board,now);
+   const log={sport_key:offer.sport,player_id:offer.playerId,player_name:offer.player,games:[{
+      event_id:offer.eventId,commence_time:offer.eventStart,status:"final",season_type:"regular",stats:{shots_on_goal:3}}]};
+   const key=JSON.stringify([offer.sport,"next",offer.playerId,"fixtureplayer"]);
+   const kv=new Map([["free-history/v1",[[key,{time:at-1000,log}]]]]);
+   assert.equal((await recoverFromGameLogs(d,kv,[],at,settle)).saved,expected);
+   d.sqlite.close();
+ }
+});

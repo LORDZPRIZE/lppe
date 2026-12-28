@@ -18,7 +18,7 @@ import {audit,assists} from "./prop-insights.js";
 import {normal,statFor,historyValue,nhlScoringStats,validNhlScoring,nbaRelatedStats,validNbaComponents} from "./sport-checks.js";
 import {latestScheduledEvidence} from "./prop-audit.js";
 import {publishPicks} from "./prop-research-feed.js";
-import {paperForecastRows,archivePaperForecasts,archivePaperSettlements,archiveRetainedPaperSettlements,recoverFromGameLogs,settleCachedLog} from "./paper-history-d1.js";
+import {paperRecoveryHorizon,paperForecastRows,archivePaperForecasts,archivePaperSettlements,archiveRetainedPaperSettlements,recoverFromGameLogs,settleCachedLog} from "./paper-history-d1.js";
 const key="prop-tracker/v1",hour=3600000;
 // Diagnose an already fetched mismatched final without exposing athlete or
 // provider-event identities, raw payloads, or adding another lookup.
@@ -408,11 +408,11 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
         MIN(captured_at) AS capturedAt,COUNT(*) AS pendingCount FROM pp_paper_latest_results
         WHERE result IS NULL AND event_start>=? AND event_start<?
         GROUP BY sport,event_id,event_start ORDER BY pendingCount DESC,event_start,sport,event_id LIMIT 256`)
-        .bind(new Date(now-14*24*hour).toISOString(),new Date(now-72*hour).toISOString()).all();
+        .bind(new Date(now-paperRecoveryHorizon).toISOString(),new Date(now-72*hour).toISOString()).all();
       const retries=Object.fromEntries(Object.entries(state.backfillChecks??{}).filter(([,at])=>
-        Number.isSafeInteger(at)&&at<=now&&now-at<14*24*hour));
+        Number.isSafeInteger(at)&&at<=now&&now-at<paperRecoveryHorizon));
       const eligible=results.filter(r=>validTrackedEvent(r,now)&&now-Date.parse(r.eventStart)>72*hour&&
-        now-Date.parse(r.eventStart)<=14*24*hour).map(row=>{
+        now-Date.parse(r.eventStart)<=paperRecoveryHorizon).map(row=>{
           const k=eventKey(row);
           return {row,primary:false,checked:Math.max(last.get(k)??0,paperChecks[k]??0,retries[k]??0)};
         }).filter(x=>now-x.checked>=24*hour).sort((a,b)=>a.checked-b.checked);
