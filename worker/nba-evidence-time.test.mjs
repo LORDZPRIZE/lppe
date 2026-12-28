@@ -454,3 +454,23 @@ test("late NBA recheck reuses fresh exact cached roster clearance without ESPN p
    assert.deepEqual(f.kv.get("free-board/v1"),snapshot);
  }
 });
+
+test("an exact independent adverse athlete ID with a conflicting name holds both supported and expanded NBA markets",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const report={id:player.id,player:"Different Display Name",team:"DEN",eventStart:scheduledStart,status:"Out",updatedAt:iso(-2000)};
+ const read=async r=>{
+   const f=nbaFixture([],"confirmed");t.mock.method(globalThis,"fetch",f.fetch);
+   const result=await collectFreeBoard(f.env,slot,async()=>({...base,gameReports:[r]}),f.storage,null,{only:"nba",oddsOnly:true});
+   assert.equal(f.calls.length,1);
+   return result.offers;
+ };
+ for(const [eventStart,team] of [[scheduledStart,"DEN"],[providerStart,"DEN"],[scheduledStart,"LAL"]]){
+   const rows=await read({...report,eventStart,team});
+   assert.ok(rows.some(o=>o.market==="Points")&&rows.some(o=>o.market==="Blocks"));
+   assert.ok(rows.every(o=>!o.confirmedUntil&&!o.score&&o.blockers.includes("availability_hold")));
+ }
+ for(const patch of [{id:"unrelated"},{eventStart:iso(60*60000)},{updatedAt:iso(-1800001)}]){
+   const rows=await read({...report,...patch});
+   assert.ok(rows.every(o=>o.confirmedUntil>now&&!o.blockers.includes("availability_hold")));
+ }
+});

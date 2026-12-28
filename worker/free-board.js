@@ -32,8 +32,15 @@ function contextHold(line,holds,now) {
   const oddsTime={...athlete,start:Date.parse(line.eventStart)};
   const officialTime={...athlete,start:Date.parse(line.canonicalStart)};
   const clubs=[line.homeName,line.awayName].map(team);
-  return holds.some(r=>normal(r.player)===normal(line.player)&&
-    (currentNBAGameReport(r,oddsTime,now)||clubs.includes(team(r.team))&&currentNBAGameReport(r,officialTime,now)));
+  return holds.some(r=>{
+    // The independent exact athlete ID still relates a current adverse
+    // declaration when its display name or club is contradictory. Do not
+    // allow a direct roster confirmation to hide that conflict on expanded
+    // markets, which do not run the supported NBA assessment.
+    const exactId=!!athlete.athleteId&&String(r.id??"")===String(athlete.athleteId);
+    return (exactId||normal(r.player)===normal(line.player))&&
+      (currentNBAGameReport(r,oddsTime,now)||(exactId||clubs.includes(team(r.team)))&&currentNBAGameReport(r,officialTime,now));
+  });
 }
 
 // Retained odds can survive a single-sport refresh, while an independent
