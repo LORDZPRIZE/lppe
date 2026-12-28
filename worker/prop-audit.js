@@ -162,3 +162,26 @@ export function latestScheduledEvidence(snapshot,archived,now){
     typeof r.boardCheckedAt==="string"&&Date.parse(r.boardCheckedAt)<=r.comparison.afterAt&&r.comparison.afterAt<=now;
   return [current,archived].filter(valid).sort((a,b)=>b.comparison.afterAt-a.comparison.afterAt)[0]??null;
 }
+
+// Public provenance only. The aggregate board clock can come from either
+// source; an archived supplemental receipt cannot certify a native update.
+export function scheduledEvidenceStatus(snapshot,nativeStamp,receipt,grading,now){
+  const stamp=value=>typeof value==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(value)&&
+    Number.isFinite(Date.parse(value))&&Date.parse(value)<=now?value:null;
+  const nativeCheckedAt=stamp(nativeStamp),supplementalCheckedAt=stamp(snapshot?.checkedAt);
+  const live=supplementalCheckedAt!==null&&now-Date.parse(supplementalCheckedAt)<1800000;
+  const supplementalStatus=!supplementalCheckedAt?"missing":!live?"stale":snapshot.incomplete?"checkpoint":"published";
+  const supplementalSlot=Number.isSafeInteger(snapshot?.slot)&&snapshot.slot>=0&&snapshot.slot<=Date.parse(supplementalCheckedAt)?
+    new Date(snapshot.slot).toISOString():null;
+  const sameBoard=at=>supplementalStatus==="published"&&at!==null&&Date.parse(at)===Date.parse(supplementalCheckedAt);
+  const comparisonAt=stamp(receipt?.boardCheckedAt);
+  const comparisonCurrent=sameBoard(comparisonAt)&&
+    (!Number.isSafeInteger(snapshot.evidenceMeasuredAt)||snapshot.evidenceMeasuredAt===receipt.comparison.afterAt);
+  const gradeAt=stamp(grading?.boardCheckedAt);
+  return {nativeCheckedAt,supplementalCheckedAt,supplementalSlot,supplementalStatus,
+    comparison:{status:!comparisonAt?"unavailable":comparisonCurrent?"current_supplemental":"historical",
+      boardCheckedAt:comparisonAt,kind:comparisonAt?receipt.comparison.status:null},
+    grading:{status:!gradeAt?"unavailable":sameBoard(gradeAt)?"current_supplemental":"historical",
+      boardCheckedAt:gradeAt,attempted:gradeAt&&typeof grading.attempted==="boolean"?grading.attempted:null},
+    latestBoardHasSupplementalEvidence:comparisonCurrent&&(!nativeCheckedAt||Date.parse(nativeCheckedAt)<=Date.parse(supplementalCheckedAt))};
+}

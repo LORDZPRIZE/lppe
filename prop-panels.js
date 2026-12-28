@@ -310,6 +310,8 @@ export function panels(doc,data,now,current) {
     add(doc,quality,"b","Scheduled free-board Top 10 · paper results (30 days)");
     add(doc,quality,"small","First recorded standard full-game half-line per exact side. Results use existing final-box lookups only; unmatched games remain unresolved. Independent game sample is separate from raw picks.");
     const queue=data.models?.gradingQueue,retained=data.models?.settledHistory;
+    if(data.scheduledEvidence?.grading?.boardCheckedAt) add(doc,quality,"small","Tracker receipt: "+data.scheduledEvidence.grading.boardCheckedAt+
+      (data.scheduledEvidence.grading.status==="historical"?" · historical supplemental snapshot":" · latest supplemental snapshot"));
     if(queue) add(doc,quality,"small",queue.dueEvents+" due games at last tracker check · "+(queue.attempted?"one grading lookup selected":"no grading lookup selected")+
       (queue.topTenOnly?" · Top 10-only event":"")+" · six-hour per-game cooldown");
     if(retained?.scope==="partial_final_box_research") add(doc,quality,"small",retained.events+" previously collected final boxes · "+retained.stats+
