@@ -263,3 +263,37 @@ test("an exact duplicate cannot turn a home game into an away game based on row 
   assert.deepEqual(check([missing,...games]).research,check([...games,missing]).research);
   assert.deepEqual(check([...games,missing]).research,check(games).research);
 });
+
+test("a newer anonymous quote does not erase a still-fresh competing athlete identity",()=>{
+  const projection={...line,playerId:"athlete-1"};
+  const pair=(book,id,at)=>["MORE","LESS"].map(side=>({...projection,bookmakerKey:book,side,
+    playerId:id,updatedAt:at,americanOdds:side==="MORE"?-180:155}));
+  const rival=pair("fanduel","athlete-2",iso(-1799000));
+  const anonymous=pair("fanduel",undefined,iso(-1000));
+  const other=pair("draftkings",undefined,iso(-1000));
+  for(const rows of [[...rival,...anonymous,...other],[...anonymous,...other,...rival]]){
+    const index=priceIndex(rows,now);
+    assert.deepEqual(consensus(projection,index,now),{prices:[],reason:"player_id_conflict"});
+    assert.equal(consensus(projection,index,now+1000).prices.length,2);
+  }
+  const exact=pair("fanduel","athlete-1",iso(-1000));
+  assert.deepEqual(consensus(projection,priceIndex([...rival,...exact,...other],now),now).prices.map(p=>p.book),["fanduel"]);
+  // A name-only offer cannot choose between the still-fresh same-name IDs.
+  assert.deepEqual(consensus({...projection,playerId:null},priceIndex([...rival,...exact,...other],now),now),{prices:[],reason:"player_id_conflict"});
+});
+
+test("fresh competing IDs at another threshold or market still make anonymous same-event quotes ambiguous",()=>{
+  const projection={...line,playerId:"athlete-1"};
+  const pair=(book,id,extra={})=>["MORE","LESS"].map(side=>({...projection,bookmakerKey:book,side,
+    playerId:id,updatedAt:iso(-1000),americanOdds:side==="MORE"?-180:155,...extra}));
+  const anonymous=[...pair("fanduel",undefined),...pair("draftkings",undefined)];
+  for(const extra of [{line:3.5},{market:"Goals",line:.5}]){
+    const rival=pair("fanatics","athlete-2",extra);
+    assert.deepEqual(consensus(projection,priceIndex([...anonymous,...rival],now),now),{prices:[],reason:"player_id_conflict"});
+    const exact=pair("fanduel","athlete-1");
+    assert.deepEqual(consensus(projection,priceIndex([...exact,...anonymous.slice(2),...rival],now),now).prices.map(p=>p.book),["fanduel"]);
+  }
+  for(const extra of [{eventId:"other"},{eventStart:iso(7200000)},{player:"Different Player"}]){
+    assert.equal(consensus(projection,priceIndex([...anonymous,...pair("fanatics","athlete-2",extra)],now),now).prices.length,2);
+  }
+});
