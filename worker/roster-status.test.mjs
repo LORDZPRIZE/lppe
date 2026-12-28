@@ -176,3 +176,22 @@ test("a conflicting exact-event roster schedule vetoes independent clearance eve
     }
   }
 });
+
+test("NBA and NFL exact confirmations cannot use a malformed or incomplete advertised matchup",()=>{
+ for(const [league,club,other,home,away] of [
+  ["NBA","BOS","NYK","Boston Celtics","New York Knicks"],["NFL","KC","DEN","Kansas City Chiefs","Denver Broncos"]
+ ]){
+  const l={...line,league,team:club,opponent:other,homeName:home,awayName:away};
+  const roster={games:[{event_id:l.eventId,teams:[{team_abbr:club,updated_at:at,status:"confirmed",players:[player]}]}]};
+  const report={athlete:l.player,athleteId:l.playerId,eventId:l.eventId,team:club,
+    statusCategory:"active",status:"Active",sourceUpdatedAt:at};
+  for(const patch of [{awayName:undefined},{homeName:club,awayName:home},{homeName:"",awayName:""},
+    {homeName:undefined}]){
+   const bad={...l,...patch};
+   assert.equal(confirmed(bad,roster,injuries,now).until,undefined,league);
+   assert.equal(confirmed(bad,null,{...injuries,records:[report]},now).until,undefined,league);
+  }
+  assert.ok(confirmed(l,roster,injuries,now).until>now);
+  assert.ok(confirmed(l,null,{...injuries,records:[report]},now).until>now);
+ }
+});
