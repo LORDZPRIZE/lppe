@@ -198,3 +198,12 @@ test("a timed out isolated odds read cannot inherit free quota headroom",async t
  assert.equal(result.headroom,false);
  assert.equal(result.evidenceRead,false);
 });
+
+test("a known model-history gap can use the existing near-start targeted history turn",async()=>{
+ const {targetedEvidence}=await import("./free-board.js");
+ const ready={...quote,history:{games:19,rates:[{n:5,hits:4}]},
+  blockers:["incomplete_history_window"],confirmedUntil:slot+600000};
+ assert.equal(targetedEvidence({offers:[ready]},sport,slot),"history");
+ assert.equal(targetedEvidence({offers:[{...ready,blockers:[]}]},sport,slot),null);
+ assert.equal(targetedEvidence({offers:[{...ready,blockers:["availability_hold","incomplete_history_window"]}]},sport,slot),null);
+});

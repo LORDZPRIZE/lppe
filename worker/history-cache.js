@@ -241,7 +241,8 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     if(!prior||verifiedKey(prior.log)!==k)return false;
     const old=historyCheck(c.line,prior.log,c.sport,now,c.availability.club);
     const next=historyCheck(c.line,log,c.sport,now,c.availability.club);
-    return (next.games??0)<(old.games??0)||(old.rates??[]).some(w=>!(next.rates??[]).some(v=>v.n===w.n));
+    return (next.games??0)<(old.games??0)||(next.consecutiveGames??0)<(old.consecutiveGames??0)||
+      (old.rates??[]).some(w=>!(next.rates??[]).some(v=>v.n===w.n));
   });
   // Spend scarce lookups on comparable standard lines first. A single
   // player log is still applied to every eligible market for that player.
@@ -339,7 +340,14 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
       comparable(c)&&line.sides[0].tier==="standard"&&Date.parse(line.eventStart)<=now+7200000&&
       (availability.until>now||price.score>=.55)&&!failures.has(shared)&&!retries.has(shared));
     const priorHistory=retryCandidate?historyCheck(line,item.log,sport,now,availability.club):null;
-    const retrying=priorHistory?.reason==="insufficient_games"&&priorHistory.games<8;
+    const retrying=priorHistory?.reason==="insufficient_games"&&priorHistory.games<8||
+      priorHistory?.reason==="incomplete_history_window";
+    const improves=log=>{
+      const next=historyCheck(line,log,sport,now,availability.club);
+      return (next.games??0)>priorHistory.games||
+        priorHistory.reason==="incomplete_history_window"&&
+        (next.consecutiveGames??0)>(priorHistory.consecutiveGames??0);
+    };
     const block=reason=>{
       offer.blockers=[...new Set([...(offer.blockers??[]).filter(b=>b!=="history_unverified"),reason])];
       delete offer.score;delete offer.expiresAt;
@@ -398,11 +406,10 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
         block("conflicting_history");
         continue;
       } else if(retrying && shared===verifiedKey(log)&&
-        (historyCheck(line,log,sport,now,availability.club).games??0)>priorHistory.games&&siblingLoss(log,shared)) {
+        improves(log)&&siblingLoss(log,shared)) {
         misses.set("history_short_retry_sibling_loss",(misses.get("history_short_retry_sibling_loss")??0)+1);
       } else if(!retrying || shared===verifiedKey(log)&&
-         (historyCheck(line,log,sport,now,availability.club).games??0)>
-         priorHistory.games) {
+         improves(log)) {
         item={time:now,log};
         saved.set(id,item);
         if(shared&&shared===verifiedKey(log)&&preferred(item,players.get(shared)))players.set(shared,item);

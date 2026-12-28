@@ -478,3 +478,39 @@ test("mixed-club exact NHL logs withdraw disputed older rolling windows without 
    assert.deepEqual(await run(games.slice(0,10)),[5,10,15,20]);
  }
 });
+
+test("reserved gap repair can replace an equally sized history only when sibling evidence is preserved",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const games=Array.from({length:20},(_,i)=>({event_id:"gap-past"+i,commence_time:iso(-(i+1)*86400000),
+  team_abbr:"BOS",status:"final",season_type:"regular",stats:{points:4,rebounds:5}}));
+ const log={sport_key:line.sport,player_name:line.player,player_id:"42",games:games.map((g,i)=>i===4?{...g,stats:{rebounds:5}}:g)};
+ const key=JSON.stringify([line.sport,line.eventId,line.playerId,"testplayer"]);
+ const make=(market="Points")=>({line:{...line,market,observedAt:iso(-1000)},sport:line.sport,offer:{books:2,blockers:[]},
+  price:{score:.85,spread:.01,until:now+600000,prices:[{more:.85},{more:.84}]},availability:{until:now+600000,club:"BOS"}});
+ for(const siblingLost of [false,true]){
+  let rows=[[key,{time:now-2700000,log}]];
+  const kv={get:async()=>rows,put:async(k,v)=>rows=JSON.parse(v)};
+  const p=make(),r=make("Rebounds");
+  const fixed={...log,games:games.map((g,i)=>i===19?{...g,stats:{rebounds:5}}:
+    siblingLost&&i===1?{...g,stats:{points:4}}:g)};
+  // Fixed points: both copies contain 19 valid observations, but the
+  // repaired 19 are contiguous. Rebounds must not lose its complete 20.
+  let reads=0;
+  const result=await enrich([p,r],kv,async()=>{reads++;return fixed;},now,1,{retryShort:true});
+  assert.equal(reads,1);assert.equal(result.calls,1);
+  assert.equal(p.offer.history.games,19);
+  if(siblingLost){
+   assert.equal(p.offer.history.reason,"incomplete_history_window");
+   assert.ok(result.misses.history_short_retry_sibling_loss);
+   assert.equal(rows.find(([k])=>k===key)[1].time,now-2700000);
+  }else{
+   assert.equal(p.offer.history.reason,null);
+   assert.equal(p.offer.history.consecutiveGames,19);
+   assert.equal(p.offer.score,.85);
+   assert.equal(rows.find(([k])=>k===key)[1].time,now);
+  }
+  assert.equal(r.offer.history.games,20);
+  const rerun=await enrich([make()],kv,()=>assert.fail("cooldown must prevent another read"),now,1,{retryShort:true});
+  assert.equal(rerun.calls,0);
+ }
+});
