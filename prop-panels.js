@@ -16,6 +16,7 @@ const blockerLabels={
   conflicting_history:"Saved game logs disagree on a final statistic",
   history_unverified:"Recent game history could not be verified",
   insufficient_games:"Too few usable recent games were found",
+  incomplete_history_window:"A missing played-game statistic interrupts the model history",
   role_uncertain:"Recent playing time or role is uncertain",
   full_reassessment_required:"New availability evidence needs a full prop check",
   evidence_expired:"The previous evidence has expired",

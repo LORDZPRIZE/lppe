@@ -224,7 +224,7 @@ export function publishPicks(feed,now=Date.now()) {
   const shown=[...picks,...research];
   relationships(shown).forEach((notes,i)=>{if(notes.length) shown[i].links=notes;});
   for(const o of research) if(o.books>=2&&o.blockers.length&&o.blockers.every(b=>
-    ["availability_unverified","injury_report_unavailable","history_unverified","insufficient_games","role_uncertain"].includes(b))) o.watch=true;
+    ["availability_unverified","injury_report_unavailable","history_unverified","insufficient_games","incomplete_history_window","role_uncertain"].includes(b))) o.watch=true;
   const exclusions=Object.fromEntries([...reasons].sort((a,b)=>b[1]-a[1]));
   return {funnel:funnel(feed.received??feed.offers?.length??0,offers,later,ranked,unique,now,currentPrice),
     leaders:leaders(picks,candidates,now),reports:feed.reports,partial:feed.partial,status:feed.status,checkedAt:feed.checkedAt,offerCount:offers.length,sports,

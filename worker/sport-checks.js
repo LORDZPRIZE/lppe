@@ -524,8 +524,13 @@ export function historyCheck(line,log,sport,now,club) {
   // ambiguous appearance cannot enter a statistical or approval sample.
   if(Number.isFinite(simultaneous))return {reason:"conflicting_history",rates};
   const all=rows.map(g=>g.value);
-  const values=all.slice(-20);
-  if(values.length<8) return {reason:"insufficient_games",games:values.length,rates};
+  const values=all.slice(-20),consecutiveGames=Math.min(20,consecutive.length);
+  if(values.length<8) return {reason:"insufficient_games",games:values.length,rates,consecutiveGames};
+  // The model's rolling-origin error, support and distribution require
+  // the same ordered sample. Known missing played stats must not turn
+  // two separated segments into a fictitious last-20 model history.
+  // Preserve descriptive valid-game coverage and proven shorter rates.
+  if(consecutiveGames<values.length)return {reason:"incomplete_history_window",games:values.length,rates,consecutiveGames};
   // Rolling-origin forecast error in stat units. Today's line is never used
   // as a historical sportsbook line. Compare a 5-game mean to expanding mean.
   let recent=0,base=0;
@@ -540,7 +545,7 @@ export function historyCheck(line,log,sport,now,club) {
   const lineResearch=line.playerId && log.player_id && String(line.playerId)===String(log.player_id) && club && line.sides[0].tier==="standard" ?
     historicalLineResearch(values,line.line,line.sides[0].side):null;
   const distributionTrial=lineResearch?sportDistributionResearch(values,line.line,line.sides[0].side,sport,line.market):null;
-  return {research:matchup(rows,line),...(lineResearch?{lineResearch}:{}),...(distributionTrial?{distributionTrial}:{}),stats:distribution(all,line.line,line.sides[0].side.toUpperCase()),games:values.length,rates,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
+  return {research:matchup(rows,line),...(lineResearch?{lineResearch}:{}),...(distributionTrial?{distributionTrial}:{}),stats:distribution(all,line.line,line.sides[0].side.toUpperCase()),games:values.length,rates,consecutiveGames,hits,forecast,windows:n,recentMAE:recent/n,baselineMAE:base/n,
     reason:support<=.5 || !(more?forecast>line.line:forecast<line.line)?"history_opposes":null,support};
 }
 

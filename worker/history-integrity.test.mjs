@@ -232,3 +232,28 @@ test("a different final ID at a retained timestamp withdraws the rolling segment
    assert.equal(run(games).n,30);
  }
 });
+
+test("an observed missing played statistic cannot supply a bridged approval model",()=>{
+ const offer={...line,id:"offer",observedAt:new Date(now).toISOString()};
+ const price={score:.85,prices:[{more:.85},{more:.84}],spread:.01,until:now+600000};
+ const availability={until:now+600000};
+ const gap={...rows[7],played:true,stats:{}};
+ for(const games of [[...rows.slice(0,7),gap,...rows.slice(8)], [gap,...rows.filter((_,i)=>i!==7).reverse()]]){
+   const result=check(games);
+   assert.equal(result.games,19);
+   assert.equal(result.reason,"incomplete_history_window");
+   assert.equal(result.support,undefined);
+   assert.equal(result.lineResearch,undefined);
+   assert.equal(result.distributionTrial,undefined);
+   assert.equal(result.windows,undefined);
+   assert.deepEqual(result.rates.map(r=>r.n),[5]);
+   assert.deepEqual(evaluate(offer,price,availability,result,now),{blockers:["incomplete_history_window"]});
+   const repaired=check([...games,rows[7]]);
+   assert.equal(repaired.games,20);
+   assert.equal(evaluate(offer,price,availability,repaired,now).score,.85);
+ }
+ const older={...rows.at(-1),event_id:"older",commence_time:new Date(now-21*86400000).toISOString(),stats:{}};
+ assert.equal(evaluate(offer,price,availability,check([...rows,older]),now).score,.85);
+ const dnp={...gap,played:false};
+ assert.equal(evaluate(offer,price,availability,check([...rows.slice(0,7),dnp,...rows.slice(8)]),now).score,.85);
+});

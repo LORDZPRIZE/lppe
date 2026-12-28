@@ -381,7 +381,7 @@ export function targetedEvidence(previous,sport,slot,attempts={}) {
     o.history?.games>=(league==="nba"?4:8) && !(o.confirmedUntil>slot) &&
     ["lineup_expected","lineup_timestamp_stale","lineup_request_failed","lineup_malformed","no_lineup_feed","game_not_listed",
       "player_not_listed","starting_goalie_unconfirmed","event_time_conflict","event_date_conflict"].includes(o.rosterIssue));
-  const historyReady=league!=="nba"&&league!=="esports"&&candidates.some(o=>!(o.history?.games>=8) &&
+  const historyReady=league!=="nba"&&league!=="esports"&&candidates.some(o=>(!(o.history?.games>=8)||o.blockers?.includes("incomplete_history_window")) &&
     (o.confirmedUntil>slot || (o.consensus?.probability??o.reference)>=.55));
   // A single NHL roster request can address multiple exact athletes in a
   // missing game; looking up one player's history cannot resolve that shared
