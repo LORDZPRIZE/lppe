@@ -27,12 +27,12 @@ test("funnel conserves counts, independent threshold and eligibility remain sepa
   assert.equal(JSON.stringify(data.leaders).includes('"rank"'),false);
 });
 test("threshold and book replay count a game once per group and exclude future results",()=>{
-  const r={...o,capturedAt:now,gradedAt:now+2000000,result:"win",consensus:.61,prices:[["fanatics",.58,-120,100,iso(-500)]]};
+  const r={...o,capturedAt:now,gradedAt:now+2000000,result:"win",actual:14,consensus:.61,prices:[["fanatics",(120/220)/(120/220+.5),-120,100,iso(-500)]]};
   const groups=measurements([r,r,{...r,eventId:"other",gradedAt:now+5000000},{...r,eventId:"push",result:"push"}],now+3000000);
   const all=groups[0].results;
   assert.equal(all.length,13);assert.equal(all[0].n,1);assert.equal(all.at(-1).n,0);
   assert.ok(Math.abs(all[0].logLoss+Math.log(.61))<1e-8);
-  assert.equal(groups.find(g=>g.label==="Book · fanatics").results[0].expected,.58);
+  assert.equal(groups.find(g=>g.label==="Book · fanatics").results[0].expected,(120/220)/(120/220+.5));
 });
 test("role and venue weighting never changes market probability or double-counts ties",()=>{
   const rows=[8,9,10,11,12,13].map((value,i)=>({value,home:!!(i%2),playerTeam:"A",opponent:"B",unit:"minutes",volume:30,season:"2026"}));
@@ -101,7 +101,7 @@ test("promotion preserves a distinct pregame forecast and counts once per class"
   assert.equal(rows[1].capturedAt,now+100);
 });
 test("paired simulation scoring rejects future grades, pushes and repeated games",()=>{
-  const row={...o,modelVersion:"v3",capturedAt:now,gradedAt:now+2000000,consensus:.6,simChance:.8,result:"win"};
+  const row={...o,modelVersion:"v3",capturedAt:now,gradedAt:now+2000000,consensus:.6,simChance:.8,result:"win",actual:14};
   const [g]=pairedScores([row,row,{...row,eventId:"b",gradedAt:now+4000000},{...row,eventId:"c",result:"push"}],now+3000000);
   assert.equal(g.n,1);
   assert.ok(Math.abs(g.market-.16)<1e-9&&Math.abs(g.scenario-.04)<1e-9);
@@ -164,4 +164,36 @@ test("ranked publication and coverage exclude expired constituent quotes and exp
  assert.equal(result.coverage[0].confirmed,1);
  assert.equal(result.funnel.matched,2);
  assert.equal(result.funnel.byLeague[0].confirmed,1);
+});
+
+test("rolling score and threshold diagnostics reserve the first pregame selection and reject invalid actuals",async()=>{
+  const {pairedScores}=await import('./prop-performance.js');
+  const {replayThresholds}=await import('./pick-tracker.js');
+  const notional={...o,modelVersion:'v3',capturedAt:now,gradedAt:now+2000000,consensus:.61,simChance:.8,
+    result:'win',actual:14};
+  const first={...notional,result:'pending',actual:undefined,gradedAt:undefined};
+  const later={...notional,capturedAt:now+100,observedAt:iso(100)};
+  const invalid={...notional,eventId:'invalid',actual:5};
+  const valid={...notional,eventId:'valid',actual:14};
+  const rows=[later,invalid,first,valid];const at=now+3000000;
+  const overall=measurements(rows,at).find(g=>g.label==='All tracked sides').results[0];
+  assert.equal(overall.n,1);assert.equal(overall.recorded,3);
+  const pendingOnly=pairedScores([first,later],at)[0];
+  assert.deepEqual([pendingOnly.n,pendingOnly.recorded,pendingOnly.market,pendingOnly.scenario],[0,1,null,null]);
+  const trial=pairedScores(rows,at)[0];assert.equal(trial.n,1);assert.equal(trial.recorded,3);
+  assert.equal(replayThresholds(rows,at)[0].n,1);assert.equal(replayThresholds(rows,at)[0].recorded,3);
+  // A later selection is eligible only when the first one didn't meet this
+  // predeclared threshold, never because its final was more favorable.
+  const low={...first,consensus:.51};
+  assert.equal(replayThresholds([low,later],at)[0].n,1);
+});
+
+test("book research diagnostics require reproducible two-sided prices and a fresh pregame observation",()=>{
+  const p=(120/220)/(120/220+.5);
+  const row={...o,capturedAt:now,gradedAt:now+2000000,result:'win',actual:14,consensus:.61,
+    prices:[['fanduel',p,-120,100,iso(-500)],['draftkings',.99,-120,100,iso(-500)],
+      ['betmgm',p,-120,100,iso(-1800000)]]};
+  const groups=measurements([row],now+3000000);
+  assert.ok(groups.some(g=>g.label==='Book · fanduel'));
+  assert.ok(!groups.some(g=>g.label==='Book · draftkings'||g.label==='Book · betmgm'));
 });

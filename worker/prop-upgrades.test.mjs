@@ -70,7 +70,7 @@ test("line movement is directional and thresholds exclude duplicates, pushes and
   const o={...l,tier:"standard",sport:"basketball_nba",side:"LESS"};
   movement([o],[{...o,line:9.5,observedAt:iso(-600100)}]);
   assert.deepEqual(o.move,{minutes:10,change:-1});
-  const r={...o,consensus:.57,result:"win",capturedAt:now,gradedAt:now+7200000};
+  const r={...o,consensus:.57,result:"win",actual:8,capturedAt:now,gradedAt:now+7200000};
   const cuts=replayThresholds([r,r,{...r,eventId:2,result:"push"},{...r,eventId:3,capturedAt:now+3600000}],r.gradedAt);
   assert.deepEqual(cuts.map(x=>x.n),[1,1,0,0]);
   assert.equal(cuts[1].wins,1);
@@ -88,10 +88,10 @@ test("PRA grading requires three unique matching final components",()=>{
 import {combinedFeed} from "./free-board.js";
 import {diagnose} from "./board-review.js";
 test("pre-upgrade boards replay the archive without requesting prices",async()=>{
-  const row={...l,consensus:.56,capturedAt:now,gradedAt:now+7200000,result:"win"};
+  const row={...l,sport:"basketball_nba",side:"MORE",actual:14,consensus:.56,capturedAt:now,gradedAt:now+7200000,result:"win"};
   const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>k==="prop-tracker/v1"?
     {rows:[row,{...row,eventId:"old",capturedAt:now-31*86400000,observedAt:iso(-32*86400000)}]}:
-    {checkedAt:iso(7200000),offers:[],results:{}}}};
+    {checkedAt:iso(7200000),offers:[],results:{},models:{scoreEvidenceVersion:"legacy",study:[],cutoffs:[{n:99}],probabilityScores:[{n:99}]}}}};
   const feed=await combinedFeed(env,()=>assert.fail(),now+7200000);
   assert.deepEqual(publishPicks(feed,now+7200000).models.cutoffs.map(c=>c.n),[1,1,0,0]);
 });
@@ -122,4 +122,11 @@ test("cached book expands exact market coverage without mixing sources within a 
   assert.equal(supplementNBA([l],other,cached,now).length,2);
   const partial={...cached[0],eventId:l.eventId,period:"Full game"};
   assert.equal(supplementNBA([l],[partial],cached,now).length,0);
+});
+
+test("legacy outcomes are withheld when the archive cannot be read",async()=>{
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>k==="prop-tracker/v1"?null:
+    {checkedAt:iso(7200000),offers:[],results:{},models:{scoreEvidenceVersion:"legacy",study:[{label:"old"}],cutoffs:[{n:99}],probabilityScores:[{n:99}]}}}};
+  const feed=await combinedFeed(env,()=>assert.fail(),now+7200000);
+  for(const key of ["cutoffs","study","probabilityScores"]) assert.equal(feed.models[key],undefined);
 });

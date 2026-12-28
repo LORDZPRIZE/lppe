@@ -10,7 +10,7 @@ import {marketStrength,roleScenarios} from "./prop-validation.js";
 import {openingLines,target,comparisons,environment,workload,roleWorkload} from "./board-review.js";
 import {distribution,roleSplits,splits,movement,contextEstimate,rollingNBA} from "./prop-insights.js";
 import {researchQuality} from "./research-quality.js";
-import {measurements,firstPublications} from "./prop-performance.js";
+import {measurements,firstPublications,pairedScores,scoreEvidenceVersion} from "./prop-performance.js";
 import {track,replayThresholds} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
 import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,clubKey,reportClubConflict,eventApplies,rosterPayloadIssue,rosterPlayerHold,officialTipMatches,validRosterDate,rosterScheduleConflict} from "./sport-checks.js";
@@ -1465,13 +1465,18 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const offers=[...native,...supplemental];
   // Keep the independent paper record readable after the overnight board expires.
   let archive;
-  if(!latestScheduledEvidence(snapshot,null,now) || !snapshot?.results || !snapshot?.models?.study || !snapshot?.models?.quality || !snapshot?.coverageLedger || !snapshot?.models?.walkForward || !snapshot?.historicalCoverage) {
+  if(!latestScheduledEvidence(snapshot,null,now) || !snapshot?.results || snapshot?.models?.scoreEvidenceVersion!==scoreEvidenceVersion || !snapshot?.models?.study || !snapshot?.models?.quality || !snapshot?.coverageLedger || !snapshot?.models?.walkForward || !snapshot?.historicalCoverage) {
     try {archive=await kv.get("prop-tracker/v1","json");} catch {}
   }
   let models=snapshot?.models;
-  if(!models?.study && Array.isArray(archive?.rows)) {
+  if((models?.scoreEvidenceVersion!==scoreEvidenceVersion||!models?.study) && Array.isArray(archive?.rows)) {
     const recent=firstPublications(archive.rows).filter(r=>r.kind!=="research"&&r.capturedAt>=now-30*86400000);
-    models={paired:[],late:0,better:0,same:0,...models,cutoffs:replayThresholds(recent,now),study:measurements(recent,now),quality:researchQuality(recent,now)};
+    models={paired:[],late:0,better:0,same:0,...models,scoreEvidenceVersion,cutoffs:replayThresholds(recent,now),study:measurements(recent,now),probabilityScores:pairedScores(recent,now),quality:researchQuality(recent,now)};
+  }
+  if(models&&models.scoreEvidenceVersion!==scoreEvidenceVersion) {
+    // Never present an outdated score series as verified when its source archive is unavailable.
+    const {cutoffs,study,probabilityScores,...rest}=models;
+    models=rest;
   }
   if(models?.study && !models.quality && Array.isArray(archive?.rows)) {
     const recent=firstPublications(archive.rows).filter(r=>r.kind!=="research");
