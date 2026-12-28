@@ -931,3 +931,10 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Treat a missing or null league receipt in a fresh shared injury poll as a failed observation, consistent with the existing single-league cache reader. A newer failed receipt withdraws prior clearance and score without inventing an injury; an older incomplete receipt cannot withdraw newer evidence. Preserve independently successful league receipts and all existing evidence freshness gates.
 - Regression reproduced retained clearance on both scheduled writer and cache-only reader despite an omitted league. Explicit successful receipts and older incomplete snapshots are controls. All 577 local Worker tests passed. No additional provider calls or paid credits. CI and scheduled production evidence remain pending; original numbering and 9/94 certification unchanged.
+
+- PR #455 merged; all four main workflows passed and production Worker deployment verified 812/812 release tests. Ordinary participation and grading evidence remain separate from the release result.
+
+## Dec 27 — quarantine ambiguous cached player appearances during grading (#42, #43)
+
+- Audit exact cached finals by sport and athlete before selecting D1 or KV recovery candidates. Reused event IDs at different starts, and distinct played event IDs at the same start in NBA, NFL and NHL, invalidate only those ambiguous appearances. Preserve unrelated athletes, distinct games, existing settled outcomes, and the two-event cache replay cap. No additional provider reads or paid API credits.
+- Two new regressions reproduce the issue in real SQLite archival settlement and KV rolling/entry-study recovery, with both single-log and cross-log conflicts and independent athlete/game controls. All 87 focused and 579 local Worker tests passed. CI and ordinary production evidence remain pending; original numbering and 9/94 certification unchanged.
