@@ -13,7 +13,7 @@ import {researchQuality} from "./research-quality.js";
 import {measurements,firstPublications,pairedScores,scoreEvidenceVersion} from "./prop-performance.js";
 import {track,replayThresholds} from "./pick-tracker.js";
 import {enrich} from "./history-cache.js";
-import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,clubKey,reportClubConflict,eventApplies,rosterPayloadIssue,rosterPlayerHold,officialTipMatches,validRosterDate,rosterScheduleConflict,inMatchup} from "./sport-checks.js";
+import {normal,priceIndex,consensus,confirmed,evaluate,availabilityReportHold,reportAthleteIds,clubKey,reportIdConflict,reportClubConflict,eventApplies,rosterPayloadIssue,rosterPlayerHold,officialTipMatches,validRosterDate,rosterScheduleConflict,inMatchup} from "./sport-checks.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 import {slotHasFreeQuota,latestLiveAvailability,latestLiveAvailabilitySnapshot,PROPLINE_SPORTS} from "./player-availability.js";
 import {assessOffers,team,canonicalPropBook,independentBookPairs,matchingNBAEvent,nbaExplicitGameClearance,currentNBAGameReport} from "./prop-evidence.js";
@@ -71,7 +71,7 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
     // Match latestLiveAvailability(): a missing league receipt is a
     // failed observation, not permission to retain prior clearance.
     const report=snapshot.reports?.[league]??{status:"error",records:[]};
-    const names=new Map(),ids=new Map(),allIds=new Map(),eventNames=new Map();
+    const names=new Map(),ids=new Map(),allIds=new Map(),eventNames=new Map(),officialNames=new Map();
     const malformed=Array.isArray(report.records)&&report.records.some(r=>!r||typeof r!=="object");
     if(report.status==="ok"&&Array.isArray(report.records))for(const r of report.records) {
       if(!r||typeof r!=="object")continue;
@@ -83,11 +83,16 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
         if(!eventNames.has(key))eventNames.set(key,[]);
         eventNames.get(key).push(keys);
       }
+      if(league==="nba"&&r.official&&keys.length&&normal(r.athlete)){
+        const name=normal(r.athlete);
+        if(!officialNames.has(name))officialNames.set(name,[]);
+        officialNames.get(name).push(r);
+      }
       if(!reason && !(league==="nba"&&r.official&& !/^available$/i.test(r.official.status)))continue;
       const add=(index,k)=>{if(k){if(!index.has(k))index.set(k,[]);index.get(k).push({r,reason});}};
       add(names,normal(r.athlete));for(const k of keys)add(ids,k);
     }
-    indexes.set(sport,{report,names,ids,allIds,eventNames,malformed});
+    indexes.set(sport,{report,names,ids,allIds,eventNames,officialNames,malformed});
   }
   for(let i=0;i<offers.length;i++) {
     const o=offers[i],index=indexes.get(o.sport);
@@ -101,9 +106,10 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
     // and previously cleared offers. General reports may use other IDs.
     const sameEvent=index.eventNames.get(JSON.stringify([String(o.eventId),normal(o.player)]));
     const conflict=!!(o.eventId && o.playerId && sameEvent?.some(keys=>!keys.includes(String(o.playerId)))) ||
+      (index.officialNames.get(normal(o.player))??[]).some(r=>reportIdConflict(r,{...o,...o.availabilityContext},o.availabilityContext?.officialGameStart,now)) ||
       o.playerId!=null&&(index.allIds.get(String(o.playerId))??[]).some(r=>
         (eventApplies(r,o)&&normal(r.athlete)&&normal(r.athlete)!==normal(o.player)) ||
-        (o.confirmedUntil>now && reportClubConflict(r,o,o.team)));
+        (o.confirmedUntil>now && reportClubConflict(r,o,o.team,o.availabilityContext?.officialGameStart,now)));
     const newerFailure=(index.report.status!=="ok" || !Array.isArray(index.report.records)||index.malformed) && Number.isFinite(o.confirmedUntil) &&
       Date.parse(snapshot.observedAt)>o.confirmedUntil-1800000;
     if(!hold && !conflict && !newerFailure){

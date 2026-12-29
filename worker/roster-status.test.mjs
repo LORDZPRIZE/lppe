@@ -195,3 +195,30 @@ test("NBA and NFL exact confirmations cannot use a malformed or incomplete adver
   assert.ok(confirmed(l,null,{...injuries,records:[report]},now).until>now);
  }
 });
+
+test("exact official and generic game reports cannot clear contradictory athlete clubs",()=>{
+ const generic={athlete:line.player,athleteId:line.playerId,eventId:line.eventId,team:"BOS",
+   statusCategory:"available",status:"Available",sourceUpdatedAt:at};
+ const official={athlete:line.player,athleteId:line.playerId,team:"NYK",statusCategory:"available",status:"Available",
+   official:{status:"Available",game:line.eventStart,at}};
+ const evaluate=(records,roster=null)=>confirmed(line,roster,{...injuries,records},now);
+ const roster={games:[{event_id:line.eventId,teams:[{team_abbr:"BOS",status:"confirmed",updated_at:at,players:[player]}]}]};
+ for(const rows of [[generic,official],[official,generic]]) {
+   assert.equal(evaluate(rows).reason,"player_id_conflict");
+   assert.equal(evaluate(rows).until,undefined);
+   assert.equal(evaluate(rows,roster).reason,"player_id_conflict");
+ }
+ assert.ok(evaluate([generic,{...official,team:"Boston Celtics"}]).until>now);
+ assert.ok(evaluate([generic,{...official,official:{...official.official,game:new Date(now+7200000).toISOString()}}]).until>now);
+});
+
+test("an official same-tip same-club competing athlete ID cannot be bypassed by generic clearance",()=>{
+ const generic={athlete:line.player,athleteId:line.playerId,eventId:line.eventId,team:"BOS",
+   statusCategory:"available",status:"Available",sourceUpdatedAt:at};
+ const competing={...generic,eventId:undefined,athleteId:"other",official:{status:"Available",game:line.eventStart,at}};
+ const check=records=>confirmed(line,null,{...injuries,records},now);
+ assert.equal(check([generic,competing]).reason,"player_id_conflict");
+ assert.equal(check([generic,competing]).until,undefined);
+ assert.ok(check([generic,{...competing,team:"LAL"}]).until>now);
+ assert.ok(check([generic,{...competing,official:{...competing.official,game:new Date(now+7200000).toISOString()}}]).until>now);
+});
