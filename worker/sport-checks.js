@@ -155,8 +155,22 @@ export const historyOpponent=(league,g)=>typeof g?.opponent==="string"?clubKey(l
 const sameClub=(league,a,b)=>!!clubKey(league,a)&&clubKey(league,a)===clubKey(league,b);
 // The odds row may list the home club first regardless of player team.
 // Compare reports only to a roster or retained player club, never that raw pair.
-export function reportClubConflict(r,line,club) {
-  return !!(club && r.team && line.eventId && r.eventId!=null && eventApplies(r,line) &&
+function exactReportGame(r,line,officialGameStart,now) {
+  return !!(line.eventId && eventApplies(r,line) &&
+    (r.eventId!=null || line.league==="NBA" && r.official &&
+      officialTipMatches(line,r.official.game,officialGameStart,now)));
+}
+// A same-tip official record without a provider event ID must also
+// belong to the advertised matchup before a competing same-name ID can
+// veto this athlete. An explicit event ID already defines that scope.
+export function reportIdConflict(r,line,officialGameStart,now) {
+  return !!(line.playerId && normal(r.athlete)===normal(line.player) &&
+    exactReportGame(r,line,officialGameStart,now) &&
+    (r.eventId!=null || r.team && inMatchup(line,r.team)) &&
+    reportAthleteIds(r,line.league).length && !reportIdMatches(r,line));
+}
+export function reportClubConflict(r,line,club,officialGameStart,now) {
+  return !!(club && r.team && exactReportGame(r,line,officialGameStart,now) &&
     reportIdMatches(r,line) && !sameClub(line.league,club,r.team));
 }
 export function inMatchup(line,club) {
@@ -252,9 +266,14 @@ export function confirmed(line,roster,injuries,now,{officialGameStart=null}={}) 
   if(risk) return {reason:"availability_hold",detail:"nba_official_"+String(risk.official.status).toLowerCase()};
   // Scope positive identity conflicts to this event. General injury lists
   // may use different ID namespaces. Adverse reports still take priority.
-  if(line.playerId && line.eventId && reports.some(r=>r.eventId!=null &&
-    String(r.eventId)===String(line.eventId) && reportAthleteIds(r,line.league).length && !reportIdMatches(r,line)))
+  if(reports.some(r=>reportIdConflict(r,line,officialGameStart,now)))
     return {reason:"player_id_conflict",detail:"report_id_conflict"};
+  // A same-tip NBA official declaration can omit the provider event ID.
+  // Exact game/athlete club conflicts must veto every positive path, not
+  // merely the official path that a generic report could otherwise bypass.
+  const gameClubs=new Set(reports.filter(r=>exactReportGame(r,line,officialGameStart,now)&&reportIdMatches(r,line))
+    .map(r=>clubKey(line.league,r.team)).filter(Boolean));
+  if(gameClubs.size>1)return {reason:"player_id_conflict",detail:"report_club_conflict"};
   const entries=[];
   const badRoster={reason:"availability_unverified",detail:"lineup_malformed"};
   if(rosterPayloadIssue(roster))return badRoster;
@@ -316,7 +335,7 @@ export function confirmed(line,roster,injuries,now,{officialGameStart=null}={}) 
     return {reason:"player_id_conflict",detail:"wrong_matchup"};
   if(entry && line.playerId && String(entry.player.player_id)!==String(line.playerId))
     return {reason:"player_id_conflict"};
-  if(entry && reports.some(r=>reportClubConflict(r,line,entry.team.team_abbr)))
+  if(entry && reports.some(r=>reportClubConflict(r,line,entry.team.team_abbr,officialGameStart,now)))
     return {reason:"player_id_conflict",detail:"report_club_conflict"};
   if(line.league==="NHL" && line.market==="Saves" &&
      !(entry && ["starting_goalie","goalie_starter","starter"].includes(entry.player.role) &&

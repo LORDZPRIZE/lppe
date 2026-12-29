@@ -133,3 +133,39 @@ test("read-only retained clearance is revoked for an invalid exact matchup even 
  const rows=[cleared];await recheckRetainedAvailability(env,rows,now);
  assert.equal(rows[0].confirmedUntil,cleared.confirmedUntil);
 });
+
+test("a same-tip official club conflict revokes retained clearance without a paid request",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("provider call"));
+ const nba={...offer,sport:"basketball_nba",league:"NBA",team:"BOS",opponent:"MIA",
+   availabilityContext:{homeName:"Boston Celtics",awayName:"Miami Heat"},
+   confirmedUntil:now+600000,clearance:"Confirmed active",blockers:[],score:.62,expiresAt:now+500000};
+ const official={athlete:nba.player,athleteId:nba.playerId,team:"MIA",status:"Available",statusCategory:"available",
+   official:{status:"Available",game:nba.eventStart,at:iso(-2000)}};
+ const env=records=>({PRIZEPICKS_BOARD:{get:async k=>k.startsWith("availability/live/v1/")?
+   {observedAt:iso(-1000),reports:{nba:{status:"ok",records}}}:null}});
+ for(const [record,blocked] of [[official,true],[{...official,team:"Boston Celtics"},false],
+   [{...official,official:{...official.official,game:iso(10800000)}},false]]) {
+   const rows=[nba];await recheckRetainedAvailability(env([record]),rows,now);
+   assert.equal(rows[0].confirmedUntil,blocked?undefined:nba.confirmedUntil);
+   assert.equal(rows[0].score,blocked?undefined:nba.score);
+   if(blocked)assert.ok(rows[0].blockers.includes("player_id_conflict"));
+ }
+});
+
+test("an official same-tip competing athlete ID in the advertised matchup revokes retained clearance",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("provider call"));
+ const nba={...offer,sport:"basketball_nba",league:"NBA",team:"BOS",opponent:"MIA",
+   availabilityContext:{homeName:"Boston Celtics",awayName:"Miami Heat"},
+   confirmedUntil:now+600000,clearance:"Confirmed active",blockers:[],score:.62,expiresAt:now+500000};
+ const competing={athlete:nba.player,athleteId:"other",team:"BOS",status:"Available",statusCategory:"available",
+   official:{status:"Available",game:nba.eventStart,at:iso(-2000)}};
+ const env=records=>({PRIZEPICKS_BOARD:{get:async k=>k.startsWith("availability/live/v1/")?
+   {observedAt:iso(-1000),reports:{nba:{status:"ok",records}}}:null}});
+ for(const [record,blocked] of [[competing,true],[{...competing,team:"LAL"},false],
+   [{...competing,official:{...competing.official,game:iso(10800000)}},false]]) {
+   const rows=[nba];await recheckRetainedAvailability(env([record]),rows,now);
+   assert.equal(rows[0].confirmedUntil,blocked?undefined:nba.confirmedUntil);
+   assert.equal(rows[0].score,blocked?undefined:nba.score);
+   if(blocked)assert.ok(rows[0].blockers.includes("player_id_conflict"));
+ }
+});
