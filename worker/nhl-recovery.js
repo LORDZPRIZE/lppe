@@ -28,7 +28,7 @@ export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minA
       if(!players.has(id))players.set(id,[]);
       players.get(id).push(s);
     }
-    boxes.set(g.key,{box,players,blocked:new Set((g.blockedPlayers??[]).map(String))});
+    boxes.set(g.key,{box,players,blocked:new Set([...(g.blockedPlayers??[]),...(box.legacyConflictIds??[])].map(String))});
   }
   for(const r of rows){
     if((sport&&r.sport!==sport)||r.result!=null||!(r.captured_at<Date.parse(r.event_start)&&
