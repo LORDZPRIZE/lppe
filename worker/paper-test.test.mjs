@@ -382,3 +382,25 @@ test("guarded trial requires slate diversity and applies known retractions befor
  assert.equal(run([...losses,first]).trial.expected,.6);
  assert.equal(run([...losses,first]).market.expected,.7);
 });
+
+test("paper report quarantines ambiguous clocks without releasing the original holdout",()=>{
+ const prior={...row,captured_at:start-1000,observed_at:iso(-1001).slice(0,-1)};
+ const valid={...row,observed_at:row.observed_at.replace("Z","+00:00")};
+ const badObserved={...row,event_id:"ambiguous-observation",observed_at:row.observed_at.slice(0,-1)};
+ const badStart={...row,event_id:"ambiguous-start",event_start:row.event_start.slice(0,-1)};
+ const result=report([prior,valid,badObserved,badStart],now+6*3600000);
+ assert.equal(result.rejected,3);
+ assert.equal(result.grading.due,1);
+ assert.equal(result.tiers.standard.overlapRejectedPrior,1);
+ assert.equal(result.tiers.standard.forward.primary.wins,0);
+});
+
+test("direct calibration excludes ambiguous pregame source and event timestamps",()=>{
+ const valid=sampleGame(0);
+ const badObserved=sampleGame(1,true),badStart=sampleGame(2,true);
+ badObserved.observed_at=badObserved.observed_at.slice(0,-1);
+ badStart.event_start=badStart.event_start.slice(0,-1);
+ const result=calibrationStudy([...warm,valid,badObserved,badStart],future);
+ assert.equal(result.forward.games,1);
+ assert.equal(result.forward.n,1);
+});
