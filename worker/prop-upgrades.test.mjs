@@ -126,7 +126,8 @@ test("cached book expands exact market coverage without mixing sources within a 
 
 test("legacy outcomes are withheld when the archive cannot be read",async()=>{
   const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{get:async k=>k==="prop-tracker/v1"?null:
-    {checkedAt:iso(7200000),offers:[],results:{},models:{scoreEvidenceVersion:"legacy",study:[{label:"old"}],cutoffs:[{n:99}],probabilityScores:[{n:99}]}}}};
+    {checkedAt:iso(7200000),offers:[],results:{},models:{scoreEvidenceVersion:"legacy",study:[{label:"old"}],cutoffs:[{n:99}],probabilityScores:[{n:99}],quality:[{n:99}],topTenPerformance:[{n:99}],walkForward:[{n:99}]},historicalCoverage:[{exactSides:99}]}}};
   const feed=await combinedFeed(env,()=>assert.fail(),now+7200000);
-  for(const key of ["cutoffs","study","probabilityScores"]) assert.equal(feed.models[key],undefined);
+  for(const key of ["cutoffs","study","probabilityScores","quality","topTenPerformance","walkForward"]) assert.equal(feed.models[key],undefined);
+  assert.deepEqual(feed.historicalCoverage,[]);
 });

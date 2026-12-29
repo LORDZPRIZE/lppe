@@ -1,3 +1,4 @@
+import {pregameClock} from "./pregame-clock.js";
 import {hockeyIdentity} from "./nhl-identity.js";
 import {entryPool} from "./sport-views.js";
 import {daily,studyKey,legs,gradeStudy,identity as entryId} from "./entry-study.js";
@@ -53,7 +54,7 @@ export function capture(state,snapshot,now) {
   const extra=snapshot.offers.filter(o=>sections.has(keyFor(o))
     && o.quoteExpiry>now && o.tier==="standard" && o.reference>.5 && !o.blockers?.includes("availability_hold"));
   for(const [kind,list] of [["verified",board.picks],["lean",board.research],["research",extra]]) for(const o of list) {
-    if(!o.sport||!o.eventId||!o.player||!Number.isFinite(o.line)||!["MORE","LESS"].includes(o.side)||!(Date.parse(o.observedAt)<=now&&now<Date.parse(o.eventStart))||
+    if(!o.sport||!o.eventId||!o.player||!Number.isFinite(o.line)||!["MORE","LESS"].includes(o.side)||!pregameClock(o.observedAt,o.eventStart,now)||
        !/^[a-z0-9_]+$/.test(o.sport)||!/^[a-z0-9_-]+$/i.test(o.eventId)) continue;
     const {sport,eventId,playerId,player,eventStart,observedAt,league,side,line,period,market}=o;
     const parent=byKey.get(id(o));

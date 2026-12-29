@@ -1,6 +1,7 @@
 // Prospective paper record for the scheduled free-board Top 10, not payouts.
 // Never fetch results here. Reuse the existing tracker's final box only.
 import {wilsonInterval} from "../fanduel-contest-metrics.js";
+import {pregameClock} from "./pregame-clock.js";
 import {mappedStat,validPropStat} from "./propline-markets.js";
 const validP=p=>Number.isFinite(p)&&p>0&&p<1;
 const key=r=>JSON.stringify([r.sport,String(r.eventId),Date.parse(r.eventStart),String(r.playerId),r.market,r.period,r.side,r.line,r.tier]);
@@ -15,7 +16,7 @@ export function captureTopTen(state,board,now) {
       !/^[a-z0-9_]+$/.test(o.sport??"")||!/^[a-z0-9_-]+$/i.test(o.eventId)||
       o.sport==="esports"||!mappedStat(o.sport,o.market)||o.period!=="Full game"||
       o.tier!=="standard"||o.line%1!==.5||!["MORE","LESS"].includes(o.side)||
-      !(Date.parse(o.observedAt)<=now&&now<Date.parse(o.eventStart)&&o.quoteExpiry>now)) continue;
+      !(pregameClock(o.observedAt,o.eventStart,now)&&o.quoteExpiry>now)) continue;
     const id=key(o);
     if(seen.has(id)) continue;
     seen.add(id);
@@ -31,7 +32,7 @@ export function captureTopTen(state,board,now) {
 export function topTenPerformance(rows,now) {
   const sets=new Map();
   for(const r of [...rows].sort((a,b)=>a.capturedAt-b.capturedAt||a.rank-b.rank)) {
-    if(!validP(r.consensus)||!Number.isSafeInteger(r.capturedAt)||!(Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart))||
+    if(!validP(r.consensus)||!pregameClock(r.observedAt,r.eventStart,r.capturedAt)||
       r.capturedAt>now||now-r.capturedAt>=30*86400000) continue;
     const band=Math.floor(r.consensus*10)*10;
     for(const label of ["All Top 10 recorded sides","Sport · "+r.league,"Market · "+r.league+" "+r.market,r.verified?"Verified at capture":"Unverified at capture",

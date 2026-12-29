@@ -1481,11 +1481,13 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   let models=snapshot?.models;
   if((models?.scoreEvidenceVersion!==scoreEvidenceVersion||!models?.study) && Array.isArray(archive?.rows)) {
     const recent=firstPublications(archive.rows).filter(r=>r.kind!=="research"&&r.capturedAt>=now-30*86400000);
-    models={paired:[],late:0,better:0,same:0,...models,scoreEvidenceVersion,cutoffs:replayThresholds(recent,now),study:measurements(recent,now),probabilityScores:pairedScores(recent,now),quality:researchQuality(recent,now)};
+    models={paired:[],late:0,better:0,same:0,...models,scoreEvidenceVersion,cutoffs:replayThresholds(recent,now),study:measurements(recent,now),probabilityScores:pairedScores(recent,now),quality:researchQuality(recent,now),
+      topTenPerformance:Array.isArray(archive.topTenRows)?topTenPerformance(archive.topTenRows,now):undefined,
+      walkForward:walkForwardResearch(recent,now)};
   }
   if(models&&models.scoreEvidenceVersion!==scoreEvidenceVersion) {
     // Never present an outdated score series as verified when its source archive is unavailable.
-    const {cutoffs,study,probabilityScores,...rest}=models;
+    const {cutoffs,study,probabilityScores,quality,topTenPerformance:oldTopTen,walkForward:oldWalkForward,...rest}=models;
     models=rest;
   }
   if(models?.study && !models.quality && Array.isArray(archive?.rows)) {
@@ -1501,7 +1503,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
     const recent=firstPublications(archive.rows).filter(r=>r.kind!=="research");
     models={...models,walkForward:walkForwardResearch(recent,now)};
   }
-  const retainedCoverage=Array.isArray(archive?.rows)?historicalCoverage([...firstPublications(archive.rows),...(archive.topTenRows??[])],now):snapshot?.historicalCoverage??[];
+  const retainedCoverage=Array.isArray(archive?.rows)?historicalCoverage([...firstPublications(archive.rows),...(archive.topTenRows??[])],now):(snapshot?.models?.scoreEvidenceVersion===scoreEvidenceVersion?snapshot?.historicalCoverage??[]:[]);
   const nativeStamp=native.length?board.lastSuccessfulCheckAt:null;
   const checkedAt=[nativeStamp,snapshot?.checkedAt].filter(Boolean).sort().at(-1);
   const receipt=latestScheduledEvidence(snapshot,archive?.lastScheduledEvidenceComparison,now);

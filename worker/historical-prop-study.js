@@ -1,14 +1,15 @@
 // Retained publication evidence only, not a live board or a recreated historical slate.
+import {zonedTime} from "./pregame-clock.js";
 const days=30*86400000;
 const validP=p=>Number.isFinite(p)&&p>0&&p<1;
-const captured=(r,now,observed=Date.parse(r.observedAt),start=Date.parse(r.eventStart))=>!!(r.league&&r.sport&&r.eventId&&r.player&&r.market&&
-  Number.isFinite(r.line)&&["MORE","LESS"].includes(r.side)&&Number.isFinite(r.capturedAt)&&
+const captured=(r,now,observed=zonedTime(r.observedAt),start=zonedTime(r.eventStart))=>!!(r.league&&r.sport&&r.eventId&&r.player&&r.market&&
+  Number.isFinite(r.line)&&["MORE","LESS"].includes(r.side)&&Number.isSafeInteger(r.capturedAt)&&
   observed<=r.capturedAt&&r.capturedAt<start&&r.capturedAt<=now&&now-r.capturedAt<days);
-const graded=(r,now,start=Date.parse(r.eventStart))=>["win","loss"].includes(r.result)&&Number.isFinite(r.actual)&&
-  start<r.gradedAt&&r.gradedAt<=now&&
+const graded=(r,now,start=zonedTime(r.eventStart))=>["win","loss"].includes(r.result)&&Number.isFinite(r.actual)&&
+  Number.isSafeInteger(r.gradedAt)&&start<r.gradedAt&&r.gradedAt<=now&&
   (r.actual!==r.line)&&((r.actual>r.line)===(r.side==="MORE"))===(r.result==="win");
-const key=(r,start=Date.parse(r.eventStart))=>JSON.stringify([r.sport,String(r.eventId),start,r.playerId??r.player,r.market,r.period,r.tier,r.line,r.side]);
-const event=(r,start=Date.parse(r.eventStart))=>JSON.stringify([r.sport,String(r.eventId),start]);
+const key=(r,start=zonedTime(r.eventStart))=>JSON.stringify([r.sport,String(r.eventId),start,r.playerId??r.player,r.market,r.period,r.tier,r.line,r.side]);
+const event=(r,start=zonedTime(r.eventStart))=>JSON.stringify([r.sport,String(r.eventId),start]);
 const sort=(a,b)=>a.capturedAt-b.capturedAt||key(a).localeCompare(key(b));
 export function historicalCoverage(rows,now) {
   const groups=new Map();
@@ -17,7 +18,7 @@ export function historicalCoverage(rows,now) {
   // Observation bounds also preserve the former timestamp/key tie-break.
   const earlier=(a,b)=>a.row.capturedAt-b.row.capturedAt||a.id.localeCompare(b.id);
   for(const row of rows){
-    const observed=Date.parse(row.observedAt),start=Date.parse(row.eventStart);
+    const observed=zonedTime(row.observedAt),start=zonedTime(row.eventStart);
     if(!captured(row,now,observed,start))continue;
     const id=key(row,start),settled=graded(row,now,start);
     const candidate={row,id,start,observed,settled};

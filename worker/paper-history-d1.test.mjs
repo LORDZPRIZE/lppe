@@ -947,3 +947,17 @@ test("cached exact game-log recovery withholds an athlete whose final copies dis
     d.sqlite.close();
   }
 });
+
+test("the immutable forecast archive rejects timezone-less source clocks instead of normalizing them to UTC",async()=>{
+ const d=db();
+ for(const patch of [{observedAt:offer.observedAt.slice(0,-1)},{eventStart:offer.eventStart.slice(0,-1)}])
+   assert.equal(await archivePaperForecasts(d,{topTen:[{...offer,...patch}]},now),0);
+ const quoted={...offer,observedAt:"2026-12-16T08:59:59.000-08:00",eventStart:"2026-12-16T10:00:00.000-08:00",
+   quotes:[...offer.quotes,{...offer.quotes[0],book:"unknown-clock",at:offer.observedAt.slice(0,-1)}]};
+ assert.equal(await archivePaperForecasts(d,{topTen:[quoted]},now),1);
+ const saved=d.sqlite.prepare("SELECT observed_at,event_start,quotes_json FROM pp_paper_forecasts").get();
+ assert.equal(saved.observed_at,offer.observedAt);
+ assert.equal(saved.event_start,offer.eventStart);
+ assert.equal(JSON.parse(saved.quotes_json).length,1);
+ d.sqlite.close();
+});

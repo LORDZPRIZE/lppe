@@ -1,5 +1,6 @@
 // Cache-only D1 archive. It does not fetch providers, change approval/ranking,
 // or access private paid-entry tables. First exact observation wins.
+import {zonedTime} from "./pregame-clock.js";
 import {mappedStat} from "./propline-markets.js";
 import {cachedFinal,validTrackedEvent,selectRetainedFinals} from "./settled-history.js";
 import {normal,historyValue,statFor,clubKey,historyOpponent} from "./sport-checks.js";
@@ -8,7 +9,7 @@ import {hockeyIdentity} from "./nhl-identity.js";
 // Bound recovery to the same 30-day rolling forecast horizon; the D1 archive remains permanent.
 export const paperRecoveryHorizon=30*86400000;
 const probability=p=>Number.isFinite(p)&&p>0&&p<1;
-const timestamp=x=>typeof x==="string"&&Number.isFinite(Date.parse(x));
+const timestamp=x=>Number.isFinite(zonedTime(x));
 const key=(o,model)=>JSON.stringify([o.sport,String(o.eventId),Date.parse(o.eventStart),String(o.playerId),o.market,o.period,o.tier,o.side,o.line,model]);
 export function paperForecastRows(board,now){
   const events=new Set(), results=[],names=new Map(),conflicts=new Set();
