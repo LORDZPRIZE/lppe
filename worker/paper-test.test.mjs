@@ -404,3 +404,14 @@ test("direct calibration excludes ambiguous pregame source and event timestamps"
  assert.equal(result.forward.games,1);
  assert.equal(result.forward.n,1);
 });
+
+test("overdue evidence distinguishes rejected legacy player stats from absent players",()=>{
+ const time=start+100*3600000,tip=Date.parse(row.event_start),sport="basketball_nba",event_id="legacy-conflict";
+ const base={...row,sport,event_id,market:"Points",result:null};
+ const forecasts=[{...base,player_id:"p1",player:"Fixture Player"},{...base,player_id:"p2",player:"Teammate"},{...base,player_id:"p3",player:"Absent Player"}];
+ const box={sport,eventId:event_id,key:JSON.stringify([sport,event_id,tip]),start:tip,observed:time-1,values:[
+  ["p1","Fixture Player","points",8],["p1","Fixture Player","points",9],["p2","Teammate","points",13]
+ ]};
+ const summary=report(forecasts,time,[box]).grading.overdueCachedFinals;
+ assert.deepEqual(summary,{noFinal:0,noPlayer:1,nameConflict:0,missingStat:0,otherConflict:1,ready:1});
+});

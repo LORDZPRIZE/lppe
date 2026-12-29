@@ -209,5 +209,8 @@ export function cachedFinal(g,now){
     // A valid unrelated teammate remains available for exact replay.
     stats.push({player_id,player_name,stat_type,stat_value});
   }
-  return {sport_key:g.sport,id:g.eventId,commence_time:new Date(g.start).toISOString(),status:"final",stats:stats.filter(s=>!invalidIds.has(String(s.player_id)))};
+  return {sport_key:g.sport,id:g.eventId,commence_time:new Date(g.start).toISOString(),status:"final",stats:stats.filter(s=>!invalidIds.has(String(s.player_id))),
+    // Internal diagnostic only: do not describe a player rejected for a
+    // legacy conflict as missing from the final. Never restore their stats.
+    ...(invalidIds.size?{legacyConflictIds:[...invalidIds]}:{})};
 }
