@@ -97,3 +97,35 @@ test('opponent contradictions across exact cached final copies veto sibling mark
  assert.equal(result.assessed,0);
  for(const c of [goals,assists])assert.ok(c.offer.blockers.includes('conflicting_history'));
 });
+
+test('an identified undated nonappearance conflicts with a played final across retained exact logs',async t=>{
+ t.mock.timers.enable({apis:['Date'],now});
+ const good=log({goals:0,assists:1,points_nhl:1});
+ const dnp={...good.games[0],commence_time:null,played:false,stats:{}};
+ for(const [eventId,blocked] of [[dnp.event_id,true],['other-final',false]]){
+   const old={...good,games:[{...dnp,event_id:eventId}]};
+   let data=[[key('older-event'),{time:now-10*minute,log:old}],[key('next-game'),{time:now-5*minute,log:good}]];
+   const kv={get:async()=>data,put:async(_k,v)=>{data=JSON.parse(v)}};
+   const goals=candidate('Goals',.75),assists=candidate('Assists',.70);
+   const result=await enrich([goals,assists],kv,unexpected,now,0);
+   assert.equal(result.calls,0);assert.equal(result.assessed,blocked?0:2);
+   for(const c of [goals,assists]){
+     assert.equal(c.offer.blockers.includes('conflicting_history'),blocked);
+     if(blocked){assert.equal(c.offer.history,undefined);assert.equal(c.offer.score,undefined);}
+     else assert.equal(c.offer.history.games,10);
+   }
+ }
+});
+
+test('a reserved short retry cannot discard an identified undated participation contradiction',async t=>{
+ t.mock.timers.enable({apis:['Date'],now});
+ const prior=log({goals:0,assists:1,points_nhl:1});prior.games=prior.games.slice(0,6);
+ const correction={...prior,games:[{...prior.games[0],commence_time:null,played:false,stats:{}}]};
+ let data=[[key('next-game'),{time:now-45*minute,log:prior}]];
+ const kv={get:async()=>data,put:async(_k,v)=>{data=JSON.parse(v)}};
+ const goals=candidate('Goals',.75),assists=candidate('Assists',.70);
+ const result=await enrich([goals,assists],kv,async()=>correction,now,1,{retryShort:true});
+ assert.equal(result.calls,1);assert.equal(result.assessed,0);
+ for(const c of [goals,assists]){assert.ok(c.offer.blockers.includes('conflicting_history'));assert.equal(c.offer.history,undefined);}
+ assert.ok(!data.some(([k])=>k===key('next-game')));
+});
