@@ -1,43 +1,52 @@
 {
-  "researchedAt": "2026-12-25T11:51:10-08:00",
+  "researchedAt": "2026-12-29T11:52:00-08:00",
   "props": [
     {
-      "player": "Austin Reaves",
+      "player": "Desmond Bane",
       "market": "points",
       "side": "PASS",
-      "line": 28.5,
-      "startAt": "2026-12-25T14:00:00-08:00",
+      "line": 19.5,
+      "startAt": "2026-12-29T16:00:00-08:00",
       "verification": "public",
-      "reason": "Doncic out; check redistributed shots and confirmed role. Selectable offer and probability unverified.",
+      "reason": "Editorial reports absent Banchero and Wagner; verify shot volume and minutes. Selectable board and probability unverified.",
       "sources": [
         {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report 01:15 ET",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+          "label": "PrizePicks editorial",
+          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-today-tuesday-december-29"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Tyrese Maxey",
-      "market": "points",
+      "player": "Cooper Flagg",
+      "market": "points + rebounds + assists",
       "side": "PASS",
-      "line": 25.5,
-      "startAt": "2026-12-25T14:00:00-08:00",
+      "line": 46.5,
+      "startAt": "2026-12-29T17:00:00-08:00",
       "verification": "public",
-      "reason": "Embiid out; James probable; role uncertainty. Selectable offer and probability unverified.",
+      "reason": "Editorial reports elevated usage without Irving; high threshold and role uncertainty. Selectable board and probability unverified.",
       "sources": [
         {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
+          "label": "PrizePicks editorial",
+          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-today-tuesday-december-29"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Alperen Şengün",
+      "market": "points + rebounds",
+      "side": "PASS",
+      "line": 30.5,
+      "startAt": "2026-12-29T19:30:00-08:00",
+      "verification": "public",
+      "reason": "Editorial reports strong rebound opportunity; verify workload and opponent lineup. Selectable board and probability unverified.",
+      "sources": [
         {
-          "label": "NBA injury report 01:15 ET",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+          "label": "PrizePicks editorial",
+          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-today-tuesday-december-29"
         }
       ],
       "hitProbability": null,
@@ -45,188 +54,169 @@
     },
     {
       "player": "Jared McCain",
-      "market": "points + assists",
+      "market": "points + rebounds + assists",
       "side": "PASS",
-      "line": 17.5,
-      "startAt": "2026-12-25T17:00:00-08:00",
+      "line": 23.5,
+      "startAt": "2026-12-29T17:00:00-08:00",
       "verification": "public",
-      "reason": "Thunder absences; editorial threshold may be stale; confirm minutes. Selectable offer and probability unverified.",
+      "reason": "Editorial reports expanded recent role; verify rotation and teammate availability. Selectable board and probability unverified.",
       "sources": [
         {
           "label": "PrizePicks editorial",
-          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-on-christmas-day-friday-december-25"
-        },
-        {
-          "label": "NBA injury report 01:15 ET",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-today-tuesday-december-29"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Jamal Murray",
-      "market": "points + assists",
-      "side": "PASS",
-      "line": 30.5,
-      "startAt": "2026-12-25T19:30:00-08:00",
-      "verification": "public",
-      "reason": "Editorial threshold; verify current role and line. Selectable offer and probability unverified.",
-      "sources": [
-        {
-          "label": "PrizePicks editorial",
-          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-on-christmas-day-friday-december-25"
-        },
-        {
-          "label": "NBA injury report 01:15 ET",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Shai Gilgeous-Alexander",
+      "player": "Nickeil Alexander-Walker",
       "market": "points",
       "side": "PASS",
-      "line": 32.5,
-      "startAt": "2026-12-25T17:00:00-08:00",
+      "line": 22.5,
+      "startAt": "2026-12-29T16:00:00-08:00",
       "verification": "public",
-      "reason": "Check usage redistribution and confirmed starters. Selectable offer and probability unverified.",
+      "reason": "Check redistributed shots with Jalen Johnson reported out. Selectable board and probability unverified.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report 01:15 ET",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-29&from=2026-12-29"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Isaiah Hartenstein",
+      "player": "Josh Giddey",
+      "market": "assists",
+      "side": "PASS",
+      "line": 8,
+      "startAt": "2026-12-29T16:00:00-08:00",
+      "verification": "public",
+      "reason": "Check potential assists and push risk. Selectable board and probability unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-29&from=2026-12-29"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Onyeka Okongwu",
       "market": "rebounds",
       "side": "PASS",
-      "line": 11.5,
-      "startAt": "2026-12-25T17:00:00-08:00",
+      "line": 7.5,
+      "startAt": "2026-12-29T16:00:00-08:00",
       "verification": "public",
-      "reason": "Check frontcourt rotation and rebound chances. Selectable offer and probability unverified.",
+      "reason": "Check frontcourt minutes; public snapshots disagree on threshold. Selectable board and probability unverified.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report 01:15 ET",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-29&from=2026-12-29"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Austin Reaves",
+      "player": "Dyson Daniels",
+      "market": "rebounds",
+      "side": "PASS",
+      "line": 8,
+      "startAt": "2026-12-29T16:00:00-08:00",
+      "verification": "public",
+      "reason": "Check rebound chances and role; integer threshold. Selectable board and probability unverified.",
+      "sources": [
+        {
+          "label": "PrizePicks public projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-29&from=2026-12-29"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Dyson Daniels",
       "market": "assists",
       "side": "PASS",
-      "line": 6.5,
-      "startAt": "2026-12-25T14:00:00-08:00",
+      "line": 6,
+      "startAt": "2026-12-29T16:00:00-08:00",
       "verification": "public",
-      "reason": "Check potential assists without Doncic. Selectable offer and probability unverified.",
+      "reason": "Check creation workload and teammate availability. Selectable board and probability unverified.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report 01:15 ET",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-29&from=2026-12-29"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Nikola Jokić",
+      "player": "Norman Powell",
       "market": "points",
       "side": "PASS",
-      "line": 24.5,
-      "startAt": "2026-12-25T19:30:00-08:00",
+      "line": 20.5,
+      "startAt": "2026-12-29T16:00:00-08:00",
       "verification": "public",
-      "reason": "Check matchup and current minutes. Selectable offer and probability unverified.",
+      "reason": "Check shot volume and confirmed rotation. Selectable board and probability unverified.",
       "sources": [
         {
           "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report 01:15 ET",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-29&from=2026-12-29"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Jamal Murray",
+      "player": "CJ McCollum",
+      "market": "rebounds",
+      "side": "PASS",
+      "line": 2.5,
+      "startAt": "2026-12-29T16:00:00-08:00",
+      "verification": "external",
+      "reason": "External LESS hypothesis; questionable calf, availability hold; no matched two-sided odds. Selectable board and probability unverified.",
+      "sources": [
+        {
+          "label": "PropsMint",
+          "url": "https://propsmint.com/picks/prizepicks/nba"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Brayden Burries",
       "market": "assists",
       "side": "PASS",
-      "line": 6.5,
-      "startAt": "2026-12-25T19:30:00-08:00",
-      "verification": "public",
-      "reason": "Check potential assists and teammate roles. Selectable offer and probability unverified.",
+      "line": 3.5,
+      "startAt": "2026-12-29T17:00:00-08:00",
+      "verification": "external",
+      "reason": "External MORE hypothesis; exact selectable offer and opposing price missing. Selectable board and probability unverified.",
       "sources": [
         {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report 01:15 ET",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+          "label": "PropsMint",
+          "url": "https://propsmint.com/picks/prizepicks/nba"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Stephen Curry",
-      "market": "points",
+      "player": "Damian Lillard",
+      "market": "first-quarter points",
       "side": "PASS",
-      "line": 27.5,
-      "startAt": "2026-12-25T19:30:00-08:00",
-      "verification": "public",
-      "reason": "Availability hold: reported questionable elbow. Selectable offer and probability unverified.",
+      "line": 3.5,
+      "startAt": "2026-12-29T19:00:00-08:00",
+      "verification": "external",
+      "reason": "External MORE hypothesis; some quoted books use different thresholds; verify participation. Selectable board and probability unverified.",
       "sources": [
         {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba"
-        },
-        {
-          "label": "NBA injury report 01:15 ET",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "LeBron James",
-      "market": "three-pointers made",
-      "side": "PASS",
-      "line": 1.5,
-      "startAt": "2026-12-25T14:00:00-08:00",
-      "verification": "public",
-      "reason": "Availability hold: probable back/sciatica; editorial threshold. Selectable offer and probability unverified.",
-      "sources": [
-        {
-          "label": "PrizePicks editorial",
-          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-on-christmas-day-friday-december-25"
-        },
-        {
-          "label": "NBA injury report 01:15 ET",
-          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-25_01_15AM.pdf"
+          "label": "PropsMint",
+          "url": "https://propsmint.com/picks/prizepicks/nba"
         }
       ],
       "hitProbability": null,
