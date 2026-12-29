@@ -1,3 +1,4 @@
+import {pregameClock,zonedTime} from "./pregame-clock.js";
 import {validPropStat} from "./propline-markets.js";
 import {recoveryEvidence} from "./nhl-recovery.js";
 import {auditEvidence} from "./evidence-audit.js";
@@ -175,7 +176,7 @@ function compare(rows) {
 // actual, and no settlement can precede or occur at its scheduled start.
 function validSettlement(row,grade,now) {
   if(!grade||!Number.isSafeInteger(grade.graded_at)||
-     !(Date.parse(row.event_start)<grade.graded_at&&grade.graded_at<=now))return false;
+     !(zonedTime(row.event_start)<grade.graded_at&&grade.graded_at<=now))return false;
   if(grade.result==="void")return grade.actual==null;
   if(!validPropStat(row.sport,row.market,grade.actual))return false;
   const expected=grade.actual===row.line?"push":(grade.actual>row.line)===(row.side==="MORE")?"win":"loss";
@@ -186,8 +187,7 @@ export function calibrationStudy(rows,now) {
   const first=new Map();
   for(const r of [...rows].sort((a,b)=>a.captured_at-b.captured_at||(a.rank??100)-(b.rank??100))) {
     if(r.tier!=="standard"||!r.sport||!r.event_id||!Number.isSafeInteger(r.captured_at)||
-       !(Date.parse(r.observed_at)<=r.captured_at&&r.captured_at-Date.parse(r.observed_at)<1800000&&
-       r.captured_at<Date.parse(r.event_start)&&r.captured_at<=now)||
+       !(pregameClock(r.observed_at,r.event_start,r.captured_at)&&r.captured_at-zonedTime(r.observed_at)<1800000&&r.captured_at<=now)||
        !Number.isFinite(r.p)||r.p<=0||r.p>=1||!Number.isInteger(r.books)||r.books<2||
        !Number.isFinite(r.line)||Math.abs(r.line%1)!==.5||!["MORE","LESS"].includes(r.side))continue;
     const key=JSON.stringify([r.sport,String(r.event_id)]);
@@ -278,9 +278,9 @@ export function report(rows,now,settledHistory=null){
  const prior=new Set(),validPrior=new Set(),valid=[];
  let rejected=0,disputed=0;
  for(const r of rows){
-   const game=JSON.stringify([r.sport,r.event_id]),tip=Date.parse(r.event_start);
+   const game=JSON.stringify([r.sport,r.event_id]);
    if(r.captured_at<start)prior.add(game);
-   if(!r.sport||!r.event_id||!Number.isSafeInteger(r.captured_at)||!(Date.parse(r.observed_at)<=r.captured_at&&r.captured_at<tip&&r.captured_at<=now)||
+   if(!r.sport||!r.event_id||!Number.isSafeInteger(r.captured_at)||!(pregameClock(r.observed_at,r.event_start,r.captured_at)&&r.captured_at<=now)||
       !(Number.isFinite(r.p)&&r.p>0&&r.p<1)||!Number.isFinite(r.line)||!["MORE","LESS"].includes(r.side)){rejected++;continue;}
    let result=r.result;
    if(result!=null&&!validSettlement(r,r,now)){
