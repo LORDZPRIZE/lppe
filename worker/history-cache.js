@@ -63,6 +63,16 @@ function rollingResearchWindows(samples,line,sport,log,club,now,allowExtend=true
     const team=clubKey(line.league,g.team_abbr);
     const t=typeof g.commence_time==="string" && /(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time)?Date.parse(g.commence_time):NaN;
     const id=String(g.event_id??"");
+    // An identified nonappearance with no usable clock cannot add a game,
+    // but it also cannot create a gap in played-game coverage. Keep the
+    // exact ID as a veto against fresh or retained played observations.
+    // Unknown identities and undated potentially played finals still
+    // invalidate the segment; never infer a missing date.
+    if(g.event_id&&!Number.isFinite(t)&&(g.did_not_play===true||g.played===false)){
+      if(priorIndex.has(id)||fresh.has(id))return invalidate();
+      dnp.add(id);
+      continue;
+    }
     if(team&&team!==clubKey(line.league,club)){
       // A different-club game is normally outside this rolling sample. An
       // explicit contradiction of an already retained event is different.

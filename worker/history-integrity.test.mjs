@@ -309,3 +309,21 @@ test("opponent conflicts withdraw a rolling 30-game sample rather than extending
  assert.equal(run([...games,{...games[0],opponent:"BOS"}]),undefined);
  assert.equal(samples.size,0);
 });
+
+test("an identified undated nonappearance cannot erase an otherwise exact rolling research sample",()=>{
+ const games=Array.from({length:30},(_,i)=>({...rows[0],event_id:String(i+1),
+   commence_time:new Date(now-(i+1)*86400000).toISOString()}));
+ const rolling=(samples,games)=>rollingRates(samples,line,sport,
+   {sport_key:sport,player_name:line.player,player_id:42,games},"BKN",now);
+ const dnp={...games[0],event_id:"unplayed",commence_time:null,played:false,stats:{}};
+ for(const order of [[...games.slice(0,10),dnp],[dnp,...games.slice(0,10)]]){
+   const samples=new Map();assert.equal(rolling(samples,games)?.n,30);
+   assert.equal(rolling(samples,order)?.n,30);
+ }
+ for(const bad of [{...dnp,event_id:games[0].event_id},{...dnp,event_id:games[20].event_id},
+   {...dnp,event_id:null},{...dnp,played:true}]){
+   const samples=new Map();assert.equal(rolling(samples,games)?.n,30);
+   assert.equal(rolling(samples,[bad,...games.slice(0,10)]),undefined);
+   assert.equal(rolling(samples,games.slice(0,10)),undefined);
+ }
+});
