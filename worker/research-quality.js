@@ -1,5 +1,6 @@
 // Cache-only research diagnostics, never an approval or ranking input.
 import {canonicalPropBook,independentBookPairs} from "./prop-evidence.js";
+import {pregameClock,zonedTime} from "./pregame-clock.js";
 import {validCalibrationFinal} from "./prop-validation.js";
 const minute=60000, day=86400000;
 const validP=p=>Number.isFinite(p)&&p>0&&p<1;
@@ -16,7 +17,7 @@ export function researchBookPairs(prices,side,at) {
   for(const quote of prices??[]) {
     if(!Array.isArray(quote)) continue;
     const [key,p,over,under,date]=quote;
-    const book=canonicalPropBook({bookmakerKey:key}), t=Date.parse(date);
+    const book=canonicalPropBook({bookmakerKey:key}), t=zonedTime(date);
     const a=odds(over),b=odds(under),total=a+b;
     if(!book||book==="prizepicks"||!validP(p)||!(t<=at&&at-t<30*minute)||!(total>=.98&&total<=1.25)) continue;
     const expected=side==="MORE"?a/total:b/total;
@@ -65,7 +66,7 @@ function eligible(r,now){
   return r.league&&r.market&&r.eventId&&r.playerId&&r.kind&&r.tier==="standard"&&r.line%1===.5&&
     ["MORE","LESS"].includes(r.side)&&
     Number.isSafeInteger(r.capturedAt)&&r.capturedAt<=now&&
-    Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart)&&
+    pregameClock(r.observedAt,r.eventStart,r.capturedAt)&&
     now-r.capturedAt<30*day;
 }
 export function researchQuality(rows,now) {

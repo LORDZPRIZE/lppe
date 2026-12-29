@@ -192,8 +192,20 @@ test("book research diagnostics require reproducible two-sided prices and a fres
   const p=(120/220)/(120/220+.5);
   const row={...o,capturedAt:now,gradedAt:now+2000000,result:'win',actual:14,consensus:.61,
     prices:[['fanduel',p,-120,100,iso(-500)],['draftkings',.99,-120,100,iso(-500)],
-      ['betmgm',p,-120,100,iso(-1800000)]]};
+      ['betmgm',p,-120,100,iso(-1800000)],['bet365',p,-120,100,iso(-500).slice(0,-1)]]};
   const groups=measurements([row],now+3000000);
   assert.ok(groups.some(g=>g.label==='Book · fanduel'));
-  assert.ok(!groups.some(g=>g.label==='Book · draftkings'||g.label==='Book · betmgm'));
+  assert.ok(!groups.some(g=>g.label==='Book · draftkings'||g.label==='Book · betmgm'||g.label==='Book · bet365'));
+});
+
+test("versioned rolling scores reject timezone-less pregame observations and event starts",async()=>{
+ const {pairedScores}=await import('./prop-performance.js');
+ const {replayThresholds}=await import('./pick-tracker.js');
+ const row={...o,modelVersion:"v3",capturedAt:now,gradedAt:now+2000000,consensus:.61,simChance:.8,result:"win",actual:14};
+ const rows=[row,{...row,eventId:"bad1",observedAt:row.observedAt.slice(0,-1)},
+  {...row,eventId:"bad2",eventStart:row.eventStart.slice(0,-1)}];
+ const at=now+3000000;
+ for(const g of [measurements(rows,at)[0].results[0],pairedScores(rows,at)[0],replayThresholds(rows,at)[0]]){
+  assert.equal(g.recorded,1);assert.equal(g.n,1);
+ }
 });

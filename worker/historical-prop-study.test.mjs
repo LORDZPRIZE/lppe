@@ -61,3 +61,13 @@ test("coverage endpoint reads old tracker data without provider access",async t=
   const data=await response.json();
   assert.deepEqual(data.checks,{});assert.equal(data.historicalCoverage.length,1);assert.equal(data.historicalCoverage[0].league,"NBA");
 });
+
+test("retained coverage and walk-forward reject ambiguous source clocks and grade times",()=>{
+ const valid=row(1);
+ const clockless=[row(2,{observedAt:row(2).observedAt.slice(0,-1)}),row(3,{eventStart:row(3).eventStart.slice(0,-1)})];
+ const invalidGrade=row(4,{gradedAt:String(row(4).gradedAt)});
+ const rows=[valid,...clockless,invalidGrade];
+ const coverage=historicalCoverage(rows,now)[0],study=walkForwardResearch(rows,now)[0];
+ assert.equal(coverage.exactSides,2);assert.equal(coverage.settled,1);
+ assert.equal(study.recorded,2);assert.equal(study.settled,1);
+});

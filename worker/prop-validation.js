@@ -1,4 +1,5 @@
 // Pure pregame research. No provider calls, and no writes to approval scores.
+import {pregameClock,zonedTime} from "./pregame-clock.js";
 import {validPropStat} from "./propline-markets.js";
 const avg=a=>a.reduce((sum,n)=>sum+n,0)/a.length;
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
@@ -71,10 +72,10 @@ export function validCalibrationFinal(r,now){
   return ["win","loss"].includes(r.result)&&["MORE","LESS"].includes(r.side)&&
     Number.isFinite(r.line)&&validPropStat(r.sport,r.market,r.actual)&&r.actual!==r.line&&
     r.result===((r.actual>r.line)===(r.side==="MORE")?"win":"loss")&&
-    Number.isSafeInteger(r.gradedAt)&&Date.parse(r.eventStart)<r.gradedAt&&r.gradedAt<=now;
+    Number.isSafeInteger(r.gradedAt)&&zonedTime(r.eventStart)<r.gradedAt&&r.gradedAt<=now;
 }
 const valid=(r,now)=>validCalibrationFinal(r,now)&&r.eventId&&
-  Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart)&&
+  pregameClock(r.observedAt,r.eventStart,r.capturedAt)&&
   Number.isFinite(r.consensus)&&r.consensus>0&&r.consensus<1;
 const loss=(p,y)=>-Math.log(y?p:1-p);
 const train=rows=>rows.length?rows.reduce((s,r)=>s+Number(r.result==="win")-r.consensus,0)/(rows.length+50):0;
@@ -85,7 +86,7 @@ const adjusted=(p,delta)=>clamp(p+clamp(delta,-.05,.05),.01,.99);
 export function validateHistory(rows,now) {
   const sets=new Map();
   for(const r of rows.filter(r=>r.eventId&&Number.isSafeInteger(r.capturedAt)&&Number.isFinite(r.consensus)&&r.consensus>0&&r.consensus<1&&
-    Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart)&&r.capturedAt<=now&&r.playerId&&["MORE","LESS"].includes(r.side)&&r.tier==="standard"&&Number.isFinite(r.line)&&r.line%1===.5&&r.period).sort((a,b)=>a.capturedAt-b.capturedAt)) {
+    pregameClock(r.observedAt,r.eventStart,r.capturedAt)&&r.capturedAt<=now&&r.playerId&&["MORE","LESS"].includes(r.side)&&r.tier==="standard"&&Number.isFinite(r.line)&&r.line%1===.5&&r.period).sort((a,b)=>a.capturedAt-b.capturedAt)) {
     const k=group(r);
     if(!sets.has(k)) sets.set(k,new Map());
     const events=sets.get(k);

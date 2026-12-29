@@ -1,14 +1,14 @@
 import {wilsonInterval} from "../fanduel-contest-metrics.js";
 import {validCalibrationFinal} from "./prop-validation.js";
 import {researchBookPairs} from "./research-quality.js";
-export const scoreEvidenceVersion="pregame-first-exact-final-v1";
+import {pregameClock} from "./pregame-clock.js";
+export const scoreEvidenceVersion="pregame-first-exact-final-v2";
 // Eligibility is determined without looking at eventual outcomes.
 export function scoreForecasts(rows,now) {
   return rows.filter(r=>r?.sport&&r.league&&r.eventId&&r.playerId&&r.market&&
     ["MORE","LESS"].includes(r.side)&&Number.isFinite(r.line)&&
     Number.isFinite(r.consensus)&&r.consensus>0&&r.consensus<1&&
-    Number.isSafeInteger(r.capturedAt)&&r.capturedAt<=now&&
-    Date.parse(r.observedAt)<=r.capturedAt&&r.capturedAt<Date.parse(r.eventStart))
+    r.capturedAt<=now&&pregameClock(r.observedAt,r.eventStart,r.capturedAt))
     .sort((a,b)=>a.capturedAt-b.capturedAt);
 }
 export const scoreEventKey=r=>JSON.stringify([r.sport,String(r.eventId)]);
@@ -62,9 +62,9 @@ export function measurements(rows,now) {
 export function firstPublications(rows) {
   const out=[];
   for(const parent of rows) {
-    const seen=new Set(),start=Date.parse(parent.eventStart);
+    const seen=new Set();
     for(const e of [parent,...(parent.editions??[])].sort((a,b)=>a.capturedAt-b.capturedAt)) {
-      if(seen.has(e.kind)||!(Date.parse(e.observedAt)<=e.capturedAt&&e.capturedAt<start)) continue;
+      if(seen.has(e.kind)||!pregameClock(e.observedAt,parent.eventStart,e.capturedAt)) continue;
       seen.add(e.kind);
       if(e===parent) out.push(parent);
       else out.push({...e,league:parent.league,market:parent.market,player:parent.player,eventId:parent.eventId,

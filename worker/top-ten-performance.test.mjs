@@ -87,3 +87,15 @@ test("Top Ten market accuracy excludes contradictory and future final statistics
  assert.equal(market.pending,3);assert.equal(market.n,1);
  assert.equal(groups[0].n,1);
 });
+
+test("Top Ten paper capture and rolling diagnostics require explicit source clock offsets",()=>{
+ const state={};
+ const bad=[{...offer,observedAt:offer.observedAt.slice(0,-1)},{...offer,eventStart:offer.eventStart.slice(0,-1)}];
+ captureTopTen(state,{topTen:bad},now);
+ assert.equal(state.topTenRows.length,0);
+ captureTopTen(state,{topTen:[offer]},now);
+ const gradedAt=now+21600000,valid={...state.topTenRows[0],result:"win",actual:3,gradedAt};
+ const rows=[valid,{...valid,eventId:"bad1",observedAt:bad[0].observedAt},{...valid,eventId:"bad2",eventStart:bad[1].eventStart}];
+ const all=topTenPerformance(rows,gradedAt)[0];
+ assert.equal(all.recorded,1);assert.equal(all.n,1);
+});
