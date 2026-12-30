@@ -31,3 +31,9 @@ Record ID/date, issue/checklist reference, baseline SHA, hypothesis, exact versi
 - Base `8d461cde73d8fc23459bba4a163b50fd532fd70c` (#494 verified). Existing direct NBA blocks + steals total could conflict with a single known component, or duplicate components could be discarded during settlement. Retained partial research also displayed contradictory totals.
 - Three red focused fixtures reproduced; three pass with shared complete/partial count and uniqueness checks, including valid direct totals, valid derived totals and independent blocks stats. No source calls, rank change or historical grade mutation. Existing CI and release verification required.
 - Cache-only grading baseline: 2,835 due, 2,204 graded, 631 pending, 76 overdue. No evidence this defect caused those outstanding grades. Require future actual final evidence and separate audit before certification. No measurable predictive gain claimed.
+
+## E-2026-12-30-05 — cached inactive roster veto (#7)
+
+- Base `11ceb6504f046a316f78d65fa16b973e9f9934c6` (#495 verified). Retained positive clearance could survive a newer exact cached inactive roster when the injury snapshot was absent; delivery and scheduled writer should revoke it. One red focused fixture and three green after the repair.
+- Require current exact player ID/name, game ID/time/date consistency, club and fresh team/explicit athlete clocks no older than clearance evidence. No grants, rank changes, extra provider requests or history mutations. Share at most one existing KV read per relevant cleared sport; no extra roster reads for uncleared delivery rows. Full CI and release verification pending.
+- Pre-release cache-only board at 10:30 PT: 3,855 offers, 180 two-book Standard sides, 26 history, zero confirmed and verified. No natural instance of the defect or measured prediction gain claimed. Next: scheduled full refresh and actual NBA/NHL positive availability evidence.
