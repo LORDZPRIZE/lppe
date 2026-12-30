@@ -440,3 +440,43 @@ test("player diagnostics and directional alternate tiers withhold invalid retain
   }
  }
 });
+
+test("newer usable checkpoints recover empty or invalid primary boards without provider reads",async()=>{
+ const offer={...l,side:"MORE",tier:"standard",blockers:["history_unverified"]};
+ const full=(checkedAt,offers=[])=>({checkedAt,offers,version:4});
+ const checkpoint=(checkedAt,offers=[offer])=>({...full(checkedAt,offers),incomplete:true});
+ const run=async(primary,partial)=>{
+  const reads=[];
+  const env={PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:{
+   get:async k=>{reads.push(k);return k==="free-board/v1"?primary:k==="free-board/partial-v1"?partial:null;}
+  }};
+  const feed=await combinedFeed(env,()=>assert.fail("no provider read"),now);
+  return {feed,reads};
+ };
+ const later=checkpoint(iso(-1000));
+ for(const primary of [full(iso(-300000)),full(iso(-300000),[{...offer,observedAt:iso(-1800000)}]),
+    full(iso(60000)),full("invalid"),full("2026-12-15T02:20:00+08:00")]){
+  const {feed}=await run(primary,later);
+  assert.equal(feed.status,"current");
+  assert.equal(feed.checkedAt,later.checkedAt);
+  assert.equal(feed.offers[0].observedAt,offer.observedAt);
+  assert.equal(feed.scheduledEvidence.supplementalStatus,"checkpoint");
+ }
+ const intact=await run(full(iso(-300000),[offer]),later);
+ assert.equal(intact.feed.scheduledEvidence.supplementalStatus,"published");
+ assert.ok(!intact.reads.includes("free-board/partial-v1"));
+ for(const partial of [checkpoint(iso(-600000)),checkpoint(iso(-300000)),
+   checkpoint(iso(-1000),[{...offer,observedAt:iso(-1800000)}]),checkpoint(iso(1000))]){
+  const {feed}=await run(full(iso(-300000)),partial);
+  assert.equal(feed.status,"empty");
+  assert.equal(feed.offers.length,0);
+  assert.equal(feed.checkedAt,iso(-300000));
+ }
+ const metadata=await run(full(iso(-1800000)),checkpoint(iso(-1000),[]));
+ assert.equal(metadata.feed.status,"empty");
+ assert.equal(metadata.feed.scheduledEvidence.supplementalStatus,"checkpoint");
+ assert.equal(metadata.feed.offers.length,0);
+ const unknown=await run(full(iso(60000)),null);
+ assert.equal(unknown.feed.status,"stale");
+ assert.equal(unknown.feed.checkedAt,undefined);
+});
