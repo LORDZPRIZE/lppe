@@ -222,18 +222,24 @@ export function parseSport(rows,leagueKey,now,relevantOnly=false) {
 // Join cached NBA prices only when both sources uniquely identify the
 // same home/away game. Never pool one-sided quotes across providers.
 export function supplementNBA(lines,quotes,cached,now) {
-  const key=(home,away,start)=>JSON.stringify([team(home),team(away),Date.parse(start)]);
+  const startTime=start=>typeof start==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(start)?Date.parse(start):NaN;
+  const key=(home,away,start)=>{
+    const clubs=[team(home),team(away)],at=startTime(start);
+    return clubs.every(Boolean)&&clubs[0]!==clubs[1]&&at>now?JSON.stringify([...clubs,at]):null;
+  };
   const games=new Map(),providers=new Map();
   for(const l of lines) {
-    if(!l.eventId||!l.team||!l.opponent||l.team===l.opponent||l.league!=="NBA") continue;
+    if(!l.eventId||l.league!=="NBA") continue;
     const k=key(l.team,l.opponent,l.eventStart);
+    if(!k)continue;
     if(!games.has(k)) games.set(k,new Map());
     games.get(k).set(String(l.eventId),l);
   }
-  // An existing book on another player/market must not suppress cached
-  // coverage. Never fill one half of a pair from another feed.
-  const exact=q=>JSON.stringify([String(q.eventId),canonicalPropBook(q),normal(q.player),q.market,q.line,q.period??"Full game"]);
-  const seen=new Set(quotes.filter(q=>q.player&&q.market&&Number.isFinite(q.line)).map(exact));
+  // A stale price or an exact market at a different tip cannot suppress
+  // current cached evidence. A fresh partial primary pair still owns its
+  // exact book/market/event; never fill its other half from another feed.
+  const exact=q=>JSON.stringify([String(q.eventId),startTime(q.eventStart),canonicalPropBook(q),normal(q.player),q.market,q.line,q.period??"Full game"]);
+  const seen=new Set(quotes.filter(q=>q.player&&q.market&&Number.isFinite(q.line)&&startTime(q.eventStart)>now&&fresh(q.updatedAt,now)).map(exact));
   const unknown=new Set(quotes.filter(q=>!q.player||!q.market||!Number.isFinite(q.line)).map(q=>JSON.stringify([String(q.eventId),canonicalPropBook(q)])));
   const extra=[];
   for(const q of cached??[]) {
@@ -241,7 +247,7 @@ export function supplementNBA(lines,quotes,cached,now) {
        !(Date.parse(q.eventStart)>now)||q.period && q.period!=="Full game"||
        !["draftkings","fanduel","betmgm","betrivers","betonlineag","bovada","hardrockbet","espnbet","ballybet","betparx"].includes(q.bookmakerKey)) continue;
     const k=key(q.homeTeam,q.awayTeam,q.eventStart);
-    if(games.get(k)?.size!==1) continue;
+    if(!k||games.get(k)?.size!==1) continue;
     if(!providers.has(k)) providers.set(k,new Set());
     providers.get(k).add(String(q.eventId));
     const [l]=games.get(k).values(),book=canonicalPropBook(q);
