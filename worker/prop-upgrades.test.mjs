@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {confirmed,priceIndex,consensus,historyCheck,historyValue,evaluate} from "./sport-checks.js";
+import {confirmed,priceIndex,consensus,historyCheck,evaluate} from "./sport-checks.js";
 import {supplementNBA} from "./free-board.js";
 import {contextEstimate,movement,rollingNBA} from "./prop-insights.js";
 import {roleScenarios} from "./prop-validation.js";
