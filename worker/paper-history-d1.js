@@ -67,7 +67,13 @@ export async function archivePaperSettlements(db,box,now,settle,pendingOnly=fals
   const {results=[]}=pendingOnly&&box.status==="final"
     ?await db.prepare(base+" AND result IS NULL AND player_id IN (SELECT value FROM json_each(?)) ORDER BY captured_at,prediction_key LIMIT 5000")
       .bind(...event,JSON.stringify(playerIds)).all()
-    :await db.prepare(base+" ORDER BY (result IS NULL) DESC,captured_at,prediction_key LIMIT 1024").bind(...event).all();
+    :box.status==="final"&&playerIds.length
+      // A final can contain only some athletes. Missing-athlete forecasts
+      // cannot settle from it and must not fill the bounded scan ahead of
+      // exact pending forecasts or corrections for athletes it does contain.
+      ?await db.prepare(base+" ORDER BY (player_id IN (SELECT value FROM json_each(?))) DESC,(result IS NULL) DESC,captured_at,prediction_key LIMIT 1024")
+        .bind(...event,JSON.stringify(playerIds)).all()
+      :await db.prepare(base+" ORDER BY (result IS NULL) DESC,captured_at,prediction_key LIMIT 1024").bind(...event).all();
   const blocked=new Set();
   let revision;
   if(retained&&results.length){
