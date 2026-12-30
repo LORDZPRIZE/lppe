@@ -364,3 +364,11 @@ test("a short exact history retry may improve a sibling market without reducing 
  assert.equal(unchanged.written.find(([id])=>id===key)[1].time,prior.time);
  assert.equal(unchanged.result.misses.history_short_retry_no_gain,1);
 });
+
+test("legacy lookup rotation without side metadata keeps its existing budget",async()=>{
+ const candidates=["a","b"].map((sport,i)=>({sport,line:{...l,id:undefined,sides:undefined,player:"P"+i},
+   price:{score:.61,until:now+30000,spread:.02},availability:{},offer:{books:2}}));
+ let calls=0;
+ const result=await enrich(candidates,{get:async()=>[],put:async()=>{}},async()=>{calls++;},now,1);
+ assert.equal(calls,1);assert.equal(result.calls,1);
+});
