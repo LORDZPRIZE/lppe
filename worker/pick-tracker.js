@@ -218,13 +218,58 @@ function applySettlement(row,box,now,grade=settle) {
 // Retained boxes are partial observations, not new corrections. Reconcile only
 // outstanding full-game forecasts with stable identities, including the frozen
 // confidence study. Existing grades remain authoritative.
+const cachedTrackerCandidates=(state,now)=>[...state.rows,...(state.topTenRows??[]),
+  ...(state.confidenceStudy?.events??[]).flatMap(e=>[e.baseline,e.challenger])]
+  .filter(row=>row?.playerId&&row.period==="Full game"&&["pending","unresolved"].includes(row.result)&&validTrackedEvent(row,now));
+// Keep one retained-box replay per slot. Prefer a box that can resolve an
+// exact outstanding tracker forecast, not just an event with some pending
+// rows. Reserve every fourth replay for the original archive rotation when
+// D1 is bound, since archive-only forecasts are not in the KV tracker.
+export function chooseRetainedReplay(state,games,now,archiveBound){
+  if(!games.length)return;
+  const cursor=Number.isSafeInteger(state.replayIndex)&&state.replayIndex>=0?state.replayIndex%games.length:0;
+  const turn=Number.isSafeInteger(state.replayPriorityTurn)&&state.replayPriorityTurn>=0?state.replayPriorityTurn%4:0;
+  if(archiveBound){
+    state.replayPriorityTurn=(turn+1)%4;
+    // Independent cursor prevents repeated KV-priority selections from
+    // starving an earlier archive-only game during reserved replay slots.
+    const archiveIndex=Number.isSafeInteger(state.archiveReplayIndex)&&state.archiveReplayIndex>=0
+      ?state.archiveReplayIndex%games.length:cursor;
+    state.archiveReplayIndex=archiveIndex;
+    if(turn===3){
+      state.archiveReplayIndex=(archiveIndex+1)%games.length;
+      return cachedFinal(games[archiveIndex],now);
+    }
+  }
+  let index=cursor,box;
+  const pending=new Map();
+  for(const row of cachedTrackerCandidates(state,now)){
+    const key=eventKey(row);
+    if(!pending.has(key))pending.set(key,[]);
+    pending.get(key).push(row);
+  }
+  for(let offset=0;offset<games.length;offset++){
+    const next=(cursor+offset)%games.length,game=games[next],rows=pending.get(game.key);
+    if(!rows?.length)continue;
+    const candidate=cachedFinal(game,now);
+    if(!candidate)continue;
+    const recoverable=rows.some(row=>{
+      // Probe a copy using the exact settlement policy; never alter the
+      // tracker or count a grade until the actual single replay.
+      const probe={...row,result:"pending"};
+      delete probe.gradedAt;delete probe.actual;delete probe.reason;
+      try{settle(probe,candidate,now);}catch{return false;}
+      return ["win","loss","push","void"].includes(probe.result)&&probe.gradedAt===now;
+    });
+    if(recoverable){index=next;box=candidate;break;}
+  }
+  state.replayIndex=(index+1)%games.length;
+  return box??cachedFinal(games[index],now);
+}
 function recoverCachedTrackers(state,box,now,grade=settle) {
   let count=0;
-  const candidates=[...state.rows,...(state.topTenRows??[]),
-    ...(state.confidenceStudy?.events??[]).flatMap(e=>[e.baseline,e.challenger])];
-  for(const row of candidates) {
-    if(!row?.playerId||row.period!=="Full game"||!["pending","unresolved"].includes(row.result)||
-       !validTrackedEvent(row,now)||row.sport!==box?.sport_key||String(row.eventId)!==String(box.id)||
+  for(const row of cachedTrackerCandidates(state,now)) {
+    if(row.sport!==box?.sport_key||String(row.eventId)!==String(box.id)||
        Date.parse(row.eventStart)!==Date.parse(box.commence_time))continue;
     applySettlement(row,box,now,grade);
     if(["win","loss","push","void"].includes(row.result))count++;
@@ -336,10 +381,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   // Retained KV tracker recovery does not depend on an optional D1 binding.
   // Keep the existing one-box replay and only archive to D1 when bound.
   if(grade&&!logRecovered&&!logUpdates.length&&retainedGames.length)try{
-    const games=retainedGames;
-    const index=(state.replayIndex??0)%games.length;
-    state.replayIndex=(index+1)%games.length;
-    const box=cachedFinal(games[index],now);
+    const box=chooseRetainedReplay(state,retainedGames,now,!!historyDb);
     if(box){
       cachedTrackerRecovered+=recoverCachedTrackers(state,box,now);
       if(historyDb)recovered=await archiveRetainedPaperSettlements(historyDb,box,now,settle);
