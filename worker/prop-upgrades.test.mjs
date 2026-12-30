@@ -212,7 +212,7 @@ test("current retained directional consensus cannot contradict its actual exact 
  }
 });
 
-import {historyValue} from "./sport-checks.js";
+import {historyValue,normal} from "./sport-checks.js";
 test("combined football yards never settle contradictory or explicitly malformed components",()=>{
  for(const [league,sport] of [["NFL","football_nfl"],["CFB","football_ncaaf"]]){
   for(const [market,total,parts] of [
@@ -280,4 +280,54 @@ test("retained final replay prioritizes a gradeable backlog without a provider l
  assert.equal(missing.result,"pending");
  assert.equal(snapshot.models.gradingQueue.cachedTrackerRecovered,1);
  assert.equal(snapshot.models.gradingQueue.attempted,false);
+});
+
+import {enrich} from "./history-cache.js";
+test("an unchanged short exact history response cannot hide a still-fresh longer older tail",async()=>{
+ const sport="basketball_nba";
+ const games=Array.from({length:20},(_,i)=>({event_id:"g"+i,commence_time:iso(-(i+1)*86400000),
+   team_abbr:"BOS",season_type:"regular",status:"final",stats:{points:15}}));
+ const log=games=>({sport_key:sport,player_id:l.playerId,player_name:l.player,games});
+ const old={time:now-7200000,log:log(games)};
+ const short={time:now-3600000,log:log(games.slice(0,5))};
+ const run=async(entries)=>{
+  const offer={...l,books:2,blockers:["history_unverified"]};
+  let saved;
+  const kv={get:async()=>entries,put:async(k,v)=>{saved=JSON.parse(v);}};
+  const c={sport,line:l,offer,price:{score:.6,spread:0,until:now+30000,prices:[{more:.6},{more:.6}]},
+    availability:{club:"BOS",until:now+30000}};
+  const result=await enrich([c],kv,()=>assert.fail("No provider lookup"),now,0);
+  assert.equal(result.calls,0);
+  return {offer,saved};
+ };
+ const key=id=>JSON.stringify([sport,id,l.playerId,normal(l.player)]);
+ for(const [a,b] of [["old","new"],["same","same"]]){
+  const entries=[[key(a),old],[key(b),short]];
+  for(const order of [entries,[...entries].reverse()]){
+   const {offer,saved}=await run(order);
+   assert.equal(offer.history.games,20);
+   assert.ok(offer.history.rates.some(w=>w.n===20));
+   assert.ok(saved.some(([id,v])=>id===key(a)&&v.time===old.time));
+  }
+ }
+ // A genuinely newer appearance or a removed interior game must not be
+ // silently hidden behind an older log, even when that log is longer.
+ const inserted={...games[0],event_id:"new-final",commence_time:iso(-10000000)};
+ for(const newer of [log([inserted,...games.slice(0,4)]),log([games[0],...games.slice(2,6)])]){
+  const {offer}=await run([[key("old"),old],[key("new"),{...short,log:newer}]]);
+  assert.equal(offer.history.games,5);
+ }
+ // A middle response may contain newer evidence absent from both the
+ // oldest and latest response; no order may select the older long tail.
+ const middle={time:now-5400000,log:log([inserted,...games.slice(0,4)])};
+ const three=[[key("old"),old],[key("middle"),middle],[key("new"),short]];
+ for(const entries of [three,[...three].reverse(),[three[1],three[0],three[2]]]){
+  const {offer}=await run(entries);
+  assert.equal(offer.history.games,5);
+ }
+ const disputed=await run([[key("old"),old],[key("new"),{...short,log:log([{...games[0],stats:{points:4}},...games.slice(1,5)])}]]);
+ assert.ok(disputed.offer.blockers.includes("conflicting_history"));
+ assert.equal(disputed.offer.history,undefined);
+ const expired=await run([[key("old"),{...old,time:now-21600000}],[key("new"),short]]);
+ assert.equal(expired.offer.history.games,5);
 });

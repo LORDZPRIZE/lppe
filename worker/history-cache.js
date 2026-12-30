@@ -9,6 +9,31 @@ const lookupKey=c=>playerKey(c.sport,c.line.playerId,c.line.player);
 const verifiedKey=log=>playerKey(log.sport_key,log.player_id,log.player_name);
 const validLog=(log,c)=>!log?.failure&&Array.isArray(log?.games)&&log.sport_key===c.sport&&
   normal(log.player_name)===normal(c.line.player)&&(!log.player_id||!c.line.playerId||String(log.player_id)===String(c.line.playerId));
+// A newer short sample may simply repeat an older still-fresh sample's
+// latest finals. Keep the older original log only if every newer row is
+// identical and every additional unique game is strictly earlier. Never
+// merge snapshots, infer an omitted game inside the newer window, or renew
+// the older sample's source clock.
+function unchangedOlderTail(older,newer){
+  const athlete=verifiedKey(older.log);
+  if(!athlete||athlete!==verifiedKey(newer.log)||!(older.time<newer.time)||
+     older.log.games.length>30||older.log.games.length<=newer.log.games.length||!newer.log.games.length)return false;
+  const index=(item)=>{
+    const rows=new Map();
+    for(const g of item.log.games){
+      const at=typeof g?.commence_time==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(g.commence_time)?Date.parse(g.commence_time):NaN;
+      if(!g?.event_id||g.status!=="final"||!["regular","postseason","play_in"].includes(g.season_type)||
+         !(at<item.time)||rows.has(String(g.event_id)))return;
+      rows.set(String(g.event_id),{at,signature:JSON.stringify(g)});
+    }
+    return rows;
+  };
+  const full=index(older),short=index(newer);
+  if(!full||!short)return false;
+  const first=Math.min(...Array.from(short.values(),v=>v.at));
+  return [...short].every(([id,row])=>full.get(id)?.signature===row.signature)&&
+    [...full].every(([id,row])=>short.has(id)||row.at<first);
+}
 // A non-improving exact retry may still contradict a retained final.
 // Do not keep the older result or use a disputed correction as new evidence.
 function contradictoryFinals(logs,line,sport,now) {
@@ -191,7 +216,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     }
     return next.time>old.time;
   };
-  const saved=new Map(),expiredExact=new Set(),exactCopies=new Map();
+  const saved=new Map(),expiredExact=new Set(),exactCopies=new Map(),exactItems=new Map();
   for(const [id,v] of entries) {
     if(id==="rolling" || id==="lookup-failures" || id==="short-retries" || !Number.isFinite(v.time)||v.time>now||!Array.isArray(v.log?.games))continue;
     let parts;
@@ -208,6 +233,8 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     if(athlete&&v.log.games.length&&athlete===verifiedKey(v.log)){
       if(!exactCopies.has(athlete))exactCopies.set(athlete,[]);
       exactCopies.get(athlete).push(v.log);
+      if(!exactItems.has(athlete))exactItems.set(athlete,[]);
+      exactItems.get(athlete).push({canonical,item:v});
     }
     if(preferred(v,saved.get(canonical),parts[2]))saved.set(canonical,v);
   }
@@ -220,6 +247,37 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     if(!Array.isArray(parts)||parts.length!==4)continue;
     const k=playerKey(parts[0],parts[2],parts[3]);
     if(k&&k===verifiedKey(item.log)&&preferred(item,players.get(k)))players.set(k,item);
+  }
+  // Each athlete may have many markets and sides. Cache the pairwise
+  // comparison for this scan instead of repeatedly serializing game rows.
+  const tailChecks=new WeakMap();
+  const olderTail=(older,newer)=>{
+    if(!(older.time<newer.time))return false;
+    if(!tailChecks.has(older))tailChecks.set(older,new WeakMap());
+    const checked=tailChecks.get(older);
+    if(!checked.has(newer))checked.set(newer,unchangedOlderTail(older,newer));
+    return checked.get(newer);
+  };
+  // Compare against all newer exact copies, not just one pair in map
+  // iteration order. An intermediate copy may contain a genuinely newer
+  // appearance that a later short response omitted. Preserve the tail only
+  // when every intervening copy is itself an unchanged, shorter prefix.
+  for(const [athlete,items] of exactItems){
+    const newest=players.get(athlete);
+    if(!newest)continue;
+    const alternatives=items.filter(({item})=>olderTail(item,newest)&&
+      items.every(({item:other})=>other.time<item.time||other===item||
+        other.time===item.time&&JSON.stringify(other.log.games)===JSON.stringify(item.log.games)||
+        olderTail(item,other)));
+    alternatives.sort((a,b)=>b.item.log.games.length-a.item.log.games.length||b.item.time-a.item.time||
+      a.canonical.localeCompare(b.canonical));
+    const chosen=alternatives[0];
+    if(chosen){
+      players.set(athlete,chosen.item);
+      // Canonical duplicate keys may already have discarded the original
+      // longer sample. Restore the exact item, never its newer clock.
+      saved.set(chosen.canonical,chosen.item);
+    }
   }
   let historyWithdrawn=false;
   const withdrawHistory=athlete=>{
@@ -237,7 +295,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
   const cached=c=>{
     const item=saved.get(identity(c));
     const shared=players.get(lookupKey(c));
-    if(item&&validLog(item.log,c))return shared&&preferred(shared,item,c.line.playerId)?shared:item;
+    if(item&&validLog(item.log,c))return shared&&(preferred(shared,item,c.line.playerId)||olderTail(shared,item))?shared:item;
     return shared;
   };
   const pool=candidates.filter(c=>Date.parse(c.line.eventStart)>now && day.format(Date.parse(c.line.eventStart))===day.format(now) && c.price.until>now && c.price.spread<=.1 &&
