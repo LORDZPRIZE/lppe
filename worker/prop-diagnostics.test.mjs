@@ -71,8 +71,11 @@ import {marketStrength} from "./prop-validation.js";
 import {contextEstimate} from "./prop-insights.js";
 test("search preserves side agreement and suppresses unknown prior counts",()=>{
   for(const side of ["MORE","LESS"]) {
-    const consensus=marketStrength({prices:[{more:.6},{more:.4},{more:.7}],score:side==="MORE"?.6:.4},side);
-    const [row]=diagnose({status:"current",offers:[{...o,side,consensus,priceMove:{delta:.02,oldAgree:1,oldBooks:2,at:iso(-1000)}}]},"A Player",now);
+    const prices=[{book:"fanduel",over:-150,under:150,more:.6},{book:"draftkings",over:150,under:-150,more:.4},
+      {book:"betmgm",over:-230,under:230,more:230/330}].map(q=>({...q,at:iso(-500)}));
+    const score=side==="MORE"?.6:.4,consensus=marketStrength({prices,score},side);
+    const [row]=diagnose({status:"current",offers:[{...o,side,consensus,books:prices.length,reference:score,quotes:prices,
+      priceMove:{delta:.02,oldAgree:1,oldBooks:2,at:iso(-1000)}}]},"A Player",now);
     assert.match(evidenceLines(row,now).join(" "),new RegExp("agreement 1/2 → "+(side==="MORE"?2:1)+"/3"));
     delete row.priceMove.oldAgree;
     assert.doesNotMatch(evidenceLines(row,now).join(" "),/undefined|agreement/);

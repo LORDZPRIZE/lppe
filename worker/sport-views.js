@@ -8,6 +8,9 @@ const validP=p=>Number.isFinite(p)&&p>0&&p<1;
 const validOdds=n=>Number.isFinite(n)&&Math.abs(n)>=100;
 const freshQuote=(q,now)=>q&&typeof q.book==="string"&&q.book&&q.book!=="prizepicks"&&
   validOdds(q.over)&&validOdds(q.under)&&validP(q.more)&&stamp(q.at)<=now&&now-stamp(q.at)<age;
+// Current directional evidence always requires actual retained pairs,
+// including alternate tiers. Preserve legacy unmarked-summary behavior.
+export const requiresRetainedPairs=o=>o.consensus?.directional===true||o.tier==="standard"&&Array.isArray(o.quotes);
 export function retainedPairs(o,now) {
   if(!Array.isArray(o.quotes)||!(o.quoteExpiry>now))return [];
   const rows=o.quotes.filter(q=>freshQuote(q,now)).map(q=>({...q,book:canonicalPropBook({bookmakerKey:q.book})}))

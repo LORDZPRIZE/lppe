@@ -1,5 +1,5 @@
 import {confidenceResearch,confidenceVersion} from "./confidence-study.js";
-import {marketBySport,compactSportRow,retainedPairs} from "./sport-views.js";
+import {marketBySport,compactSportRow,retainedPairs,requiresRetainedPairs} from "./sport-views.js";
 import {sourceCoverage} from "./research-quality.js";
 import {funnel,leaders,measuredClearance,measuredHistory} from "./prop-audit.js";
 import {applyAvailabilityVetoes,hasAvailabilityVeto,relationships} from "./board-review.js";
@@ -122,7 +122,7 @@ export function publishPicks(feed,now=Date.now()) {
     if(!nextEvent||time(o.eventStart)<time(nextEvent)) nextEvent=o.eventStart;
     return false;
   }) : []);
-  const unusableQuotes=new Set(offers.filter(o=>o.tier==="standard"&&(Array.isArray(o.quotes)||o.consensus?.directional===true)&&!retainedPairs(o,now).length));
+  const unusableQuotes=new Set(offers.filter(o=>requiresRetainedPairs(o)&&!retainedPairs(o,now).length));
   const currentPrice=o=>o.quoteExpiry>now&&!unusableQuotes.has(o);
   const blocked=new Set(["availability_hold","player_id_conflict","ambiguous_player","books_disagree","evidence_expired"]);
   const eligible=o=>Number.isFinite(o.score)&& !o.blockers?.length && !unusableQuotes.has(o) &&
