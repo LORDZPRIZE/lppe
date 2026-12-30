@@ -1473,16 +1473,22 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const kv=env.PRIZEPICKS_BOARD;
   let snapshot,primaryFailed=false;
   try {snapshot=await kv.get(key,"json");} catch {primaryFailed=true;}
-  // Avoid retaining two large fresh boards at once. The checkpoint is
-  // considered only after the full board expires or is missing.
-  if(!fresh(snapshot?.checkedAt,now)) {
-    const staleStamp=snapshot?.checkedAt;
-    // Expired offers cannot become current again. Keep diagnostic metadata
-    // but release the obsolete large offer array before loading a fallback.
-    if(snapshot?.offers) snapshot={...snapshot,receivedCount:snapshot.offers.length,offers:null};
+  const observedClock=at=>typeof at==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(at)&&Date.parse(at)<=now?Date.parse(at):NaN;
+  const liveOffer=o=>fresh(o?.observedAt,now)&&Date.parse(o.eventStart)>now;
+  const hasLiveOffers=board=>fresh(board?.checkedAt,now)&&Array.isArray(board.offers)&&board.offers.some(liveOffer);
+  // Prefer an intact full board with live offers. A fresh publication
+  // clock alone does not guarantee that its individual offers are current.
+  // A fresh primary with no live offers requires a usable replacement.
+  // For a stale/missing primary a fresh empty checkpoint still supplies
+  // collection provenance, without publishing any stale or missing offers.
+  if(!hasLiveOffers(snapshot)) {
+    const primaryAt=observedClock(snapshot?.checkedAt),primaryFresh=fresh(snapshot?.checkedAt,now);
+    // Release obsolete offers before loading the existing checkpoint.
+    if(Array.isArray(snapshot?.offers)) snapshot={...snapshot,receivedCount:snapshot.offers.length,offers:null};
     try {
       const partial=await kv.get(checkpointKey,"json");
-      if(fresh(partial?.checkedAt,now) && (!staleStamp||partial.checkedAt>staleStamp)) snapshot=partial;
+      if(fresh(partial?.checkedAt,now)&&(!primaryFresh||hasLiveOffers(partial))&&
+         (!Number.isFinite(primaryAt)||observedClock(partial.checkedAt)>primaryAt)) snapshot=partial;
     } catch { /* A checkpoint must never create a provider read. */ }
   }
   if(primaryFailed&&!snapshot&&!env.PRIZEPICKS_API_KEY) return {status:"unavailable",offers:[]};
@@ -1494,7 +1500,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const evidence=new Map((board?.evidence??[]).map(row=>[row.id,row]));
   const native=flatten(rows,rows.map(row=>evidence.get(row.id)),now);
   const live=fresh(snapshot?.checkedAt,now);
-  const supplemental=live&&Array.isArray(snapshot.offers)?snapshot.offers.filter(o=>fresh(o.observedAt,now) && Date.parse(o.eventStart)>now):[];
+  const supplemental=live&&Array.isArray(snapshot.offers)?snapshot.offers.filter(liveOffer):[];
   const lateNBA=live?await applyLateSupplementalNBA(env,snapshot,supplemental,now):null;
   await recheckRetainedAvailability(env,supplemental,now);
   const offers=[...native,...supplemental];
@@ -1529,8 +1535,8 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
     models={...models,walkForward:walkForwardResearch(recent,now)};
   }
   const retainedCoverage=Array.isArray(archive?.rows)?historicalCoverage([...firstPublications(archive.rows),...(archive.topTenRows??[])],now):(snapshot?.models?.scoreEvidenceVersion===scoreEvidenceVersion?snapshot?.historicalCoverage??[]:[]);
-  const nativeStamp=native.length?board.lastSuccessfulCheckAt:null;
-  const checkedAt=[nativeStamp,snapshot?.checkedAt].filter(Boolean).sort().at(-1);
+  const nativeStamp=native.length&&Number.isFinite(observedClock(board.lastSuccessfulCheckAt))?board.lastSuccessfulCheckAt:null;
+  const checkedAt=[nativeStamp,snapshot?.checkedAt].filter(at=>Number.isFinite(observedClock(at))).sort((a,b)=>observedClock(a)-observedClock(b)).at(-1);
   const receipt=latestScheduledEvidence(snapshot,archive?.lastScheduledEvidenceComparison,now);
   const scheduledEvidence=scheduledEvidenceStatus(snapshot,nativeStamp,receipt,models?.gradingQueue,now);
   const coreReports=Object.entries(snapshot?.reports??{}).filter(([k])=>!["soccer","tennis","mma","pga","motorsport","cricket"].includes(k)).map(([,v])=>v);
