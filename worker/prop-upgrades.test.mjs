@@ -131,3 +131,31 @@ test("legacy outcomes are withheld when the archive cannot be read",async()=>{
   for(const key of ["cutoffs","study","probabilityScores","quality","topTenPerformance","walkForward"]) assert.equal(feed.models[key],undefined);
   assert.deepEqual(feed.historicalCoverage,[]);
 });
+
+test("stale or wrong-tip primary prices cannot hide a fresh exact cached book",()=>{
+ const fd=cached.map(q=>({...q,league:"NBA",period:l.period,eventId:l.eventId,bookmakerKey:"fanduel"}));
+ for(const patch of [{updatedAt:iso(-1800000)},{eventStart:iso(3500000)},{updatedAt:iso(500)}]){
+  const unusable=cached.map(q=>({...q,league:"NBA",period:l.period,eventId:l.eventId,...patch}));
+  const primary=[...fd,...unusable],extra=supplementNBA([l],primary,cached,now);
+  assert.equal(extra.length,2);
+  assert.ok(extra.every(q=>q.updatedAt===cached[0].updatedAt&&q.eventStart===l.eventStart));
+  const result=consensus(l,priceIndex([...primary,...extra],now),now);
+  assert.deepEqual(result.prices.map(p=>p.book).sort(),["bovada","fanduel"]);
+  assert.ok(result.prices.every(p=>p.at===cached[0].updatedAt));
+ }
+ // Equivalent explicit offsets refer to the same tip; a fresh partial
+ // primary pair still prevents combining prices from different feeds.
+ const partial={...cached[0],eventId:l.eventId,period:l.period,eventStart:"2026-12-14T12:00:00-08:00"};
+ assert.equal(supplementNBA([l],[partial],cached,now).length,0);
+});
+test("cached NBA price join cannot upgrade an ambiguous local event clock",()=>{
+ const local=value=>{
+  const d=new Date(value),pad=n=>String(n).padStart(2,"0");
+  return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds());
+ };
+ const unzoned=local(Date.parse(l.eventStart));
+ assert.equal(supplementNBA([l],[],cached.map(q=>({...q,eventStart:unzoned})),now).length,0);
+ assert.equal(supplementNBA([{...l,eventStart:unzoned}],[],cached,now).length,0);
+ const offset=cached.map(q=>({...q,eventStart:"2026-12-14T12:00:00-08:00"}));
+ assert.equal(supplementNBA([l],[],offset,now).length,2);
+});
