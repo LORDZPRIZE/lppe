@@ -248,3 +248,36 @@ test("combined football yards never settle contradictory or explicitly malformed
   }
  }
 });
+
+import {track,chooseRetainedReplay} from "./pick-tracker.js";
+test("retained final replay prioritizes a gradeable backlog without a provider lookup",async()=>{
+ const start=now-8*3600000, eventStart=new Date(start).toISOString(),capturedAt=start-3600000;
+ const row={...l,sport:"basketball_nba",eventId:"wanted",eventStart,observedAt:new Date(capturedAt).toISOString(),
+  capturedAt,side:"MORE",tier:"standard",kind:"lean",consensus:.6,result:"pending"};
+ const cached=(eventId,values)=>({key:JSON.stringify([row.sport,eventId,start]),sport:row.sport,eventId,start,observed:now-1000,values});
+ // First cached box has no outstanding prediction; second has a final
+ // for the same game but lacks the selected athlete; third can grade.
+ const missing={...row,eventId:"missing",lastCheck:now-1000};
+ const state={rows:[row,missing],logReplayTurn:1,replayIndex:0,settledHistory:[
+  cached("unrelated",[["other","Other Player","points",12]]),
+  cached("missing",[["other","Other Player","points",12]]),
+  cached("wanted",[["p",l.player,"points",15]])
+ ]};
+ const probe={...state,replayPriorityTurn:3};
+ assert.equal(chooseRetainedReplay(probe,state.settledHistory,now,true).id,"unrelated");
+ assert.equal(probe.replayPriorityTurn,0);
+ assert.equal(chooseRetainedReplay(probe,state.settledHistory,now,true).id,"wanted");
+ probe.replayPriorityTurn=3;probe.replayIndex=0;
+ assert.equal(chooseRetainedReplay(probe,state.settledHistory,now,true).id,"missing");
+ assert.equal(row.result,"pending"); // selection alone must not settle
+
+ const kv={get:async key=>key==="prop-tracker/v1"?state:null,put:async()=>{}};
+ const snapshot={status:"current",checkedAt:iso(0),offers:[]};
+ let calls=0;
+ await track(kv,snapshot,async()=>{calls++;throw Error("No live lookup expected");},now,true);
+ assert.equal(calls,0);
+ assert.equal(row.result,"win");assert.equal(row.actual,15);
+ assert.equal(missing.result,"pending");
+ assert.equal(snapshot.models.gradingQueue.cachedTrackerRecovered,1);
+ assert.equal(snapshot.models.gradingQueue.attempted,false);
+});
