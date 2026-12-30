@@ -331,3 +331,36 @@ test("an unchanged short exact history response cannot hide a still-fresh longer
  const expired=await run([[key("old"),{...old,time:now-21600000}],[key("new"),short]]);
  assert.equal(expired.offer.history.games,5);
 });
+
+test("a short exact history retry may improve a sibling market without reducing the initiating market",async()=>{
+ const sport="basketball_nba",key=JSON.stringify([sport,l.eventId,l.playerId,normal(l.player)]);
+ const games=Array.from({length:10},(_,i)=>({event_id:"retry"+i,commence_time:iso(-(i+1)*86400000),
+   team_abbr:"BOS",season_type:"regular",status:"final",stats:i<5?{points:15,rebounds:12}:{rebounds:12}}));
+ const log=games=>({sport_key:sport,player_id:l.playerId,player_name:l.player,games});
+ const prior={time:now-3600000,log:log(games.slice(0,5))};
+ const run=async(replacement)=>{
+  let calls=0,written;
+  const kv={get:async()=>[[key,prior]],put:async(k,v)=>{written=JSON.parse(v);}};
+  const candidates=["Points","Rebounds"].map(market=>{
+   const line={...l,market},offer={...line,books:2,blockers:["history_unverified"]};
+   return {sport,line,offer,price:{score:.6,spread:0,until:now+30000,prices:[{more:.6},{more:.6}]},
+    availability:{club:"BOS",until:now+30000}};
+  });
+  const result=await enrich(candidates,kv,async()=>{calls++;return log(replacement);},now,1,{retryShort:true});
+  assert.equal(calls,1);assert.equal(result.calls,1);
+  return {result,written,offers:candidates.map(c=>c.offer)};
+ };
+ const gained=await run(games);
+ assert.equal(gained.offers[0].history.games,5);
+ assert.equal(gained.offers[1].history.games,10);
+ assert.equal(gained.written.find(([id])=>id===key)[1].time,now);
+ // More rebounds must never erase a valid points observation.
+ const lost=await run([{...games[0],stats:{rebounds:12}},...games.slice(1)]);
+ assert.equal(lost.offers[0].history.games,5);
+ assert.equal(lost.offers[1].history.games,5);
+ assert.equal(lost.written.find(([id])=>id===key)[1].time,prior.time);
+ assert.equal(lost.result.misses.history_short_retry_sibling_loss,1);
+ const unchanged=await run(games.slice(0,5));
+ assert.equal(unchanged.written.find(([id])=>id===key)[1].time,prior.time);
+ assert.equal(unchanged.result.misses.history_short_retry_no_gain,1);
+});
