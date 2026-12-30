@@ -309,21 +309,34 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     const k=lookupKey(c),l=c.line;
     if(!k)continue;
     if(!siblingLines.has(k))siblingLines.set(k,new Map());
-    siblingLines.get(k).set(JSON.stringify([l.market,l.period,!!l.expanded,String(l.eventId),l.eventStart,c.availability.club]),c);
+    siblingLines.get(k).set(JSON.stringify([l.market,l.period,!!l.expanded,l.sides?.[0]?.tier,String(l.eventId),l.eventStart,c.availability.club]),c);
   }
   const conflictingCopies=(logs,k,line,sport)=>[...(siblingLines.get(k)?.values()??[{line}])]
     .some(c=>contradictoryFinals(logs,c.line,sport,now));
   // An incomplete optional response may improve one market while removing
   // valid observations for another. Retain the original exact sample and
   // its age unless the replacement preserves every current sibling window.
-  const siblingLoss=(log,k)=>[...(siblingLines.get(k)?.values()??[])].some(c=>{
-    const prior=cached(c);
-    if(!prior||verifiedKey(prior.log)!==k)return false;
-    const old=historyCheck(c.line,prior.log,c.sport,now,c.availability.club);
-    const next=historyCheck(c.line,log,c.sport,now,c.availability.club);
-    return (next.games??0)<(old.games??0)||(next.consecutiveGames??0)<(old.consecutiveGames??0)||
-      (old.rates??[]).some(w=>!(next.rates??[]).some(v=>v.n===w.n));
-  });
+  const siblingChange=(log,k)=>{
+    let loss=false,gain=false;
+    for(const c of siblingLines.get(k)?.values()??[]){
+      if(!c.line.sides?.[0])continue;
+      const prior=cached(c);
+      if(!prior||verifiedKey(prior.log)!==k)continue;
+      const old=historyCheck(c.line,prior.log,c.sport,now,c.availability.club);
+      const next=historyCheck(c.line,log,c.sport,now,c.availability.club);
+      if((next.games??0)<(old.games??0)||(next.consecutiveGames??0)<(old.consecutiveGames??0)||
+        (old.rates??[]).some(w=>!(next.rates??[]).some(v=>v.n===w.n)))loss=true;
+      // The existing player-level retry can be materially better for
+      // another comparable Standard market even when the initiating
+      // market's sample does not change. Do not promote incompatible or
+      // conflicting research or accept a gain at another market's expense.
+      if(comparable(c)&&c.line.sides[0].tier==="standard"&&
+        !["conflicting_history","history_unavailable","player_id_conflict"].includes(next.reason)&&
+        ((next.games??0)>(old.games??0)||(next.consecutiveGames??0)>(old.consecutiveGames??0)||
+         (next.rates??[]).some(w=>!(old.rates??[]).some(v=>v.n===w.n))))gain=true;
+    }
+    return {loss,gain};
+  };
   // Spend scarce lookups on comparable standard lines first. A single
   // player log is still applied to every eligible market for that player.
   const comparable=c=>c.offer.books>=2 && !c.line.expanded && c.line.id &&
@@ -422,11 +435,15 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     const priorHistory=retryCandidate?historyCheck(line,item.log,sport,now,availability.club):null;
     const retrying=priorHistory?.reason==="insufficient_games"&&priorHistory.games<8||
       priorHistory?.reason==="incomplete_history_window";
-    const improves=log=>{
+    let retryBenefit;
+    const benefit=log=>{
+      if(retryBenefit)return retryBenefit;
       const next=historyCheck(line,log,sport,now,availability.club);
-      return (next.games??0)>priorHistory.games||
+      const siblings=siblingChange(log,shared);
+      return retryBenefit={loss:siblings.loss,gain:siblings.gain||
+        (next.games??0)>priorHistory.games||
         priorHistory.reason==="incomplete_history_window"&&
-        (next.consecutiveGames??0)>(priorHistory.consecutiveGames??0);
+        (next.consecutiveGames??0)>(priorHistory.consecutiveGames??0)};
     };
     const block=reason=>{
       offer.blockers=[...new Set([...(offer.blockers??[]).filter(b=>b!=="history_unverified"),reason])];
@@ -486,10 +503,10 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
         block("conflicting_history");
         continue;
       } else if(retrying && shared===verifiedKey(log)&&
-        improves(log)&&siblingLoss(log,shared)) {
+        benefit(log).gain&&benefit(log).loss) {
         misses.set("history_short_retry_sibling_loss",(misses.get("history_short_retry_sibling_loss")??0)+1);
       } else if(!retrying || shared===verifiedKey(log)&&
-         improves(log)) {
+         benefit(log).gain) {
         item={time:now,log};
         saved.set(id,item);
         if(shared&&shared===verifiedKey(log)&&preferred(item,players.get(shared)))players.set(shared,item);
