@@ -1478,14 +1478,17 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const hasLiveOffers=board=>fresh(board?.checkedAt,now)&&Array.isArray(board.offers)&&board.offers.some(liveOffer);
   // Prefer an intact full board with live offers. A fresh publication
   // clock alone does not guarantee that its individual offers are current.
-  // Only consider a newer, usable checkpoint when the primary has none.
+  // A fresh primary with no live offers requires a usable replacement.
+  // For a stale/missing primary a fresh empty checkpoint still supplies
+  // collection provenance, without publishing any stale or missing offers.
   if(!hasLiveOffers(snapshot)) {
-    const primaryAt=observedClock(snapshot?.checkedAt);
+    const primaryAt=observedClock(snapshot?.checkedAt),primaryFresh=fresh(snapshot?.checkedAt,now);
     // Release obsolete offers before loading the existing checkpoint.
     if(Array.isArray(snapshot?.offers)) snapshot={...snapshot,receivedCount:snapshot.offers.length,offers:null};
     try {
       const partial=await kv.get(checkpointKey,"json");
-      if(hasLiveOffers(partial)&&(!Number.isFinite(primaryAt)||observedClock(partial.checkedAt)>primaryAt)) snapshot=partial;
+      if(fresh(partial?.checkedAt,now)&&(!primaryFresh||hasLiveOffers(partial))&&
+         (!Number.isFinite(primaryAt)||observedClock(partial.checkedAt)>primaryAt)) snapshot=partial;
     } catch { /* A checkpoint must never create a provider read. */ }
   }
   if(primaryFailed&&!snapshot&&!env.PRIZEPICKS_API_KEY) return {status:"unavailable",offers:[]};
