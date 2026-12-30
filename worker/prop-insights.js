@@ -183,16 +183,23 @@ export async function rollingNBA(players,kv,now,code) {
 }
 
 export function gameReports(summary,game,now) {
-  if(String(summary.header?.id)!==String(game.id)||summary.header?.competitions?.[0]?.status?.type?.state!=="pre"||
-     !(Date.parse(game.date)>now)||!Array.isArray(summary.injuries)) return [];
+  const zoned=value=>typeof value==="string"&&/(?:Z|[+-]\d\d:\d\d)$/.test(value)&&Number.isFinite(Date.parse(value));
+  if(!game?.id||String(summary?.header?.id)!==String(game.id)||summary.header?.competitions?.[0]?.status?.type?.state!=="pre"||
+     !zoned(game.date)||!(Date.parse(game.date)>now)||!Array.isArray(summary.injuries)) return [];
   const rows=[];
   for(const group of summary.injuries) {
-    if(!group.team?.abbreviation||!Array.isArray(group.injuries)) continue;
+    if(!group?.team?.abbreviation||!Array.isArray(group.injuries)) continue;
     for(const r of group.injuries) {
-      const t=Date.parse(r.date);
-      if(!r.athlete?.displayName||!r.athlete.id||!r.status||!(t<=now&&now-t<1800000)) continue;
+      if(!r?.athlete?.displayName||!r.athlete.id||typeof r.status!=="string"||!r.status.trim()) continue;
+      // Keep exact adverse declarations with an unknown clock for the
+      // downstream exact athlete/game veto only. Never infer their time or
+      // allow them to establish positive availability. A known stale or
+      // future clock still cannot describe the current pregame report.
+      const known=zoned(r.date),t=known?Date.parse(r.date):NaN;
+      const adverse=/^(?:out|inactive|suspended|doubtful|questionable|gtd|day[\s-]+to[\s-]+day|game[\s-]+time decision)\b/i.test(r.status.trim());
+      if(known?!(t<=now&&now-t<1800000):!adverse) continue;
       rows.push({player:r.athlete.displayName,id:String(r.athlete.id),team:group.team.abbreviation,
-        eventStart:game.date,status:r.status,updatedAt:r.date});
+        eventStart:game.date,status:r.status,updatedAt:typeof r.date==="string"?r.date:null});
     }
   }
   return rows;
