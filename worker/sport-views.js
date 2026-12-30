@@ -22,7 +22,29 @@ export function retainedPairs(o,now) {
     identities.set(key,q);
   }
   const pairs=independentBookPairs(rows);
-  return pairs.length===o.consensus?.n?pairs:[];
+  if(pairs.length!==o.consensus?.n)return [];
+  // Current internal snapshots declare directional consensus. Re-derive
+  // their arithmetic from retained two-sided quotes before exposing the
+  // probabilities. Legacy feed rows without this marker keep their
+  // existing compatibility path; this does not promote them to verified.
+  if(o.consensus?.directional===true){
+    if(!pairs.length||!["MORE","LESS"].includes(o.side)||o.books!==pairs.length)return [];
+    const implied=n=>n>0?100/(100+n):-n/(100-n);
+    const close=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<=1e-9;
+    const values=[];
+    for(const q of pairs){
+      const over=implied(q.over),under=implied(q.under),total=over+under;
+      if(total<.98||total>1.25||!close(q.more,over/total)||o.quoteExpiry>stamp(q.at)+age)return [];
+      values.push(over/total);
+    }
+    values.sort((a,b)=>a-b);
+    const mid=Math.floor(values.length/2),more=(values[mid]+values[values.length-1-mid])/2;
+    const probability=o.side==="MORE"?more:1-more;
+    const agree=values.filter(p=>o.side==="MORE"?p>.5:p<.5).length;
+    if(!close(o.consensus.probability,probability)||!close(o.consensus.spread,values.at(-1)-values[0])||
+       o.consensus.agree!==agree||(o.reference!==undefined&&!close(o.reference,probability)))return [];
+  }
+  return pairs;
 }
 const key=o=>JSON.stringify([prizePicksLeague(o.league),stamp(o.eventStart),o.playerId??o.player,o.market,o.period,o.line]);
 export function compactSportRow(o,pairs,now,verified=false) {
