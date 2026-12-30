@@ -16,7 +16,7 @@ import {validateHistory,attachValidation,propModelVersion,validCalibrationFinal}
 // selection's first publication. Never reconstruct past lines from results.
 import {lastLines,compareModels} from "./board-review.js";
 import {audit,assists} from "./prop-insights.js";
-import {normal,statFor,historyValue,nhlScoringStats,validNhlScoring,nbaRelatedStats,validNbaComponents} from "./sport-checks.js";
+import {normal,statFor,historyValue,nhlScoringStats,validNhlScoring,nbaRelatedStats,validNbaComponents,footballYardageParts} from "./sport-checks.js";
 import {latestScheduledEvidence} from "./prop-audit.js";
 import {publishPicks} from "./prop-research-feed.js";
 import {paperRecoveryHorizon,paperForecastRows,archivePaperForecasts,archivePaperSettlements,archiveRetainedPaperSettlements,recoverFromGameLogs,settleCachedLog} from "./paper-history-d1.js";
@@ -132,12 +132,19 @@ export function settle(row,box,now) {
     if(components.every(a=>a.length===1 && Number.isSafeInteger(a[0].stat_value) && a[0].stat_value>=0))
       matches.push({stat_value:components[0][0].stat_value+components[1][0].stat_value});
   }
-  if(!matches.length && row.period==="Full game" && row.playerId && ["NFL","CFB"].includes(row.league)){
-    const parts=row.market==="Passing + rushing yards"?["passing_yards","rushing_yards"]:
-      row.market==="Rushing + receiving yards"?["rushing_yards","receiving_yards"]:[];
-    const components=parts.map(stat=>playerStats.filter(s=>s.stat_type===stat));
-    if(parts.length && components.every(a=>a.length===1 && Number.isSafeInteger(a[0].stat_value)))
-      matches.push({stat_value:components.reduce((n,a)=>n+a[0].stat_value,0)});
+  if(row.period==="Full game"&&["NFL","CFB"].includes(row.league)&&row.sport.startsWith("football_")){
+    const parts=footballYardageParts(statFor(row));
+    if(parts.length){
+      const components=parts.map(stat=>playerStats.filter(s=>s.stat_type===stat));
+      // Duplicates or malformed values must not disappear before the
+      // generic direct-total/derived-total comparison below.
+      if(components.some(a=>a.length>1||a.some(s=>!Number.isSafeInteger(s.stat_value))))return;
+      if(components.every(a=>a.length===1)){
+        const total=components.reduce((n,a)=>n+a[0].stat_value,0);
+        if(!Number.isSafeInteger(total)||matches.length===1&&matches[0].stat_value!==total)return;
+        if(!matches.length&&row.playerId)matches.push({stat_value:total});
+      }
+    }
   }
   let actual=matches.length===1?matches[0].stat_value:undefined;
   if(!matches.length && row.league==="NHL" && row.market==="Assists" && row.playerId) {
