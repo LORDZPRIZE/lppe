@@ -13,3 +13,9 @@ Public metadata only. Private inputs and raw standings remain in authorized priv
 ## Template for subsequent entries
 
 Record ID/date, issue/checklist reference, baseline SHA, hypothesis, exact versioned candidate, authorized source timestamps, pre-registered held-out slate/event selection, excluded/missing data, equal sample/entry counts, metrics (including ties), uncertainty, tests, decision (experimental/rejected/correctness release/validated promotion), PR/commit, production verification and next action. Never publish private player/contest exports or credentials.
+
+## E-2026-12-30-02 — live checkpoint recovery (#491)
+
+- Base: `a49556b0dab5b11ab4db70e3061d6d83bb2a298b`; previous candidate `f891dabcc6aae966da806a25fcc901be21eb3d32`. Correctness only; no ranking or provider budget change.
+- Red fixture: fresh but empty primary hid newer usable checkpoint. First full CI identified metadata-only fresh checkpoint provenance regression; corrected without removing stale/older/future guards. 40 focused tests passed in UTC/Pacific; six scheduled receipt tests passed; all original corrected PR workflows passed. Reapply exact source/test blobs to latest main, run combined CI before merge.
+- Baseline live 09:55 PT: 7,874 offers, 532 two-book, 391 history, 0 confirmed/verified; 3,710 archived exact sides and 2,453 graded win/loss. Production fresh recovery behavior remains unobserved; record release/verification in PR. Next: exact positive player availability and roster coverage.
