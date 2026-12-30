@@ -961,3 +961,22 @@ test("the immutable forecast archive rejects timezone-less source clocks instead
  assert.equal(JSON.parse(saved.quotes_json).length,1);
  d.sqlite.close();
 });
+
+test("live final prioritizes present athletes beyond the bounded scan and preserves corrections",async t=>{
+ const d=db(),at=now+7*3600000;
+ t.after(()=>d.sqlite.close());
+ for(let i=0;i<1030;i+=10){
+  const rows=Array.from({length:10},(_,j)=>({...offer,playerId:"absent-"+(i+j),player:"Absent Player "+(i+j)}));
+  assert.equal(await archivePaperForecasts(d,{topTen:rows},now),10);
+ }
+ assert.equal(await archivePaperForecasts(d,{topTen:[offer]},now+1000),1);
+ const diag={};
+ assert.equal(await archivePaperSettlements(d,final,at,settle,false,diag),1);
+ assert.equal(diag.pending,1024);assert.equal(diag.missingPlayer,1023);
+ assert.equal(d.sqlite.prepare("SELECT actual FROM pp_paper_latest_results WHERE player_id='p1'").get().actual,3);
+ const corrected={...final,stats:[{...final.stats[0],stat_value:1}]};
+ assert.equal(await archivePaperSettlements(d,corrected,at+1,settle),1);
+ assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE player_id='p1'").get().result,"loss");
+ assert.equal(d.sqlite.prepare("SELECT count(*) AS n FROM pp_paper_latest_results WHERE result IS NULL").get().n,1030);
+ assert.equal(d.sqlite.prepare("SELECT count(*) AS n FROM pp_paper_settlements").get().n,2);
+});
