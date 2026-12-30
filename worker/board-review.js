@@ -1,5 +1,6 @@
 import {normal,recordQuoteIdentity,freshQuoteIdentityIds} from "./sport-checks.js";
 import {independentBookPairs} from "./prop-evidence.js";
+import {retainedPairs,requiresRetainedPairs} from "./sport-views.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 const minute=60000;
 const market=o=>JSON.stringify([o.league,String(o.eventId),o.eventStart,normal(o.player),o.period,o.market]);
@@ -77,17 +78,20 @@ export function diagnose(feed,query,now) {
     .filter((o,i)=>i<30 || normal(o.player)===search).map(o=>{
       const {league,player,market,period,side,line,tier,observedAt,eventStart}=o;
       const reasons=new Set(o.blockers??[]);
+      const checkedPairs=requiresRetainedPairs(o)?retainedPairs(o,now):null;
+      const invalidPrices=checkedPairs!==null&&!checkedPairs.length;
+      if(invalidPrices) reasons.add("no_fresh_exact_quote");
       if(o.quoteExpiry<=now||o.expiresAt<=now||o.confirmedUntil<=now) reasons.add("evidence_expired");
       if(o.rosterIssue&&!(o.confirmedUntil>now)) reasons.add(o.rosterIssue);
       if(!Number.isFinite(o.score)&&!reasons.size) reasons.add("evidence_unavailable");
       const row={league,player,market,period,side,line,tier,observedAt,eventStart,reasons:[...reasons]};
-      if(o.quoteExpiry>now && o.consensus) {
+      if(!invalidPrices && o.quoteExpiry>now && o.consensus) {
         const {n,probability}=o.consensus;
         row.consensus={n,probability};
         if((o.consensus.directional||probability>.5)&&Number.isInteger(o.consensus.agree))
           row.consensus.agree=o.consensus.agree;
         row.quoteExpiry=o.quoteExpiry;
-        if(Array.isArray(o.quotes)) row.quotes=o.quotes;
+        if(Array.isArray(o.quotes)) row.quotes=checkedPairs??o.quotes;
       }
       for(const k of ["team","opponent","priceMove","firstPrice","simulation","empirical","volume","splits","workload","context","rosterIssue"])
         if(o[k]!==undefined) row[k]=o[k];
@@ -95,7 +99,7 @@ export function diagnose(feed,query,now) {
         row.confirmedUntil=o.confirmedUntil;
         if(o.clearance)row.clearance=o.clearance;
       }
-      if(o.expiresAt>now)row.expiresAt=o.expiresAt;
+      if(!invalidPrices&&o.expiresAt>now)row.expiresAt=o.expiresAt;
       if(o.history) row.history={games:o.history.games,hits:o.history.hits,rates:o.history.rates,stats:o.history.stats,forecast:o.history.forecast};
       // Reuse only the opposite side's observed counts at this exact line.
       // Ties never count as hits. Never infer approval from a past rate.
