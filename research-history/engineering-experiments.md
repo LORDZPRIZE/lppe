@@ -25,3 +25,9 @@ Record ID/date, issue/checklist reference, baseline SHA, hypothesis, exact versi
 - Base `c864ebee4074b530a1cde5f972f32249d94a1233` (#493 deployed). Correctness only; no price, rank, source, or freshness changes.
 - Red: two of three offline fixtures failed for repeated exact ID plus benign same-club alias and ignored cross-club ID-less alias. Green: all three passed, retaining adverse/competing-ID, inconsistent role and wrong-matchup vetoes. Existing regression suite must also pass.
 - Live pre-change: 09:45 PT board 7,874 offers, 532 two-book, 391 historical, zero confirmed/verified. Do not infer duplicate rows caused the observed live blockers. No measured accuracy improvement; CI, release and live verification tracked in PR. Next: inspect provider event coverage at scheduled refresh and reconcile final grading.
+
+## E-2026-12-30-04 — combined defensive total integrity (#25/#42/#43)
+
+- Base `8d461cde73d8fc23459bba4a163b50fd532fd70c` (#494 verified). Existing direct NBA blocks + steals total could conflict with a single known component, or duplicate components could be discarded during settlement. Retained partial research also displayed contradictory totals.
+- Three red focused fixtures reproduced; three pass with shared complete/partial count and uniqueness checks, including valid direct totals, valid derived totals and independent blocks stats. No source calls, rank change or historical grade mutation. Existing CI and release verification required.
+- Cache-only grading baseline: 2,835 due, 2,204 graded, 631 pending, 76 overdue. No evidence this defect caused those outstanding grades. Require future actual final evidence and separate audit before certification. No measurable predictive gain claimed.
