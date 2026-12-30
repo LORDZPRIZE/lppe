@@ -408,3 +408,35 @@ test("a later sibling retry updates previously assessed markets within the same 
  }
  assert.ok(!conflict.written.some(([id])=>id===key));
 });
+
+test("player diagnostics and directional alternate tiers withhold invalid retained exact prices",()=>{
+ const primary=["fanduel","draftkings"].flatMap(bookmakerKey=>cached.map(q=>({...q,league:l.league,
+   eventId:l.eventId,period:l.period,bookmakerKey})));
+ const price=consensus(l,priceIndex(primary,now),now);
+ const baseline={...l,side:"MORE",tier:"standard",books:price.prices.length,quotes:price.prices,
+   quoteExpiry:price.until,reference:price.score,consensus:marketStrength(price,"MORE"),
+   score:.61,confirmedUntil:now+30000,expiresAt:now+30000,blockers:[]};
+ const feed=o=>({status:"current",checkedAt:iso(0),offers:[o]});
+ for(const tier of ["standard","goblin","demon"]){
+  const o={...baseline,tier};
+  const valid=diagnose(feed(o),l.player,now)[0];
+  assert.equal(valid.consensus.probability,o.consensus.probability);
+  assert.equal(valid.quotes.length,2);
+  assert.equal(publishPicks(feed(o),now).topTenByTier[tier].length,1);
+  for(const invalid of [
+   {...o,consensus:{...o.consensus,probability:.99}},
+   {...o,quotes:o.quotes.map((q,i)=>i?{...q,at:iso(-1800000)}:q)},
+   {...o,quotes:undefined},
+   {...o,books:3},
+   {...o,quoteExpiry:now}
+  ]){
+   const r=diagnose(feed(invalid),l.player,now)[0];
+   assert.ok(r.reasons.includes("no_fresh_exact_quote"));
+   assert.equal(r.consensus,undefined);
+   assert.equal(r.quotes,undefined);
+   const board=publishPicks(feed(invalid),now);
+   assert.equal(board.topTenByTier[tier].length,0);
+   assert.equal(board.picks.length,0);
+  }
+ }
+});
