@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {confirmed,priceIndex,consensus,historyCheck,evaluate} from "./sport-checks.js";
+import {confirmed,priceIndex,consensus,historyCheck,historyValue,evaluate} from "./sport-checks.js";
 import {supplementNBA} from "./free-board.js";
 import {contextEstimate,movement,rollingNBA} from "./prop-insights.js";
 import {roleScenarios} from "./prop-validation.js";
 import {settle,replayThresholds} from "./pick-tracker.js";
+import {retainFinal,attachSettledHistory} from "./settled-history.js";
 import {researchTier} from "../verified-picks.js";
 import {publishPicks} from "./prop-research-feed.js";
 
@@ -505,6 +506,41 @@ test("adverse aliases and conflicting exact declarations still block clearance",
   assert.ok(!run([team([exact,{...exact,role:"bench"},alias])]).until);
   assert.equal(run([team([exact,{...exact,player_id:"other"},alias])]).reason,"player_id_conflict");
   assert.ok(!run([team([exact,{...exact}], "CHI")]).until);
+});
+
+}
+
+// Combined defensive stat integrity across live, history and retained replay.
+{
+
+const now=Date.parse("2026-12-30T18:00:00Z"),iso=ms=>new Date(now+ms).toISOString();
+const row={sport:"basketball_nba",league:"NBA",eventId:"e",eventStart:iso(-86400000),
+  capturedAt:now-90000000,player:"Test Player",playerId:"p",market:"Steals + Blocks",
+  period:"Full game",side:"MORE",line:2.5,result:"pending"};
+const box=stats=>({sport_key:row.sport,id:row.eventId,commence_time:row.eventStart,status:"final",
+  stats:stats.map(([stat_type,stat_value])=>({player_id:"p",player_name:row.player,stat_type,stat_value}))});
+const grade=stats=>{const r={...row};settle(r,box(stats),now);return r;};
+test("NBA combined defensive totals reject an impossible partial component across history and final grading",()=>{
+  for(const stats of [{blocks_steals:3,blocks:4},{blocks_steals:3,steals:4},{blocks_steals:3,blocks:-1},{blocks_steals:3,blocks:null}]){
+    assert.equal(historyValue({stats},row,row.sport),undefined);
+    assert.equal(grade(Object.entries(stats)).result,"pending");
+  }
+});
+test("NBA combined defensive totals hold duplicate components and preserve legitimate totals",()=>{
+  assert.equal(grade([["blocks_steals",3],["steals",1],["steals",2]]).result,"pending");
+  for(const stats of [{blocks_steals:3},{blocks_steals:3,blocks:1},{blocks_steals:3,blocks:1,steals:2},{blocks:1,steals:2}]){
+    assert.equal(historyValue({stats},row,row.sport),3);
+    assert.equal(grade(Object.entries(stats)).actual,3);
+  }
+});
+test("retained final research hides inconsistent combined counts without discarding independent stats",()=>{
+  const state={settledHistory:[]};
+  assert.equal(retainFinal(state,box([["blocks_steals",3],["blocks",4]]),row,now-1000),true);
+  const offer={...row,eventId:"next",eventStart:iso(3600000),observedAt:iso(-100),tier:"standard"};
+  const individual={...offer,market:"Blocks"};
+  attachSettledHistory(state,[offer,individual],now);
+  assert.equal(offer.settledHistory,undefined);
+  assert.equal(individual.settledHistory?.mean,4);
 });
 
 }
