@@ -418,6 +418,75 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     const item=cached(c),k=lookupKey(c);
     if(item&&k&&k===verifiedKey(item.log)&&item.log.games.length)defer(c,"spread_exceeds_history_limit");
   }
+  const assess=(c,item)=>{
+    const {offer,line,sport,price,availability}=c,shared=lookupKey(c);
+    const history=historyCheck(line,item.log,sport,now,availability.club);
+    // A player without lineup clearance can still have unambiguous
+    // historical team evidence. Require every final to agree on one
+    // matchup club. Never assign this club to availability or the model.
+    let researchClub=availability.club;
+    if(!researchClub && availability.reason==="availability_unverified" &&
+       ["NBA","NFL"].includes(line.league) && line.team && line.opponent) {
+      const clubs=new Set(item.log.games.filter(g=>g?.status==="final").map(g=>clubKey(line.league,g.team_abbr)));
+      const [only]=clubs;
+      if(only && clubs.size===1)
+        researchClub=[line.team,line.opponent].find(team=>clubKey(line.league,team)===only);
+    }
+    if(!researchClub&&availability.reason==="availability_unverified"&&line.league==="NHL"){
+      // The current odds parser may apply NBA aliases to team/opponent.
+      // Use raw hockey matchup labels when supplied. A complete one-club
+      // exact log can extend research windows only, not availability or
+      // the current-sample model. A mixed/unknown club is not proof.
+      const raw=Object.hasOwn(line,"homeName")||Object.hasOwn(line,"awayName");
+      const pair=(raw?[line.homeName,line.awayName]:[line.team,line.opponent]).map(c=>clubKey("NHL",c));
+      const clubs=new Set(item.log.games.filter(g=>g?.status==="final").map(g=>clubKey("NHL",g.team_abbr)));
+      const [only]=clubs;
+      if(pair.every(Boolean)&&pair[0]!==pair[1]&&clubs.size===1&&only&&pair.includes(only))
+        researchClub=only;
+    }
+    const canExtend=!!history.rates&&history.games>=5;
+    // Inspect exact newer evidence for withdrawals even when it does not
+    // have enough games to extend the rolling research sample.
+    // Even a mixed-club or incomplete-matchup log may carry exact
+    // contradictory evidence about an existing historical segment. Audit
+    // other prior clubs for withdrawal only; never seed or extend them
+    // based on a guessed club or assign them to availability.
+    if(shared&&shared===verifiedKey(item.log)){
+      const segment=segmentKey(sport,line.playerId,normal(line.player),line.period,statFor({...line,sport}));
+      for(const club of priorClubs.get(segment)??[])
+        if(club!==clubKey(line.league,researchClub))
+          rollingResearchWindows(samples,line,sport,item.log,club,now,false);
+    }
+    const extensions=rollingResearchWindows(samples,line,sport,item.log,researchClub,now,canExtend)??[];
+    if(canExtend)for(const window of extensions)if(!history.rates.some(w=>w.n===window.n))history.rates.push(window);
+    if(shared) {
+      if(!processed.has(shared))processed.set(shared,[]);
+      processed.get(shared).push({candidate:c,offer,original:{...offer},assessed:!!history.windows});
+    }
+    if(history.research) {
+      Object.assign(offer,history.research);
+      delete history.research;
+    }
+    offer.history=history;
+    if(history.windows) assessed++;
+    const evaluation=evaluate(line,price,availability,history,Date.now());
+    if(evaluation.blockers.length){delete offer.score;delete offer.expiresAt;}
+    Object.assign(offer,evaluation);
+  };
+  // A successful later retry must update earlier sibling offers before
+  // publication, using the same original offer, gates and accepted log.
+  // This neither schedules another lookup nor counts an offer twice.
+  const reassess=(shared,item)=>{
+    const previous=processed.get(shared);
+    if(!previous?.length)return;
+    processed.delete(shared);
+    for(const {candidate,offer,original,assessed:counted} of previous){
+      for(const k of Object.keys(offer))delete offer[k];
+      Object.assign(offer,original);
+      if(counted)assessed--;
+      assess(candidate,item);
+    }
+  };
   // Run cache-only sides last so they can reuse logs fetched by the same
   // scheduled scan, including logs for another market on the same player.
   for(const c of [...leading,...lookupEligible.filter(c=>!front.has(c)),...cacheOnly]) {
@@ -510,6 +579,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
         item={time:now,log};
         saved.set(id,item);
         if(shared&&shared===verifiedKey(log)&&preferred(item,players.get(shared)))players.set(shared,item);
+        if(retrying&&shared&&shared===verifiedKey(log))reassess(shared,item);
       } else {
         // No material improvement: preserve the previous exact sample and
         // its genuine source age. A short/anonymous result cannot renew it.
@@ -524,58 +594,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
       continue;
     }
     if(!seen.has(requestKey)) reused++;
-    const history=historyCheck(line,item.log,sport,now,availability.club);
-    // A player without lineup clearance can still have unambiguous
-    // historical team evidence. Require every final to agree on one
-    // matchup club. Never assign this club to availability or the model.
-    let researchClub=availability.club;
-    if(!researchClub && availability.reason==="availability_unverified" &&
-       ["NBA","NFL"].includes(line.league) && line.team && line.opponent) {
-      const clubs=new Set(item.log.games.filter(g=>g?.status==="final").map(g=>clubKey(line.league,g.team_abbr)));
-      const [only]=clubs;
-      if(only && clubs.size===1)
-        researchClub=[line.team,line.opponent].find(team=>clubKey(line.league,team)===only);
-    }
-    if(!researchClub&&availability.reason==="availability_unverified"&&line.league==="NHL"){
-      // The current odds parser may apply NBA aliases to team/opponent.
-      // Use raw hockey matchup labels when supplied. A complete one-club
-      // exact log can extend research windows only, not availability or
-      // the current-sample model. A mixed/unknown club is not proof.
-      const raw=Object.hasOwn(line,"homeName")||Object.hasOwn(line,"awayName");
-      const pair=(raw?[line.homeName,line.awayName]:[line.team,line.opponent]).map(c=>clubKey("NHL",c));
-      const clubs=new Set(item.log.games.filter(g=>g?.status==="final").map(g=>clubKey("NHL",g.team_abbr)));
-      const [only]=clubs;
-      if(pair.every(Boolean)&&pair[0]!==pair[1]&&clubs.size===1&&only&&pair.includes(only))
-        researchClub=only;
-    }
-    const canExtend=!!history.rates&&history.games>=5;
-    // Inspect exact newer evidence for withdrawals even when it does not
-    // have enough games to extend the rolling research sample.
-    // Even a mixed-club or incomplete-matchup log may carry exact
-    // contradictory evidence about an existing historical segment. Audit
-    // other prior clubs for withdrawal only; never seed or extend them
-    // based on a guessed club or assign them to availability.
-    if(shared&&shared===verifiedKey(item.log)){
-      const segment=segmentKey(sport,line.playerId,normal(line.player),line.period,statFor({...line,sport}));
-      for(const club of priorClubs.get(segment)??[])
-        if(club!==clubKey(line.league,researchClub))
-          rollingResearchWindows(samples,line,sport,item.log,club,now,false);
-    }
-    const extensions=rollingResearchWindows(samples,line,sport,item.log,researchClub,now,canExtend)??[];
-    if(canExtend)for(const window of extensions)if(!history.rates.some(w=>w.n===window.n))history.rates.push(window);
-    if(shared) {
-      if(!processed.has(shared))processed.set(shared,[]);
-      processed.get(shared).push({offer,original:{...offer},assessed:!!history.windows});
-    }
-    if(history.research) {
-      Object.assign(offer,history.research);
-      delete history.research;
-    }
-    offer.history=history;
-    if(history.windows) assessed++;
-    const evaluation=evaluate(line,price,availability,history,Date.now());
-    if(evaluation.blockers.length){delete offer.score;delete offer.expiresAt;}
-    Object.assign(offer,evaluation);
+    assess(c,item);
   }
   // Cache-only reassessment can supply a rolling segment for a new market.
   // Persist it only if values changed, without renewing any log timestamp.
