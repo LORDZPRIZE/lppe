@@ -240,7 +240,19 @@ export function supplementNBA(lines,quotes,cached,now) {
   // exact book/market/event; never fill its other half from another feed.
   const exact=q=>JSON.stringify([String(q.eventId),startTime(q.eventStart),canonicalPropBook(q),normal(q.player),q.market,q.line,q.period??"Full game"]);
   const seen=new Set(quotes.filter(q=>q.player&&q.market&&Number.isFinite(q.line)&&startTime(q.eventStart)>now&&fresh(q.updatedAt,now)).map(exact));
-  const unknown=new Set(quotes.filter(q=>!q.player||!q.market||!Number.isFinite(q.line)).map(q=>JSON.stringify([String(q.eventId),canonicalPropBook(q)])));
+  // Incomplete primary rows may own a current market, but only within
+  // their possible event scope. An explicit expired clock or different tip
+  // cannot veto a fresh cached pair. Unknown clocks remain conservative.
+  const unknown=new Map();
+  const bookEvent=q=>JSON.stringify([String(q.eventId),canonicalPropBook(q)]);
+  for(const q of quotes) {
+    if(q.player&&q.market&&Number.isFinite(q.line))continue;
+    const observed=startTime(q.updatedAt),tip=startTime(q.eventStart);
+    if(Number.isFinite(observed)&&now-observed>=1800000)continue;
+    const k=bookEvent(q);
+    if(!unknown.has(k))unknown.set(k,new Set());
+    unknown.get(k).add(Number.isFinite(tip)?tip:null);
+  }
   const extra=[];
   for(const q of cached??[]) {
     if(q.source!=="sportsbook"||!q.eventId||!q.homeTeam||!q.awayTeam||!fresh(q.updatedAt,now)||
@@ -252,7 +264,8 @@ export function supplementNBA(lines,quotes,cached,now) {
     providers.get(k).add(String(q.eventId));
     const [l]=games.get(k).values(),book=canonicalPropBook(q);
     const joined={...q,league:"NBA",period:"Full game",bookmakerKey:book,eventId:l.eventId,eventStart:l.eventStart};
-    if(unknown.has(JSON.stringify([String(l.eventId),book])) || seen.has(exact(joined))) continue;
+    const uncertain=unknown.get(bookEvent(joined));
+    if(uncertain?.has(null)||uncertain?.has(startTime(l.eventStart))||seen.has(exact(joined)))continue;
     extra.push([k,joined]);
   }
   return extra.filter(([k])=>providers.get(k).size===1).map(([,q])=>q);
