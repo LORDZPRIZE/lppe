@@ -457,6 +457,11 @@ export function validNbaComponents(stats,stat){
   }
   return true;
 }
+// Signed football yardage components share the same exact-total contract
+// in historical logs and final box settlement. Explicit invalid values are
+// not equivalent to absent components.
+export const footballYardageParts=stat=>stat==="pass_rush_yds"?["passing_yards","rushing_yards"]:
+  stat==="rush_reception_yds"?["rushing_yards","receiving_yards"]:[];
 export function historyValue(g,line,sport) {
   const stat=statFor({...line,sport}),stats=g?.stats;
   if(!stats||typeof stats!=="object")return;
@@ -494,8 +499,12 @@ export function historyValue(g,line,sport) {
     else if(sport==="hockey_nhl"&&stat==="points_nhl")derived=sum(["goals","assists"]);
     else if(sport.startsWith("basketball")&&stat==="points_rebounds_assists")derived=sum(["points","rebounds","assists"]);
     else if(sport.startsWith("basketball")&&stat==="blocks_steals")derived=sum(["blocks","steals"]);
-    else if(sport.startsWith("football")&&stat==="pass_rush_yds")derived=sum(["passing_yards","rushing_yards"],true);
-    else if(sport.startsWith("football")&&stat==="rush_reception_yds")derived=sum(["rushing_yards","receiving_yards"],true);
+    else if(sport.startsWith("football")&&footballYardageParts(stat).length){
+      const parts=footballYardageParts(stat);
+      if([stat,...parts].some(k=>Object.hasOwn(stats,k)&&!Number.isSafeInteger(stats[k])))return;
+      derived=sum(parts,true);
+      if(derived!==undefined&&!Number.isSafeInteger(derived))return;
+    }
   }
   const direct=stats[stat];
   if(direct!=null&&derived!=null&&direct!==derived)return;

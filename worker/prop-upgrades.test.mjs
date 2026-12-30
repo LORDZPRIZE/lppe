@@ -211,3 +211,40 @@ test("current retained directional consensus cannot contradict its actual exact 
    for(const list of [board.picks,board.research,board.topTen,board.confidenceView.rows])assert.equal(list.length,0);
  }
 });
+
+import {historyValue} from "./sport-checks.js";
+test("combined football yards never settle contradictory or explicitly malformed components",()=>{
+ for(const [league,sport] of [["NFL","football_nfl"],["CFB","football_ncaaf"]]){
+  for(const [market,total,parts] of [
+    ["Passing + rushing yards","pass_rush_yds",["passing_yards","rushing_yards"]],
+    ["Rushing + receiving yards","rush_reception_yds",["rushing_yards","receiving_yards"]]
+  ]){
+   const offer={...l,league,sport,market,side:"MORE",line:99.5,capturedAt:now,result:"pending"};
+   const stat=(stat_type,stat_value)=>({player_id:l.playerId,player_name:l.player,stat_type,stat_value});
+   const direct=stat(total,110),a=stat(parts[0],120),b=stat(parts[1],-10);
+   const grade=stats=>{
+    const row={...offer};
+    settle(row,{id:l.eventId,sport_key:sport,status:"final",commence_time:l.eventStart,stats},now+7200000);
+    return row;
+   };
+   for(const stats of [[direct,a,b],[a,b],[direct],[direct,a]]){
+    const row=grade(stats);assert.equal(row.result,"win");assert.equal(row.actual,110);
+   }
+   for(const stats of [[direct,a,b,stat(parts[1],-5)],[direct,a,b,b],[direct,a,stat(parts[1],null)],
+     [direct,a,stat(parts[1],1.5)],[direct,a,stat(parts[1],-5)],[a,b,b],[a],[stat(total,null),a,b]]){
+    const row=grade(stats);assert.equal(row.result,"pending");assert.equal(row.actual,undefined);
+    const cut=replayThresholds([{...row,consensus:.6}],now+7200000)[0];
+    assert.equal(cut.recorded,1);assert.equal(cut.n,0);
+   }
+   const validCut=replayThresholds([{...grade([direct,a,b]),consensus:.6}],now+7200000)[0];
+   assert.equal(validCut.recorded,1);assert.equal(validCut.n,1);assert.equal(validCut.wins,1);
+   const check=stats=>historyValue({stats},offer,sport);
+   assert.equal(check({[total]:110,[parts[0]]:120,[parts[1]]:-10}),110);
+   assert.equal(check({[parts[0]]:120,[parts[1]]:-10}),110);
+   assert.equal(check({[total]:110,[parts[0]]:120}),110);
+   for(const malformed of [null,undefined,1.5,"-10"])
+    assert.equal(check({[total]:110,[parts[0]]:120,[parts[1]]:malformed}),undefined);
+   assert.equal(check({[total]:null,[parts[0]]:120,[parts[1]]:-10}),undefined);
+  }
+ }
+});
