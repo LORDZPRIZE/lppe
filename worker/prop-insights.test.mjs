@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {audit,movement,defenses,contextEstimate,splits} from "./prop-insights.js";
 import {confirmed} from "./sport-checks.js";
+import {nbaExplicitGameClearance} from "./prop-evidence.js";
 import {batchSensitivity} from "../fanduel-optimizer.js";
 import {renderVerified} from "../verified-picks.js";
 const now=Date.parse("2026-12-12T17:00Z"),iso=t=>new Date(now+t).toISOString();
@@ -96,4 +97,43 @@ test("NBA rolling cache never fills a known internal gap or a newer missing game
     await rollingNBA([p],kv,now,String);
     assert.equal(p.rolling.length,sample[0]!==games[0]?0:sample[1]!==games[1]?1:14);
   }
+});
+
+const localClock=value=>{
+ const d=new Date(value),pad=n=>String(n).padStart(2,"0");
+ return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds());
+};
+test("NBA collector preserves exact adverse declarations with unknown clocks through independent clearance",()=>{
+ const start=o.eventStart, game={id:"7",date:start}, player={id:"1",player:"A",team:"BOS"};
+ const offer={eventId:"odds-7",playerId:"p1",player:"A",team:"BOS",opponent:"NYK",eventStart:start};
+ const active={date:iso(-1000),status:"Available",athlete:{id:"1",displayName:"A"}};
+ const summary={header:{id:"7",competitions:[{status:{type:{state:"pre"}}}]},injuries:[{team:{abbreviation:"BOS"},injuries:[active]}]};
+ const ctx={schedule:[{id:"7",start,teams:["BOS","NYK"]}],players:[player],availability:{reports:[]}};
+ assert.ok(nbaExplicitGameClearance(offer,{...ctx,gameReports:gameReports(summary,game,now)},now));
+ for(const date of [undefined,null,localClock(now-1000),"invalid"]){
+  const adverse={...active,date,status:"Questionable"};
+  summary.injuries[0].injuries=[active,adverse];
+  const rows=gameReports(summary,game,now);
+  assert.equal(rows.length,2);
+  assert.equal(rows[1].status,"Questionable");
+  assert.equal(nbaExplicitGameClearance(offer,{...ctx,gameReports:rows},now),null);
+  // Unknown-clock adverse rows are not transferable to another player.
+  assert.ok(nbaExplicitGameClearance(offer,{...ctx,gameReports:[rows[0],{...rows[1],id:"other",player:"Someone Else"}]},now));
+ }
+});
+test("NBA collector never accepts unknown-clock positives or non-exact game clocks",()=>{
+ const game={id:"7",date:o.eventStart},r={date:iso(-1000),status:"Available",athlete:{id:"1",displayName:"A"}};
+ const summary={header:{id:"7",competitions:[{status:{type:{state:"pre"}}}]},injuries:[{team:{abbreviation:"BOS"},injuries:[r]}]};
+ for(const date of [undefined,null,localClock(now-1000),"invalid"]){
+  r.date=date;
+  assert.deepEqual(gameReports(summary,game,now),[]);
+ }
+ r.status="Out";
+ for(const date of [iso(-1800000),iso(1000)]){
+  r.date=date;
+  assert.deepEqual(gameReports(summary,game,now),[]);
+ }
+ r.date=undefined;
+ assert.deepEqual(gameReports(summary,{...game,date:localClock(Date.parse(game.date))},now),[]);
+ assert.deepEqual(gameReports(summary,{...game,id:"other"},now),[]);
 });
