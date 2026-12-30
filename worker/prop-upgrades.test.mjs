@@ -159,3 +159,20 @@ test("cached NBA price join cannot upgrade an ambiguous local event clock",()=>{
  const offset=cached.map(q=>({...q,eventStart:"2026-12-14T12:00:00-08:00"}));
  assert.equal(supplementNBA([l],[],offset,now).length,2);
 });
+
+test("incomplete primary rows only block cached recovery when possibly current at the same tip",()=>{
+ const fd=cached.map(q=>({...q,league:"NBA",period:l.period,eventId:l.eventId,bookmakerKey:"fanduel"}));
+ const incomplete={eventId:l.eventId,bookmakerKey:"bovada",eventStart:l.eventStart,updatedAt:iso(-50)};
+ for(const patch of [{updatedAt:iso(-1800000)},{eventStart:iso(3500000)},{eventStart:iso(-1000)}]){
+  const primary=[...fd,{...incomplete,...patch}],extra=supplementNBA([l],primary,cached,now);
+  assert.equal(extra.length,2);
+  assert.deepEqual(consensus(l,priceIndex([...primary,...extra],now),now).prices.map(p=>p.book).sort(),["bovada","fanduel"]);
+ }
+ for(const patch of [{},{eventStart:undefined},{updatedAt:undefined},{updatedAt:iso(500)},
+   {eventStart:"2026-12-14T12:00:00-08:00"},{eventStart:"2026-12-14T20:00:00"},
+   {updatedAt:"2026-12-14T18:00:00"}]){
+  assert.equal(supplementNBA([l],[...fd,{...incomplete,...patch}],cached,now).length,0);
+ }
+ // A different book's incomplete current observation cannot suppress this pair.
+ assert.equal(supplementNBA([l],[...fd,{...incomplete,bookmakerKey:"draftkings"}],cached,now).length,2);
+});
