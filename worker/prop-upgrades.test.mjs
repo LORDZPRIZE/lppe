@@ -472,6 +472,10 @@ test("newer usable checkpoints recover empty or invalid primary boards without p
   assert.equal(feed.offers.length,0);
   assert.equal(feed.checkedAt,iso(-300000));
  }
+ const metadata=await run(full(iso(-1800000)),checkpoint(iso(-1000),[]));
+ assert.equal(metadata.feed.status,"empty");
+ assert.equal(metadata.feed.scheduledEvidence.supplementalStatus,"checkpoint");
+ assert.equal(metadata.feed.offers.length,0);
  const unknown=await run(full(iso(60000)),null);
  assert.equal(unknown.feed.status,"stale");
  assert.equal(unknown.feed.checkedAt,undefined);
