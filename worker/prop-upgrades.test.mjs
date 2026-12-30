@@ -176,3 +176,38 @@ test("incomplete primary rows only block cached recovery when possibly current a
  // A different book's incomplete current observation cannot suppress this pair.
  assert.equal(supplementNBA([l],[...fd,{...incomplete,bookmakerKey:"draftkings"}],cached,now).length,2);
 });
+
+import {retainedPairs,entryPool} from "./sport-views.js";
+import {marketStrength} from "./prop-validation.js";
+test("current retained directional consensus cannot contradict its actual exact book prices",()=>{
+ const primary=["fanduel","draftkings"].flatMap(bookmakerKey=>cached.map(q=>({...q,league:l.league,
+   eventId:l.eventId,period:l.period,bookmakerKey})));
+ const price=consensus(l,priceIndex(primary,now),now);
+ const o={...l,side:"MORE",tier:"standard",books:price.prices.length,quotes:price.prices,
+   quoteExpiry:price.until,reference:price.score,consensus:marketStrength(price,"MORE"),
+   score:.61,confirmedUntil:now+30000,expiresAt:now+30000,blockers:[]};
+ const feed=o=>({status:"current",checkedAt:iso(0),offers:[o]});
+ assert.equal(retainedPairs(o,now).length,2);
+ assert.equal(entryPool(feed(o),now).length,1);
+ assert.equal(publishPicks(feed(o),now).picks.length,1);
+ const less={...o,side:"LESS",reference:1-price.score,consensus:marketStrength({...price,score:1-price.score},"LESS")};
+ assert.equal(retainedPairs(less,now).length,2);
+ const bad=[
+   {...o,quotes:o.quotes.map(q=>({...q,more:.99}))},
+   {...o,quotes:o.quotes.map(q=>({...q,over:-1000,under:-1000,more:.5}))},
+   {...o,consensus:{...o.consensus,probability:.99}},
+   {...o,consensus:{...o.consensus,spread:.01}},
+   {...o,consensus:{...o.consensus,agree:1}},
+   {...o,side:"LESS"},
+   {...o,books:3},
+   {...o,quoteExpiry:o.quoteExpiry+1},
+   {...o,reference:.99},
+   {...o,quotes:undefined}
+ ];
+ for(const row of bad){
+   assert.equal(retainedPairs(row,now).length,0);
+   assert.equal(entryPool(feed(row),now).length,0);
+   const board=publishPicks(feed(row),now);
+   for(const list of [board.picks,board.research,board.topTen,board.confidenceView.rows])assert.equal(list.length,0);
+ }
+});
