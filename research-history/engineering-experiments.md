@@ -19,3 +19,9 @@ Record ID/date, issue/checklist reference, baseline SHA, hypothesis, exact versi
 - Base: `a49556b0dab5b11ab4db70e3061d6d83bb2a298b`; previous candidate `f891dabcc6aae966da806a25fcc901be21eb3d32`. Correctness only; no ranking or provider budget change.
 - Red fixture: fresh but empty primary hid newer usable checkpoint. First full CI identified metadata-only fresh checkpoint provenance regression; corrected without removing stale/older/future guards. 40 focused tests passed in UTC/Pacific; six scheduled receipt tests passed; all original corrected PR workflows passed. Reapply exact source/test blobs to latest main, run combined CI before merge.
 - Baseline live 09:55 PT: 7,874 offers, 532 two-book, 391 history, 0 confirmed/verified; 3,710 archived exact sides and 2,453 graded win/loss. Production fresh recovery behavior remains unobserved; record release/verification in PR. Next: exact positive player availability and roster coverage.
+
+## E-2026-12-30-03 — exact roster aliases (#7)
+
+- Base `c864ebee4074b530a1cde5f972f32249d94a1233` (#493 deployed). Correctness only; no price, rank, source, or freshness changes.
+- Red: two of three offline fixtures failed for repeated exact ID plus benign same-club alias and ignored cross-club ID-less alias. Green: all three passed, retaining adverse/competing-ID, inconsistent role and wrong-matchup vetoes. Existing regression suite must also pass.
+- Live pre-change: 09:45 PT board 7,874 offers, 532 two-book, 391 historical, zero confirmed/verified. Do not infer duplicate rows caused the observed live blockers. No measured accuracy improvement; CI, release and live verification tracked in PR. Next: inspect provider event coverage at scheduled refresh and reconcile final grading.

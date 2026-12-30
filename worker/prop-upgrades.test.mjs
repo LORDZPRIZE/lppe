@@ -480,3 +480,31 @@ test("newer usable checkpoints recover empty or invalid primary boards without p
  assert.equal(unknown.feed.status,"stale");
  assert.equal(unknown.feed.checkedAt,undefined);
 });
+
+// Exact roster alias regression fixtures.
+{
+
+const now=Date.parse("2026-12-30T18:00:00Z"),iso=ms=>new Date(now+ms).toISOString();
+const line={league:"NBA",player:"Test Player",playerId:"p",eventId:"e",team:"BOS",opponent:"MIA",
+  eventStart:iso(3600000),market:"Points"};
+const exact={player_name:line.player,player_id:"p",status:"confirmed",role:"starter"};
+const alias={player_name:line.player,status:"expected"};
+const team=(players,team_abbr="BOS")=>({team_abbr,status:"confirmed",updated_at:iso(-1000),players});
+const run=(teams)=>confirmed(line,{games:[{event_id:"e",teams}]},
+  {status:"ok",observedAt:iso(-100),records:[]},now);
+test("identical exact-ID rows with a benign same-club ID-less alias retain exact confirmation",()=>{
+  assert.ok(run([team([exact])]).until);
+  assert.equal(run([team([exact,{...exact},alias])]).until,run([team([exact])]).until);
+});
+test("a wrong-club ID-less alias cannot be silently discarded",()=>{
+  for(const rows of [[exact],[exact,{...exact}]])
+    assert.equal(run([team(rows),team([alias],"MIA")]).reason,"player_id_conflict");
+});
+test("adverse aliases and conflicting exact declarations still block clearance",()=>{
+  assert.equal(run([team([exact,{...exact},{...alias,status:"out"}])]).reason,"availability_hold");
+  assert.ok(!run([team([exact,{...exact,role:"bench"},alias])]).until);
+  assert.equal(run([team([exact,{...exact,player_id:"other"},alias])]).reason,"player_id_conflict");
+  assert.ok(!run([team([exact,{...exact}], "CHI")]).until);
+});
+
+}

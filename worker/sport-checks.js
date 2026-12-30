@@ -313,12 +313,17 @@ export function confirmed(line,roster,injuries,now,{officialGameStart=null}={}) 
   // ID-less duplicates do not outweigh an exact match, but their holds still apply.
   if(exact.length && entries.some(({player})=>String(player.player_id??"").trim() &&
      String(player.player_id)!==String(line.playerId))) return {reason:"player_id_conflict"};
-  // Providers can repeat the same lineup row in a payload.
-  // Collapse only identical, exact-ID declarations; disagreeing
-  // clubs, roles, statuses, timestamps or other same-name IDs stay ambiguous.
+  // An ID-less same-name alias may not contradict the exact player's club.
+  // Adverse aliases were already checked; benign aliases never establish clearance.
+  if(exact.length && entries.some(({team,player})=>!String(player.player_id??"").trim() &&
+     String(team.team_abbr??"").trim() && !sameClub(line.league,team.team_abbr,exact[0].team.team_abbr)))
+    return {reason:"player_id_conflict",detail:"roster_club_conflict"};
+  // Providers can repeat the same exact-ID row alongside a benign ID-less alias.
+  // Collapse only identical exact-ID declarations; disagreeing clubs, roles,
+  // statuses, timestamps or other same-name IDs stay ambiguous.
   // Expected rows still need independent positive evidence below.
   // The adverse, event-time and identity checks above still run on every row.
-  if(exact.length>1 && exact.length===entries.length) {
+  if(exact.length>1) {
     const first=exact[0], at=rosterClock(first.team,first.player,now,first.checkedAt);
     if(["expected","confirmed"].includes(first.team.status) && ["expected","confirmed"].includes(first.player.status) &&
        Number.isFinite(at) && exact.every(({team,player,checkedAt})=>
