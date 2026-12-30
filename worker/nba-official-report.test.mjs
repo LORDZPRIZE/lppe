@@ -245,3 +245,39 @@ test("failed Pages report receipts distinguish upstream transport and invalid do
    assert.equal(diagnostic.attempts[1].relayFailure,undefined);
  }
 });
+
+test("transient HTTP server failures retry the same official NBA edition within the existing budget",async()=>{
+ const primary=officialReportLocation(at).url;
+ for(const status of [500,502,503,504]){
+  for(const relayOrigin of [undefined,"https://pages.example"]){
+   const calls=[];let diagnostic;
+   const report=await loadOfficialNBAReport(now,{relayOrigin,read:async url=>{
+    calls.push(url);
+    return calls.length===1?new Response(null,{status}):new Response(pdf(),{headers:{"content-type":"application/pdf"}});
+   },onDiagnostic:d=>{diagnostic=d;}});
+   assert.deepEqual(calls,[primary,relayOrigin?relayOrigin+"/api/nba/model?part=injury-report&edition="+at:primary.replace("ak-static.cms.nba.com","official.nba.com")]);
+   assert.deepEqual(diagnostic.attempts.map(a=>a.status),["http_error","observed"]);
+   assert.equal(diagnostic.attempts[0].httpStatus,status);
+   assert.equal(report.publishedAt,new Date(at).toISOString());
+   assert.equal(officialGameReports(offer,game,athlete,report,now)[0].status,"Available");
+  }
+ }
+});
+test("HTTP recovery respects rate limits, Retry-After and the two-attempt ceiling",async()=>{
+ for(const [status,headers] of [[401,{}],[403,{}],[429,{}],[503,{"retry-after":"90"}]]){
+  let calls=0;
+  assert.equal(await loadOfficialNBAReport(now,{read:async()=>{calls++;return new Response(null,{status,headers});}}),null);
+  assert.equal(calls,1);
+ }
+ for(const statuses of [[503,503],[404,503],[503,404]]){
+  const calls=[];let diagnostic;
+  assert.equal(await loadOfficialNBAReport(now,{read:async url=>{calls.push(url);return new Response(null,{status:statuses[calls.length-1]});},onDiagnostic:d=>{diagnostic=d;}}),null);
+  assert.equal(calls.length,2);
+  assert.equal(diagnostic.attempts.length,2);
+ }
+ let calls=0;
+ const report=await loadOfficialNBAReport(now,{read:async()=>{calls++;return calls===1?new Response(null,{status:502}):new Response("not a pdf",{headers:{"content-type":"application/pdf"}});}});
+ assert.equal(report,null);
+ assert.equal(calls,2);
+});
+
