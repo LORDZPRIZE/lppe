@@ -309,7 +309,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
     const k=lookupKey(c),l=c.line;
     if(!k)continue;
     if(!siblingLines.has(k))siblingLines.set(k,new Map());
-    siblingLines.get(k).set(JSON.stringify([l.market,l.period,!!l.expanded,l.sides[0].tier,String(l.eventId),l.eventStart,c.availability.club]),c);
+    siblingLines.get(k).set(JSON.stringify([l.market,l.period,!!l.expanded,l.sides?.[0]?.tier,String(l.eventId),l.eventStart,c.availability.club]),c);
   }
   const conflictingCopies=(logs,k,line,sport)=>[...(siblingLines.get(k)?.values()??[{line}])]
     .some(c=>contradictoryFinals(logs,c.line,sport,now));
@@ -319,6 +319,7 @@ export async function enrich(candidates,kv,lookup,now,limit=3,{retryShort=false}
   const siblingChange=(log,k)=>{
     let loss=false,gain=false;
     for(const c of siblingLines.get(k)?.values()??[]){
+      if(!c.line.sides?.[0])continue;
       const prior=cached(c);
       if(!prior||verifiedKey(prior.log)!==k)continue;
       const old=historyCheck(c.line,prior.log,c.sport,now,c.availability.club);
