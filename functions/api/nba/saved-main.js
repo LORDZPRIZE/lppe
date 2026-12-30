@@ -1,18 +1,37 @@
-import { attachSlateGames } from "./fanduel.js";
+import { attachSlateGames, easternDay } from "./fanduel.js";
+import { profiles } from "../../../fanduel-optimizer.js";
+
+const mainLabel = label => typeof label === "string" && /^(?:NBA )?Main(?: Slate)?$/i.test(label.trim());
+const nbaPositions = new Set(profiles.NBA.roster.flatMap(([,positions]) => positions));
 
 export function verifiedMain(pool,date,now) {
-  if (pool?.poolType !== "salary feed" || pool.date !== date || !(pool.lockAt > now) ||
+  if (pool?.poolType !== "salary feed" || !mainLabel(pool.label) || pool.date !== date ||
+      !Number.isFinite(pool.lockAt) || !(pool.lockAt > now) || easternDay(pool.lockAt) !== date ||
       !Number.isInteger(pool.gameCount) || pool.gameCount < 2 ||
       !Array.isArray(pool.players) || pool.players.length < 9 ||
       pool.listedPlayerCount !== pool.players.length) return null;
   const ids = new Set();
   const games = new Map();
-  const slateId = pool.players[0]?.id?.split("-")[0];
+  const teamGames = new Map();
+  const firstId = pool.players[0]?.id;
+  if (typeof firstId !== "string") return null;
+  const slateId = firstId.split("-")[0];
+  if (pool.slateId != null && pool.slateId !== slateId) return null;
   for (const player of pool.players) {
-    if (!/^\d+-\d+$/.test(player?.id) || player.id.split("-")[0] !== slateId ||
-        ids.has(player.id) || !player.game || !Number.isFinite(player.gameStart) ||
+    const teams = typeof player?.game === "string" ? player.game.split("/") : [];
+    if (typeof player?.id !== "string" || !/^\d+-\d+$/.test(player.id) || player.id.split("-")[0] !== slateId ||
+        ids.has(player.id) || typeof player.name !== "string" || !player.name.trim() ||
+        !Number.isInteger(player.salary) || player.salary <= 0 || player.salary > profiles.NBA.salaryCap ||
+        !Array.isArray(player.positions) || !player.positions.length || !player.positions.every(pos => nbaPositions.has(pos)) ||
+        teams.length !== 2 || !teams.every(team => /^[A-Z]{2,4}$/.test(team)) || teams[0] >= teams[1] ||
+        !teams.includes(player.team) || !Number.isFinite(player.gameStart) ||
         player.gameStart < pool.lockAt ||
+        player.gameDate !== easternDay(player.gameStart) ||
         (games.has(player.game) && games.get(player.game) !== player.gameStart)) return null;
+    for (const team of teams) {
+      if (teamGames.has(team) && teamGames.get(team) !== player.game) return null;
+      teamGames.set(team,player.game);
+    }
     ids.add(player.id);
     games.set(player.game,player.gameStart);
   }
@@ -27,7 +46,7 @@ async function recoverMain(read,date) {
   const candidates = slates.filter(slate => {
     const lock = Date.parse(slate?.starts_at);
     return lock > Date.now() && day.format(lock) === targetDay &&
-      /^(?:NBA )?Main(?: Slate)?$/i.test((slate.label || "").trim()) &&
+      mainLabel(slate.label) &&
       /^[a-z0-9_-]{1,128}$/i.test(String(slate.id));
   });
   if (candidates.length !== 1) return null;
@@ -78,3 +97,4 @@ export async function onRequestGet({request}) {
   if (recovered && recovered.lockAt > Date.now()) return reply(recovered,200,"recovered-main");
   return reply({error:"No saved pre-lock NBA Main pool is available here for this date."},404);
 }
+

@@ -20,11 +20,11 @@ function fixture() {
     salary:"7000",points:String(25+index),injury:""
   })));
   const official = {
-    date,lockAt,gameCount:games.length,listedPlayerCount:rows.length+1,poolType:"salary feed",
+    date,lockAt,gameCount:games.length,listedPlayerCount:rows.length+1,poolType:"salary feed",label:"Main",
     players:[...rows,{...rows[0],id:"11",name:"Unmatched Player"}].map(row=>{
       const index=games.findIndex(game=>game.includes(row.team));
       return {id:"137600-"+row.id,name:row.name,positions:[row.positions],salary:Number(row.salary),
-        team:row.team,gameStart:Date.parse(events[index].date),game:games[index].slice().sort().join("/"),
+        team:row.team,gameStart:Date.parse(events[index].date),game:games[index].slice().sort().join("/"),gameDate:date,
         points:88,source:"FanDuel FPPG",selection:"available"};
     })
   };
@@ -124,3 +124,4 @@ test("archive API validates calendar dates, lists captures and resolves only exa
   assert.equal((await api("date="+date+"&snapshot=../other")).status,404);
   assert.deepEqual(await (await api("date=2026-11-01")).json(),{date:"2026-11-01",snapshots:[]});
 });
+
