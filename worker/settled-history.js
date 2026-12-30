@@ -140,7 +140,8 @@ export function attachSettledHistory(state,offers,now) {
     }
     const disputed=new Set([...scoring].filter(([,values])=>!validNhlScoring(values)).map(([id])=>id));
     const nbaComponents=new Map();
-    if(game.sport==="basketball_nba")for(const s of box?.stats??[])if(nbaRelatedStats("points_rebounds_assists").includes(s.stat_type)){
+    const nbaBundleStats=new Set([...nbaRelatedStats("points_rebounds_assists"),...nbaRelatedStats("blocks_steals")]);
+    if(game.sport==="basketball_nba")for(const s of box?.stats??[])if(nbaBundleStats.has(s.stat_type)){
       if(!nbaComponents.has(String(s.player_id)))nbaComponents.set(String(s.player_id),Object.create(null));
       nbaComponents.get(String(s.player_id))[s.stat_type]=s.stat_value;
     }
