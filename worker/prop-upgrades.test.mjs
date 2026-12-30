@@ -372,3 +372,39 @@ test("legacy lookup rotation without side metadata keeps its existing budget",as
  const result=await enrich(candidates,{get:async()=>[],put:async()=>{}},async()=>{calls++;},now,1);
  assert.equal(calls,1);assert.equal(result.calls,1);
 });
+
+test("a later sibling retry updates previously assessed markets within the same scan",async()=>{
+ const sport="basketball_nba",key=JSON.stringify([sport,l.eventId,l.playerId,normal(l.player)]);
+ const games=Array.from({length:10},(_,i)=>({event_id:"later"+i,commence_time:iso(-(i+1)*86400000),
+   team_abbr:"BOS",season_type:"regular",status:"final",stats:{points:15,rebounds:12}}));
+ const log=games=>({sport_key:sport,player_id:l.playerId,player_name:l.player,games});
+ const prior={time:now-3600000,log:log(games.slice(0,8).map((g,i)=>i<5?g:{...g,stats:{points:15}}))};
+ const run=async(replacement)=>{
+  let calls=0,written;
+  const candidates=["Points","Rebounds"].map(market=>{
+   const line={...l,market},offer={...line,books:2,blockers:["history_unverified"]};
+   return {sport,line,offer,price:{score:.6,spread:0,until:now+30000,prices:[{more:.6},{more:.6}]},availability:{club:"BOS",until:now+30000}};
+  });
+  const kv={get:async()=>[[key,prior]],put:async(k,v)=>{written=JSON.parse(v);}};
+  const result=await enrich(candidates,kv,async()=>{calls++;return log(replacement);},now,1,{retryShort:true});
+  assert.equal(calls,1);assert.equal(result.calls,1);
+  return {result,written,offers:candidates.map(c=>c.offer)};
+ };
+ const accepted=await run(games);
+ assert.equal(accepted.offers[0].history.games,10);
+ assert.equal(accepted.offers[1].history.games,10);
+ assert.equal(accepted.result.assessed,2);
+ assert.equal(accepted.written.find(([id])=>id===key)[1].time,now);
+ const rejected=await run(games.map((g,i)=>i<4?{...g,stats:{rebounds:12}}:g));
+ assert.equal(rejected.offers[0].history.games,8);
+ assert.equal(rejected.offers[1].history.games,5);
+ assert.equal(rejected.written.find(([id])=>id===key)[1].time,prior.time);
+ assert.equal(rejected.result.misses.history_short_retry_sibling_loss,1);
+ const conflict=await run([{...games[0],stats:{points:99,rebounds:12}},...games.slice(1)]);
+ assert.equal(conflict.result.assessed,0);
+ for(const offer of conflict.offers){
+  assert.equal(offer.history,undefined);
+  assert.ok(offer.blockers.includes("conflicting_history"));
+ }
+ assert.ok(!conflict.written.some(([id])=>id===key));
+});
