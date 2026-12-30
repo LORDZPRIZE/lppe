@@ -442,8 +442,9 @@ export function validNhlScoring(stats) {
 }
 const reboundStats=Object.freeze(["rebounds","offensive_rebounds","defensive_rebounds"]);
 const praStats=Object.freeze(["points_rebounds_assists","points","assists",...reboundStats]);
+const defensiveTotalStats=Object.freeze(["blocks_steals","blocks","steals"]);
 export function nbaRelatedStats(stat){
-  return stat==="points_rebounds_assists"?praStats:reboundStats.includes(stat)?reboundStats:[];
+  return stat==="points_rebounds_assists"?praStats:stat==="blocks_steals"?defensiveTotalStats:reboundStats.includes(stat)?reboundStats:[];
 }
 // A known partial component establishes a lower bound on its total. Use
 // independently valid numeric components only; malformed/missing siblings
@@ -451,6 +452,15 @@ export function nbaRelatedStats(stat){
 export function validNbaComponents(stats,stat){
   if(!nbaRelatedStats(stat).length)return true;
   const count=v=>Number.isSafeInteger(v)&&v>=0;
+  if(stat==="blocks_steals"){
+    // A partial component still sets a lower bound on the reported total.
+    // An explicitly malformed component is not interchangeable with an absent one.
+    if(defensiveTotalStats.some(k=>Object.hasOwn(stats,k)&&!count(stats[k])))return false;
+    const {blocks_steals:total,blocks,steals}=stats;
+    const known=(blocks??0)+(steals??0);
+    if(!count(known))return false;
+    return total===undefined||known<=total&&(blocks===undefined||steals===undefined||known===total);
+  }
   const {rebounds:r,offensive_rebounds:o,defensive_rebounds:d,points:p,assists:a,points_rebounds_assists:total}=stats;
   const split=count(o)&&count(d)?o+d:undefined;
   if(split!==undefined&&!count(split))return false;
