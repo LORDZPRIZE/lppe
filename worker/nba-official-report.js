@@ -112,6 +112,13 @@ export async function loadOfficialNBAReport(now=Date.now(),{read=(...args)=>glob
       if(failure)attempt.relayFailure=failure;
     }
     if(r.status===404){attempt.status="not_found";at-=quarter;continue;}
+    // A transient HTTP server error is also an acquisition failure. Reuse the
+    // remaining same-edition attempt, but never bypass a rate limit or Retry-After.
+    if([500,502,503,504].includes(r.status)&&!useOfficialHost&&attempts.length<2&&!r.headers.has("retry-after")){
+      attempt.status="http_error";
+      if(r.body)await r.body.cancel().catch(()=>{});
+      useOfficialHost=true;continue;
+    }
     let result;
     try{result=await readOfficialReportBytes(r);}
     catch{attempt.status="body_read_error";return finish(null,attempt.status);}
