@@ -44,12 +44,53 @@ const forecastColumns="prediction_key,sport,league,event_id,event_start,player_i
 // statement and twenty five-column settlement rows per statement.
 function chunks(values,size){return Array.from({length:Math.ceil(values.length/size)},(_,i)=>values.slice(i*size,(i+1)*size));}
 const values=(rows,width)=>rows.map(()=>`(${Array(width).fill("?").join(",")})`).join(",");
-export async function archivePaperForecasts(db,board,now){
-  if(!db)return 0;
+export async function archivePaperForecasts(db,board,now,receipt=null){
+  if(!db&&!receipt)return 0;
   const rows=paperForecastRows(board,now);
-  if(!rows.length)return 0;
-  const results=await db.batch(chunks(rows,4).map(group=>db.prepare("INSERT INTO pp_paper_forecasts("+forecastColumns+") VALUES "+values(group,20)+" ON CONFLICT(prediction_key) DO NOTHING").bind(...group.flat())));
-  return results.reduce((sum,r)=>sum+(r.meta?.changes??0),0);
+  const cohorts=new Map(), byForecast=new Map();
+  if(receipt){
+    receipt.supported=rows.length;
+    for(const [id,sport,,,,,,market,period,tier] of rows){
+      const groupKey=JSON.stringify([sport,market,period,tier]);
+      if(!cohorts.has(groupKey))cohorts.set(groupKey,{sport,market,period,tier,eligible:0,retained:null,inserted:null});
+      const cohort=cohorts.get(groupKey);
+      cohort.eligible++;
+      byForecast.set(id,cohort);
+    }
+    receipt.cohorts=[...cohorts.values()];
+  }
+  if(!db||!rows.length)return 0;
+  const groups=chunks(rows,4);
+  // The original batch remains atomic. RETURNING identifies new rows in the
+  // existing writes, while each exact-key conflict confirms an immutable repeat.
+  const returning=receipt?" RETURNING prediction_key":"";
+  const results=await db.batch(groups.map(group=>db.prepare("INSERT INTO pp_paper_forecasts("+forecastColumns+") VALUES "+values(group,20)+" ON CONFLICT(prediction_key) DO NOTHING"+returning).bind(...group.flat())));
+  if(!Array.isArray(results)||results.length!==groups.length)throw new Error("Incomplete paper forecast archive receipt");
+  const insertedIds=new Set();
+  let inserted=0;
+  for(const [index,result] of results.entries()){
+    const changes=result?.meta?.changes;
+    if(result?.success===false||!Number.isSafeInteger(changes)||changes<0||changes>groups[index].length)
+      throw new Error("Invalid paper forecast archive receipt");
+    inserted+=changes;
+    if(!receipt)continue;
+    if(!Array.isArray(result.results)||result.results.length!==changes)
+      throw new Error("Missing inserted paper forecast keys");
+    const eligible=new Set(groups[index].map(row=>row[0]));
+    for(const row of result.results){
+      const id=row?.prediction_key;
+      if(!eligible.has(id)||insertedIds.has(id))throw new Error("Unexpected inserted paper forecast key");
+      insertedIds.add(id);
+    }
+  }
+  if(receipt){
+    for(const cohort of cohorts.values()){
+      cohort.retained=cohort.eligible;
+      cohort.inserted=0;
+    }
+    for(const id of insertedIds)byForecast.get(id).inserted++;
+  }
+  return inserted;
 }
 export const archiveRetainedPaperSettlements=(db,box,now,settle)=>archivePaperSettlements(db,box,now,settle,true,null,true);
 export async function archivePaperSettlements(db,box,now,settle,pendingOnly=false,diagnostic=null,retained=false){

@@ -15,7 +15,11 @@ const final={sport_key:offer.sport,id:offer.eventId,commence_time:offer.eventSta
   stats:[{player_id:offer.playerId,player_name:offer.player,stat_type:"shots_on_goal",stat_value:3}]};
 function db(){
  const sqlite=new DatabaseSync(":memory:");sqlite.exec("PRAGMA foreign_keys=ON;"+readFileSync(new URL("../research-history/0001-paper-archive.sql",import.meta.url),"utf8"));
- const prepare=sql=>({bind:(...params)=>({run:()=>({meta:{changes:sqlite.prepare(sql).run(...params).changes}}),
+ const prepare=sql=>({bind:(...params)=>({run:()=>{
+   if(!sql.endsWith(" RETURNING prediction_key"))return {meta:{changes:sqlite.prepare(sql).run(...params).changes}};
+   const results=sqlite.prepare(sql).all(...params);
+   return {success:true,meta:{changes:sqlite.prepare("SELECT changes() AS n").get().n},results};
+ },
    all:()=>({results:sqlite.prepare(sql).all(...params)})})});
  return {sqlite,prepare,batch:async stmts=>{sqlite.exec("BEGIN");try{const rows=stmts.map(s=>s.run());sqlite.exec("COMMIT");return rows;}catch(e){sqlite.exec("ROLLBACK");throw e;}}};
 }
@@ -1033,4 +1037,39 @@ test("overdue recovery uses its existing lookup for a missing exact final before
   assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE event_id='missing'").get().result,"win");
   assert.equal(d.sqlite.prepare("SELECT COUNT(*) n FROM pp_paper_latest_results WHERE event_id='partial' AND result IS NULL").get().n,2);
   d.sqlite.close();
+});
+
+test("scheduled paper receipt separates fresh inserts, exact repeats and ineligible rows",async()=>{
+ const d=db();
+ const nba={...offer,league:"NBA",sport:"basketball_nba",market:"Points"};
+ const mixed={topTenByTier:{standard:[offer,nba,{...nba,eventId:"stale",observedAt:iso(-1800000)}],
+   goblin:[{...offer,tier:"goblin",line:1.5}]}};
+ await archivePaperForecasts(d,{topTen:[offer]},now-1);
+ const receipt={};
+ assert.equal(await archivePaperForecasts(d,mixed,now,receipt),2);
+ assert.equal(receipt.supported,3);
+ assert.deepEqual(receipt.cohorts,[
+   {sport:"hockey_nhl",market:"Shots on goal",period:"Full game",tier:"standard",eligible:1,retained:1,inserted:0},
+   {sport:"basketball_nba",market:"Points",period:"Full game",tier:"standard",eligible:1,retained:1,inserted:1},
+   {sport:"hockey_nhl",market:"Shots on goal",period:"Full game",tier:"goblin",eligible:1,retained:1,inserted:1}
+ ]);
+ const retry={};
+ assert.equal(await archivePaperForecasts(d,mixed,now+1,retry),0);
+ assert.deepEqual(retry.cohorts,receipt.cohorts.map(row=>({...row,inserted:0})));
+ assert.equal(d.sqlite.prepare("SELECT COUNT(*) AS n FROM pp_paper_forecasts").get().n,3);
+ d.sqlite.close();
+});
+test("an unsuccessful or unconfirmed D1 receipt cannot report retained forecasts",async()=>{
+ for(const response of [[{success:false,meta:{changes:0},results:[]}],
+   [{success:true,meta:{changes:1},results:[]}], []]){
+   const receipt={};
+   const store={prepare:()=>({bind:()=>null}),batch:async()=>response};
+   await assert.rejects(archivePaperForecasts(store,{topTen:[offer]},now,receipt));
+   assert.equal(receipt.supported,1);
+   assert.equal(receipt.cohorts[0].retained,null);
+   assert.equal(receipt.cohorts[0].inserted,null);
+ }
+ const unbound={};
+ assert.equal(await archivePaperForecasts(null,{topTen:[offer]},now,unbound),0);
+ assert.equal(unbound.cohorts[0].retained,null);
 });
