@@ -34,3 +34,15 @@ test("no cached roster read is added for offers that are not currently cleared",
  const {reads,offers}=await run(roster(),[{...o,confirmedUntil:undefined,score:undefined}]);
  assert.equal(reads,0);assert.equal(offers[0].confirmedUntil,undefined);
 });
+
+test("event-only lineup rows leave clearance unchanged and allow a later exact scratch", async () => {
+  const eventOnly = {event_id: o.eventId, commence_time: o.eventStart};
+  for (const scheduled of [false, true]) {
+    const eventOnlyResult = await run({games: [eventOnly]}, [o], scheduled);
+    assert.equal(eventOnlyResult.offers[0].confirmedUntil, o.confirmedUntil);
+    const scratchResult = await run({games: [eventOnly, ...roster().games]}, [o], scheduled);
+    assert.equal(scratchResult.offers[0].confirmedUntil, undefined);
+    assert.equal(scratchResult.offers[0].rosterIssue, "roster_hold");
+    assert.equal(scratchResult.reads, 1);
+  }
+});
