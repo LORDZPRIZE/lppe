@@ -56,7 +56,7 @@ function newerCachedRosterHold(o,roster,now) {
   const match={...o,...o.availabilityContext};
   for(const game of roster.games){
     if(String(game.event_id)!==String(o.eventId)||rosterScheduleConflict(game,o.eventStart))continue;
-    for(const club of game.teams){
+    for(const club of game.teams??[]){
       if(!club.team_abbr||!inMatchup(match,club.team_abbr)||
         clubKey(o.league,club.team_abbr)!==clubKey(o.league,o.team)||!fresh(club.updated_at,now))continue;
       for(const p of club.players){
