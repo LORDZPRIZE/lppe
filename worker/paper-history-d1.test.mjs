@@ -1073,3 +1073,24 @@ test("an unsuccessful or unconfirmed D1 receipt cannot report retained forecasts
  assert.equal(await archivePaperForecasts(null,{topTen:[offer]},now,unbound),0);
  assert.equal(unbound.cohorts[0].retained,null);
 });
+
+test("live and retained final writes reject failed or unconfirmed D1 settlement receipts",async t=>{
+ const {archiveRetainedPaperSettlements}=await import("./paper-history-d1.js");
+ const d=db(),at=now+7*3600000;
+ t.after(()=>d.sqlite.close());
+ await archivePaperForecasts(d,board,now);
+ for(const write of [archivePaperSettlements,archiveRetainedPaperSettlements]){
+   for(const response of [[],[{success:false,meta:{changes:0}}],
+     [{success:false,meta:{changes:3}}],[{success:true,meta:{}}],
+     [{success:true,meta:{changes:4}}],[{success:true,meta:{changes:-1}}],
+     [{success:true,meta:{changes:1.5}}],[{meta:{changes:0}},{meta:{changes:0}}]]){
+     const broken={...d,batch:async()=>response};
+     await assert.rejects(write(broken,final,at,settle),/settlement receipt/i);
+     assert.equal(d.sqlite.prepare("SELECT count(*) n FROM pp_paper_settlements").get().n,0);
+   }
+   const repeat={...d,batch:async()=>[{success:true,meta:{changes:0}}]};
+   assert.equal(await write(repeat,final,at,settle),0);
+ }
+ assert.equal(await archivePaperSettlements(d,final,at,settle),3);
+ assert.equal(await archiveRetainedPaperSettlements(d,final,at+1,settle),0);
+});
