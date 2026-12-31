@@ -49,6 +49,14 @@ export function retainedPairs(o,now) {
   }
   return pairs;
 }
+// Directional approvals are only valid while the original evidence is intact.
+export function verifiedDirectionalEvidence(o,pairs,now) {
+  return o.tier==="standard"&&pairs.length>=2&&o.consensus.probability>=.60&&
+    Number.isFinite(o.score)&&Math.abs(o.score-o.consensus.probability)<=1e-9&&
+    typeof o.clearance==="string"&&o.clearance.trim().length>0&&
+    Number.isFinite(o.confirmedUntil)&&o.confirmedUntil>now&&
+    Number.isFinite(o.expiresAt)&&o.expiresAt>now;
+}
 const key=o=>JSON.stringify([prizePicksLeague(o.league),stamp(o.eventStart),o.playerId??o.player,o.market,o.period,o.line]);
 export function compactSportRow(o,pairs,now,verified=false) {
   const {league,sport,playerId,player,eventId,eventStart,observedAt,period,market,line,side,tier,team,opponent,
@@ -108,7 +116,9 @@ export function entryPool(feed,now) {
       !(c.agree>c.n/2&&c.spread>=0&&c.spread<=.10))continue;
     const pairs=retainedPairs(o,now);
     if(!pairs.length)continue;
-    const verified=Number.isFinite(o.score)&&!o.blockers?.length&&o.confirmedUntil>now&&o.expiresAt>now&&pairs.length>=2&&!!o.team;
+    const verified=!o.blockers?.length&&!!o.team&&(c.directional===true?
+      verifiedDirectionalEvidence(o,pairs,now):
+      Number.isFinite(o.score)&&o.confirmedUntil>now&&o.expiresAt>now&&pairs.length>=2);
     const k=JSON.stringify([o.league,String(o.eventId),identity(o),verified]);
     const candidate={o,pairs,verified};
     if(!choices.has(k)||probability(candidate,choices.get(k))<0)choices.set(k,candidate);
