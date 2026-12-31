@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {collectFreeBoard} from "./free-board.js";
+import {collectFreeBoard,recheckRetainedAvailability,rosterObservation} from "./free-board.js";
 import {enrich} from "./history-cache.js";
 
 const slot=Date.parse("2026-12-22T21:00:00Z"),now=slot+5000,iso=d=>new Date(now+d).toISOString();
@@ -544,9 +544,10 @@ test("malformed lineup payloads must preserve fresh odds, fail closed, and canno
    assert.equal(result.offers.length,2,field);
    assert.equal(result.rosterCoverage.status,"malformed",field);
    assert.equal(result.rosterCoverage.malformedField,field);
+   assert.equal(result.rosterCoverage.malformedObservedAt,iso(0));
    assert.deepEqual(f.calls,[`/v1/sports/${sport}/odds`,`/v1/sports/${sport}/lineups`]);
    assert.ok(result.offers.every(o=>!o.confirmedUntil&&!o.score&&o.rosterIssue==="lineup_malformed"),field);
-   assert.deepEqual(f.kv.get(rosterKey),{failure:"lineup_malformed",malformedField:field});
+   assert.deepEqual(f.kv.get(rosterKey),{failure:"lineup_malformed",malformedField:field,observedAt:iso(0)});
 
    f.calls.length=0;
    const replay=await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,null,
@@ -554,6 +555,7 @@ test("malformed lineup payloads must preserve fresh odds, fail closed, and canno
    assert.equal(replay.report,"current");
    assert.equal(replay.offers.length,2);
    assert.equal(replay.rosterCoverage.malformedField,field);
+   assert.equal(replay.rosterCoverage.malformedObservedAt,iso(0));
    assert.ok(replay.offers.every(o=>!o.confirmedUntil&&!o.score));
    assert.deepEqual(f.calls,[`/v1/sports/${sport}/odds`]);
  }
@@ -800,4 +802,44 @@ test("ordinary NHL roster read uses current date when cached schedule is exclusi
   assert.equal(result.offers.every(o=>o.confirmedUntil>now),expectScoped);
   assert.equal(result.rosterCoverage.requestedDate,expectScoped?"2026-12-22":undefined);
  }
+});
+
+
+
+test("a newer scheduled malformed roster withdraws retained clearance without re-clocking older failures",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const rosterKey="free-roster/v1/"+sport;
+ const cleared={...quote,team:"BOS",availabilityContext:{homeName:"BOS",awayName:"NYR"},
+   blockers:[],score:.66,expiresAt:now+300000,confirmedUntil:now+600000,
+   clearance:"Confirmed lineup",clearanceEvidenceAt:now-1200000};
+ const f=fixture({prior:cleared,records:[]});
+ f.kv.delete("availability/live/v1/"+Math.floor(now/900000));
+ // The collector has sanitized a newly malformed payload; even without an
+ // injury snapshot this is newer than the proof on the retained odds row.
+ const malformed={failure:"lineup_malformed",malformedField:"event_rows_invalid",observedAt:iso(-1000)};
+ f.kv.set(rosterKey,malformed);
+ const later=rosterObservation([],malformed,false,now+1800000);
+ assert.equal(later.malformedObservedAt,malformed.observedAt);
+ assert.equal(later.evaluatedAt,iso(1800000));
+ assert.equal(later.source,"cache");
+ const [blocked]=await recheckRetainedAvailability(f.env,[cleared],now);
+ assert.equal(blocked.confirmedUntil,undefined);
+ assert.equal(blocked.score,undefined);
+ assert.equal(blocked.rosterIssue,"lineup_malformed");
+ assert.ok(blocked.blockers.includes("availability_unverified"));
+ // Legacy undated, stale, future and not-newer markers cannot be passed
+ // off as a newer observation; a valid roster is also not a failure.
+ for(const replacement of [
+   {...malformed,observedAt:undefined},
+   {...malformed,observedAt:iso(-1800000)},
+   {...malformed,observedAt:iso(1000)},
+   {...malformed,observedAt:iso(-1200000)},
+   {games:[]}
+ ]){
+   f.kv.set(rosterKey,replacement);
+   const [unchanged]=await recheckRetainedAvailability(f.env,[cleared],now);
+   assert.equal(unchanged.confirmedUntil,cleared.confirmedUntil);
+   assert.equal(unchanged.score,cleared.score);
+ }
+ assert.deepEqual(f.calls,[]);
 });
