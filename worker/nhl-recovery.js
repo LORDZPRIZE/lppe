@@ -89,17 +89,26 @@ export async function replayCachedFinals(db,kv,now,sport=null){
   if(!history.length)return 0;
   // Restrict the queue to retained games and inspect the exact pending lines.
   // An incomplete old box must not permanently starve another ready game.
-  const games=new Map(selectRetainedFinals(history,now).games.filter(g=>g&&Number.isSafeInteger(g.start)&&(!sport||g.sport===sport)&&g.start<now-5*3600000&&
-    g.start>=now-90*86400000).slice(0,45).map(g=>[g.key,g]));
-  if(!games.size)return 0;
-  // Bind only exact retained event tuples against the existing D1 index;
-  // reused event IDs across dates or sports cannot consume the queue limit.
-  const candidates=[...games.values()].map(g=>[g.sport,String(g.eventId),new Date(g.start).toISOString()]);
+  const games=new Map(),candidates=[];
+  for(const g of selectRetainedFinals(history,now).games){
+    if((sport&&g.sport!==sport)||g.start>=now-5*3600000||g.start<now-90*86400000)continue;
+    const box=cachedFinal(g,now);
+    if(!box?.stats.length)continue;
+    games.set(g.key,{game:g,box});
+    const playerIds=[...new Set(box.stats.map(stat=>String(stat.player_id)))];
+    candidates.push([g.sport,String(g.eventId),box.commence_time,playerIds]);
+    if(candidates.length===45)break;
+  }
+  if(!candidates.length)return 0;
+  // Require a retained athlete before applying the SQL limit, so forecasts
+  // for absent players cannot crowd out a later game with exact evidence.
   const {results=[]}=await db.prepare(`SELECT f.sport,f.league,f.event_id,f.event_start,f.player_id,f.player,
     f.market,f.side,f.line,f.captured_at FROM json_each(?) AS c
     CROSS JOIN pp_paper_forecasts f ON f.sport=json_extract(c.value,'$[0]')
       AND f.event_id=json_extract(c.value,'$[1]') AND f.event_start=json_extract(c.value,'$[2]')
-    WHERE f.period='Full game' AND NOT EXISTS(
+    WHERE f.period='Full game'
+      AND f.player_id IN (SELECT value FROM json_each(json_extract(c.value,'$[3]')))
+      AND NOT EXISTS(
       SELECT 1 FROM pp_paper_settlements s WHERE s.prediction_key=f.prediction_key)
     ORDER BY f.event_start,f.event_id,f.captured_at,f.prediction_key LIMIT 5000`).bind(JSON.stringify(candidates)).all();
   const groups=new Map();
@@ -112,14 +121,13 @@ export async function replayCachedFinals(db,kv,now,sport=null){
   let saved=0,attempted=0;
   for(const [key,rows] of groups){
     if(attempted>=8)break;
-    const g=games.get(key);
+    const {game,box}=games.get(key);
     // Use the same settlement rules as the read-only diagnostic. The SQL
     // query already enforces the minimum age via the selected game keys.
     try{
-      if(!recoveryEvidence(rows,[g],now,now,null,5*3600000).ready)continue;
+      if(!recoveryEvidence(rows,[game],now,now,null,5*3600000).ready)continue;
       attempted++;
-      const box=cachedFinal(g,now);
-      if(box)saved+=await archiveRetainedPaperSettlements(db,box,now,(row,final,at)=>{
+      saved+=await archiveRetainedPaperSettlements(db,box,now,(row,final,at)=>{
         if(!row.playerId)return;
         const stats=final.stats.filter(s=>String(s.player_id)===String(row.playerId));
         if(row.sport!=="hockey_nhl"&&(!stats.length||!stats.every(s=>normal(s.player_name)===normal(row.player))))return;
