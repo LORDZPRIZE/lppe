@@ -1122,3 +1122,8 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Existing D1 capture now reports eligible, retained and newly inserted counts by sport, market, period and tier. Incomplete batch results are archive errors with unknown retention rather than apparent successful duplicates. Two before/after fixtures and 64 focused tests cover exact repeats, rejected stale rows, mixed leagues and absent or ambiguous archive responses.
 - Full-board inventory and archived forecasts have different denominators. Keep the 30-row cap, immutable predictions, grading rules and provider budget. Acceptance requires a real post-release scheduled receipt and exact final reconciliation. Original checklist stays at 9/94 certified.
+
+## Dec 31 — settlement write receipt integrity (#42/#43)
+
+- Verified #502 on Worker revision `f3741e61-7064-4e65-8294-f4cdd26ab57b`; 08:30 PT real scheduled archive receipt reconciles 30 eligible, 30 retained and seven new across nine cohorts, with matching paper report capture clock. This is bounded selection retention, not full-board retention.
+- Before/after SQLite fixture exposes ambiguous or failed settlement batch responses; validate response count and per-statement changed rows for live and cached replay. No new query, provider request, historical mutation, scoring threshold or ranking change. 86 focused, 906 full offline Node and two Python archive tests pass; GitHub CI and release acceptance pending. 2,439/3,023 due graded, 86 overdue. Original 9/94 remains certified; #42/#43 remain partial.

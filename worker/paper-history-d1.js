@@ -169,12 +169,25 @@ function settlementCandidate(r){
   return {sport:r.sport,league:r.league,eventId:r.event_id,eventStart:r.event_start,playerId:r.player_id,player:r.player,
     market:r.market,period:r.period,side:r.side,line:r.line,capturedAt:r.captured_at,result:"pending"};
 }
+// A zero-change receipt may be a legitimate conflict or concurrent grade,
+// but an absent, failed or impossible receipt is not evidence of a write.
+function settlementReceipt(results,limits){
+  if(!Array.isArray(results)||results.length!==limits.length)
+    throw new Error("Incomplete paper settlement receipt");
+  return results.reduce((sum,result,index)=>{
+    const changes=result?.meta?.changes;
+    if(result?.success===false||!Number.isSafeInteger(changes)||changes<0||changes>limits[index])
+      throw new Error("Invalid paper settlement receipt");
+    return sum+changes;
+  },0);
+}
 async function writeSettlements(db,writes,pendingOnly=false){
   if(!writes.length)return 0;
   const columns="prediction_key,graded_at,actual,result,reason";
   const target="INSERT INTO pp_paper_settlements("+columns+") ";
   const conflict=" ON CONFLICT(prediction_key,graded_at) DO NOTHING";
-  const batches=chunks(writes,20).map(group=>{
+  const groups=chunks(writes,20);
+  const batches=groups.map(group=>{
     const placeholders=values(group,5);
     // A second live poll may commit between the read and this batch.
     // Compare only the latest revision so a later correction can revert
@@ -189,7 +202,7 @@ async function writeSettlements(db,writes,pendingOnly=false){
       "SELECT "+columns+" FROM incoming WHERE "+guard+conflict;
     return db.prepare(sql).bind(...group.flat());
   });
-  return (await db.batch(batches)).reduce((sum,r)=>sum+(r.meta?.changes??0),0);
+  return settlementReceipt(await db.batch(batches),groups.map(group=>group.length));
 }
 
 // Reuse the existing six-hour player-game cache, not an additional API call.
@@ -240,8 +253,7 @@ async function writePendingPeerSettlements(db,writes,revision){
   ) INSERT INTO pp_paper_settlements(prediction_key,graded_at,actual,result,reason)
     SELECT prediction_key,graded_at,actual,result,reason FROM approved
     WHERE TRUE ON CONFLICT(prediction_key,graded_at) DO NOTHING`;
-  const [result]=await db.batch([db.prepare(sql).bind(JSON.stringify(writes),revision)]);
-  return result?.meta?.changes??0;
+  return settlementReceipt(await db.batch([db.prepare(sql).bind(JSON.stringify(writes),revision)]),[writes.length]);
 }
 async function confirmedCachedLogWrites(db,writes){
   const {results=[]}=await db.prepare(`SELECT r.prediction_key
