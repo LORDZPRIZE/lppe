@@ -171,3 +171,22 @@ test("book line gaps cannot use anonymous pairs while a fresh competing same-nam
   assert.equal(comparisons([...exact,...rival],now)({...row,playerId:null}),undefined);
   assert.equal(comparisons([...anonymous,...pair("a","nhl:2",{updatedAt:iso(-30)})],now)(row).gap,1);
 });
+
+test("the reserved late review favors a strong exact line with one missing verification check", () => {
+  const nextGame = {...row, eventStart:iso(34), sport:"basketball_nba", league:"NBA",
+    line:24.5, history:{games:8}, blockers:["availability_unverified"]};
+  // The full scan finishes after its nominal scheduler slot.
+  const observed = now+60000;
+  const priced = {...nextGame, observedAt:iso(1), consensus:{directional:true,n:2,probability:.625,agree:2,spread:0}, reference:.625,
+    quotes:["fanduel","draftkings"].map(book=>({book,at:iso(1),over:-200,under:150,more:.625}))};
+  const earlier = {...row,eventStart:iso(22),reference:.53};
+  assert.equal(target([earlier,priced],now,observed),priced.sport);
+  for (const invalid of [
+    {...priced,reference:.59,consensus:{...priced.consensus,probability:.59}},
+    {...priced,blockers:["availability_unverified","models_disagree"]},
+    {...priced,blockers:["availability_unverified","history_unverified"]},
+    {...priced,quotes:priced.quotes.slice(0,1)},
+    {...priced,quoteExpiry:observed},
+    {...priced,line:24}
+  ]) assert.equal(target([earlier,invalid],now,observed),earlier.sport);
+});
