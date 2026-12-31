@@ -1,5 +1,5 @@
 import {confidenceResearch,confidenceVersion} from "./confidence-study.js";
-import {marketBySport,compactSportRow,retainedPairs,requiresRetainedPairs} from "./sport-views.js";
+import {marketBySport,compactSportRow,retainedPairs,requiresRetainedPairs,verifiedDirectionalEvidence} from "./sport-views.js";
 import {sourceCoverage} from "./research-quality.js";
 import {funnel,leaders,measuredClearance,measuredHistory} from "./prop-audit.js";
 import {applyAvailabilityVetoes,hasAvailabilityVeto,relationships} from "./board-review.js";
@@ -122,10 +122,17 @@ export function publishPicks(feed,now=Date.now()) {
     if(!nextEvent||time(o.eventStart)<time(nextEvent)) nextEvent=o.eventStart;
     return false;
   }) : []);
-  const unusableQuotes=new Set(offers.filter(o=>requiresRetainedPairs(o)&&!retainedPairs(o,now).length));
+  const unusableQuotes=new Set(),invalidApprovals=new Set();
+  for(const o of offers){
+    if(!requiresRetainedPairs(o))continue;
+    const pairs=retainedPairs(o,now);
+    if(!pairs.length)unusableQuotes.add(o);
+    if(o.consensus?.directional===true&&Number.isFinite(o.score)&&
+       !verifiedDirectionalEvidence(o,pairs,now))invalidApprovals.add(o);
+  }
   const currentPrice=o=>o.quoteExpiry>now&&!unusableQuotes.has(o);
   const blocked=new Set(["availability_hold","player_id_conflict","ambiguous_player","books_disagree","evidence_expired"]);
-  const eligible=o=>Number.isFinite(o.score)&& !o.blockers?.length && !unusableQuotes.has(o) &&
+  const eligible=o=>Number.isFinite(o.score)&& !o.blockers?.length && !unusableQuotes.has(o) && !invalidApprovals.has(o) &&
     [o.expiresAt,o.confirmedUntil,o.quoteExpiry].every(t=>t===undefined||t>now);
   const ranked=offers.filter(eligible)
     .sort((a,b)=>b.score-a.score || b.observedAt.localeCompare(a.observedAt));
@@ -139,7 +146,7 @@ export function publishPicks(feed,now=Date.now()) {
   for(const o of offers) {
     if(eligible(o)) continue;
     const blockers=unusableQuotes.has(o)?[...new Set([...(o.blockers??[]),"no_fresh_exact_quote"])]:
-      o.blockers?.length?o.blockers:o.score!==undefined?["evidence_expired"]:["evidence_unavailable"];
+      o.blockers?.length?o.blockers:invalidApprovals.has(o)?["evidence_unavailable"]:o.score!==undefined?["evidence_expired"]:["evidence_unavailable"];
     for(const reason of blockers) reasons.set(reason,(reasons.get(reason)??0)+1);
     if(!(currentPrice(o) && o.reference>.5 && o.books>=1 && o.tier==="standard" && o.line%1===.5) ||
         blockers.some(r=>blocked.has(r))) continue;
