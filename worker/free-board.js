@@ -43,6 +43,34 @@ function contextHold(line,holds,now) {
   });
 }
 
+// A fresh explicit inactive lineup is also negative evidence. The same
+// cached roster may already have been replaced independently of the odds
+// envelope; do not keep a still-unexpired positive clearance after that.
+// This path only revokes, never grants, and requires exact athlete/game/club
+// identity and source clocks at least as recent as the existing evidence.
+function newerCachedRosterHold(o,roster,now) {
+  if(rosterPayloadIssue(roster)||roster?.failure||!Array.isArray(roster?.games)||
+    !o.eventId||!o.playerId||!normal(o.player)||!o.team||!(Date.parse(o.eventStart)>now))return false;
+  const evidenceAt=Number.isFinite(o.clearanceEvidenceAt)?o.clearanceEvidenceAt:o.confirmedUntil-1800000;
+  if(!Number.isFinite(evidenceAt)||evidenceAt>now)return false;
+  const match={...o,...o.availabilityContext};
+  for(const game of roster.games){
+    if(String(game.event_id)!==String(o.eventId)||rosterScheduleConflict(game,o.eventStart))continue;
+    for(const club of game.teams){
+      if(!club.team_abbr||!inMatchup(match,club.team_abbr)||
+        clubKey(o.league,club.team_abbr)!==clubKey(o.league,o.team)||!fresh(club.updated_at,now))continue;
+      for(const p of club.players){
+        if(String(p.player_id)!==String(o.playerId)||normal(p.player_name)!==normal(o.player)||
+          !rosterPlayerHold(p,{definiteOnly:true}))continue;
+        if(Object.hasOwn(p,"updated_at")&&!fresh(p.updated_at,now))continue;
+        const at=Math.min(Date.parse(club.updated_at),Object.hasOwn(p,"updated_at")?Date.parse(p.updated_at):Infinity);
+        if(at>=evidenceAt)return true;
+      }
+    }
+  }
+  return false;
+}
+
 // Retained odds can survive a single-sport refresh, while an independent
 // scheduled injury poll covers all eight leagues. Apply fresh adverse
 // evidence before publication or archival, even if the odds were not fetched
@@ -51,6 +79,15 @@ function contextHold(line,holds,now) {
 // rows using a cached exact-game roster; read paths only revoke clearance.
 export async function recheckRetainedAvailability(env,offers,now=Date.now(),retained=null) {
   const rosters=new Map();
+  const readRoster=async sport=>{
+    if(!rosters.has(sport)){
+      let roster=null;
+      try{roster=await env.PRIZEPICKS_BOARD.get("free-roster/v1/"+sport,"json");}
+      catch{roster={failure:"cache unavailable"};}
+      rosters.set(sport,roster);
+    }
+    return rosters.get(sport);
+  };
   const sports=new Map(Object.entries(PROPLINE_SPORTS).map(([league,sport])=>[sport,league]));
   if(!offers.some(o=>sports.has(o.sport)))return offers;
   // These contradictions already exist in the retained envelope. They
@@ -62,6 +99,14 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
        (o.confirmedUntil>now||Number.isFinite(o.score))&&
        !inMatchup({...o,...match},o.team))
       offers[i]=revokeClearance(o,"player_id_conflict","wrong_matchup");
+  }
+  // Check a shared existing roster only when a positive clearance is live.
+  // A missing injury snapshot cannot hide a newer explicitly inactive lineup.
+  for(let i=0;i<offers.length;i++){
+    const o=offers[i];
+    if(sports.has(o.sport)&&["NBA","NFL","NHL"].includes(o.league)&&o.confirmedUntil>now&&
+      newerCachedRosterHold(o,await readRoster(o.sport),now))
+      offers[i]=revokeClearance(o,"availability_hold","roster_hold");
   }
   const snapshot=await latestLiveAvailabilitySnapshot(env,now);
   if(!fresh(snapshot?.observedAt,now))return offers;
@@ -125,15 +170,10 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
         match?.homeName&&match?.awayName&&index.report.status==="ok"&&!index.malformed&&
         Array.isArray(index.report.records)&&!o.blockers?.some(b=>
           ["availability_hold","player_id_conflict","ambiguous_player","refresh_failed"].includes(b))) {
-        if(rosterLeague&&!rosters.has(o.sport)){
-          let roster=null;
-          try{roster=await env.PRIZEPICKS_BOARD.get("free-roster/v1/"+o.sport,"json");}
-          catch{roster={failure:"cache unavailable"};}
-          rosters.set(o.sport,roster);
-        }
+
         // College sports have no lineup request here. The same existing
         // exact-event report gate may independently confirm participation.
-        const roster=rosterLeague?rosters.get(o.sport):null;
+        const roster=rosterLeague?await readRoster(o.sport):null;
         // An explicit fresh game report is sufficient under the existing gate
         // even if no lineup was cached. A failed read or malformed lineup
         // stays blocked; an empty injury report cannot grant clearance.
