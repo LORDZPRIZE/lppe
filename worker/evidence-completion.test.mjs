@@ -778,3 +778,26 @@ test("prior-day NHL retry reuses the reserved second read; old roster stays unco
   }
  }
 });
+
+test("ordinary NHL roster read uses current date when cached schedule is exclusively prior-day",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const old={games:[{event_id:"yesterday",game_date:"2026-12-21"}]};
+ const current={games:[{event_id:event,game_date:"2026-12-22",commence_time:start,teams:[{
+  team_abbr:"BOS",status:"confirmed",updated_at:iso(-1000),
+  players:[{player_id:id,player_name:player,role:"active",status:"confirmed"}]}]}]};
+ for(const [cached,expectScoped] of [[old,true],[{games:[]},false],[current,false],
+   [{games:[...old.games,...current.games]},false],[{games:[{...old.games[0],game_date:"2026-12-23"}]},false]]){
+  const f=fixture({records:[]});f.kv.set("free-roster/v1/"+sport,cached);
+  t.mock.method(globalThis,"fetch",async url=>{
+   const u=new URL(url);f.calls.push(u.pathname+u.searchParams.get("date"));
+   const headers={"X-Daily-Limit":"1000","X-Daily-Remaining":"100"};
+   if(u.pathname.endsWith("/odds"))return Response.json(odds,{headers});
+   if(u.pathname.endsWith("/lineups"))return Response.json(u.searchParams.get("date")==="2026-12-22"?current:old,{headers});
+   assert.fail("unexpected provider request "+u.pathname);
+  });
+  const result=await collectFreeBoard(f.env,slot,()=>assert.fail(),f.storage,null,{only:"nhl"});
+  assert.deepEqual(f.calls,[`/v1/sports/${sport}/oddsnull`,`/v1/sports/${sport}/lineups${expectScoped?"2026-12-22":"null"}`]);
+  assert.equal(result.offers.every(o=>o.confirmedUntil>now),expectScoped);
+  assert.equal(result.rosterCoverage.requestedDate,expectScoped?"2026-12-22":undefined);
+ }
+});

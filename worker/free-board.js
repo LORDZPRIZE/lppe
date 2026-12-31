@@ -617,7 +617,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
   // may use the date filter. The coordinating writer sets the same flag
   // on an actual prior-day-only retry. No fallback is scheduled.
   dateScopedRoster=only==="nhl"&&oddsOnly&&rosterRefresh&&dateScopedRoster===true;
-  const rosterPath=sport=>sport+"/lineups"+(dateScopedRoster&&sport==="hockey_nhl"&&rosterSport===sport?
+  const rosterPath=(sport,fullDateScoped=false)=>sport+"/lineups"+(sport==="hockey_nhl"&&(fullDateScoped||dateScopedRoster&&rosterSport===sport)?
     "?date="+rotationDay.format(slot):"");
   const retained=new Set();
   let saveRosterHolds=true;
@@ -838,12 +838,24 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
       if(lines.length && ["nba","nhl","nfl"].includes(league)) {
         const rosterKey="free-roster/v1/"+sport;
         const requestRoster=!oddsOnly||rosterSport===sport&&headroom;
-        if(requestRoster) roster=await extra(rosterPath(sport));
+        // The ordinary full NHL collector already has one lineup read.
+        // If its existing retained cache lists only prior-day games with
+        // zero exact matches, request today's date on that same read.
+        // No extra provider call or fall-back read; old rows never confer proof.
+        let fullDateScoped=false;
+        if(requestRoster&&!oddsOnly&&league==="nhl")try {
+          const priorRoster=await env.PRIZEPICKS_BOARD.get(rosterKey,"json");
+          const at=Date.now();
+          const receipt=rosterObservation(lines,priorRoster,false,at);
+          fullDateScoped=rotationDay.format(at)===rotationDay.format(slot)&&
+            priorDayNhlRoster({historyStats:{rosterCoverage:{nhl:receipt}}},at);
+        }catch{ /* Use the original unfiltered request if cache is unavailable. */ }
+        if(requestRoster) roster=await extra(rosterPath(sport,fullDateScoped));
         try {
           if(!requestRoster) roster=await env.PRIZEPICKS_BOARD.get(rosterKey,"json");
         } catch { /* No confirmation without evidence. */ }
         rosterCoverage[league]=rosterObservation(lines,roster,requestRoster,Date.now());
-        if(requestRoster&&dateScopedRoster&&rosterSport===sport&&evidenceRead)
+        if(requestRoster&&(fullDateScoped&&roster!=null||dateScopedRoster&&rosterSport===sport&&evidenceRead))
           rosterCoverage[league].requestedDate=rotationDay.format(slot);
         const malformedField=rosterCoverage[league].malformedField;
         if(malformedField)roster={failure:"lineup_malformed",malformedField};

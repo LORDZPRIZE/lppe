@@ -222,3 +222,24 @@ test("an official same-tip same-club competing athlete ID cannot be bypassed by 
  assert.ok(check([generic,{...competing,team:"LAL"}]).until>now);
  assert.ok(check([generic,{...competing,official:{...competing.official,game:new Date(now+7200000).toISOString()}}]).until>now);
 });
+
+test("schedule-only duplicate rows cannot bury an exact confirmed roster or its adverse declarations",()=>{
+  const schedule={event_id:"e",commence_time:line.eventStart};
+  const complete={...schedule,teams:[{team_abbr:"BOS",updated_at:at,status:"confirmed",players:[player]}]};
+  const evaluate=games=>confirmed(line,{games},injuries,now);
+  for(const games of [[schedule,complete],[complete,schedule]]){
+    assert.equal(evaluate(games).until,Date.parse(at)+1800000);
+    assert.equal(evaluate(games).source,"Confirmed starter");
+  }
+  for(const bad of [{...schedule,commence_time:new Date(now+7200000).toISOString()},
+    {...schedule,game_date:"2026-12-22"}]){
+    assert.equal(evaluate([complete,bad]).until,undefined);
+    assert.equal(evaluate([bad,complete]).until,undefined);
+  }
+  for(const bad of [{...schedule,teams:null},{...schedule,teams:[{players:null}]}])
+    assert.equal(evaluate([complete,bad]).detail,"lineup_malformed");
+  const scratch={...complete,teams:[{...complete.teams[0],players:[{...player,status:"out"}]}]};
+  assert.equal(evaluate([schedule,complete,scratch]).reason,"availability_hold");
+  assert.equal(evaluate([schedule]).until,undefined);
+  assert.equal(evaluate([schedule,{...complete,event_id:"other"}]).until,undefined);
+});
