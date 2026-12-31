@@ -980,3 +980,32 @@ test("live final prioritizes present athletes beyond the bounded scan and preser
  assert.equal(d.sqlite.prepare("SELECT count(*) AS n FROM pp_paper_latest_results WHERE result IS NULL").get().n,1030);
  assert.equal(d.sqlite.prepare("SELECT count(*) AS n FROM pp_paper_settlements").get().n,2);
 });
+
+test("nightly replay can reach a gradeable game behind 5000 forecasts for an absent athlete", async t => {
+  t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider request"));
+  const {retainFinal}=await import("./settled-history.js");
+  const {replayCachedFinals}=await import("./nhl-recovery.js");
+  const d=db(),at=now+6*86400000,state={};
+  const absent={...offer,playerId:"missing",eventId:"older"};
+  const next={...offer,eventId:"next",eventStart:iso(7200000)};
+  await archivePaperForecasts(d,{topTen:[absent,next]},now);
+
+  // Distinct archived lines for a single player can saturate the candidate
+  // limit even though the partial final contains no stats for that player.
+  d.sqlite.exec(`WITH RECURSIVE sequence(n) AS (
+    SELECT 1 UNION ALL SELECT n+1 FROM sequence WHERE n<4999
+  ) INSERT INTO pp_paper_forecasts (
+    prediction_key,sport,league,event_id,event_start,player_id,player,market,period,tier,
+    side,line,observed_at,captured_at,model_version,market_probability,books,verified,rank,quotes_json
+  ) SELECT 'fixture-'||n,sport,league,event_id,event_start,player_id,player,market,period,tier,
+    side,line+n,observed_at,captured_at,model_version,market_probability,books,verified,rank,quotes_json
+    FROM pp_paper_forecasts CROSS JOIN sequence WHERE event_id='older'`);
+  assert(retainFinal(state,{...final,id:absent.eventId},{...absent,capturedAt:now},at-1));
+  assert(retainFinal(state,{...final,id:next.eventId,commence_time:next.eventStart},{...next,capturedAt:now},at-1));
+  const kv=new Map([["prop-tracker/v1",state]]);
+  assert.equal(await replayCachedFinals(d,kv,at),1);
+  assert.equal(await replayCachedFinals(d,kv,at+1),0);
+  assert.deepEqual(d.sqlite.prepare("SELECT event_id,result FROM pp_paper_latest_results WHERE result IS NOT NULL").all()
+    .map(({event_id,result})=>[event_id,result]),[["next","win"]]);
+  d.sqlite.close();
+});

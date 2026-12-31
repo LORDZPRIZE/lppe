@@ -55,3 +55,9 @@ Record ID/date, issue/checklist reference, baseline SHA, hypothesis, exact versi
 - Base `6084234189a46bee6a84d4f6a36373bccad80a36`. The directional Picks publication gate could retain an approved score with only one live exact pair or missing approval metadata.
 - The regression checks one book, inconsistent score, absent clearance label, absent clearance expiry and absent approval expiry. A complete two-book directional approval still appears as verified in Picks and entry pool. Apply the same evidence check to both delivery paths.
 - No provider calls or changes to model weights, threshold, refresh budgets or archived predictions. Original certification remains 9/94 until applicable live evidence is observed.
+
+## E-2026-12-30-09 — cached replay ineligible rows (#43)
+
+- Base `d8a98b3e0d733b16a14af96e417b76766c791ad9`. Five thousand forecasts for an absent athlete could consume the candidate limit ahead of a gradeable later event. The exact cached final already contains the eligible player IDs.
+- Bind the validated retained athlete set alongside the exact sport, event and start. Apply it before the pending row limit, without loosening identity or conflict checks. The SQLite fixture shows one correct later grade, an unchanged missing-athlete cohort and an idempotent second run.
+- The pre-release live backlog lacked exact retained finals for 84 overdue forecasts across 28 events. No evidence attributes those gaps to this defect. No extra provider requests, ranking changes or retrospective edits.
