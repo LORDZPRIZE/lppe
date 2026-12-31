@@ -1127,3 +1127,9 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - Verified #502 on Worker revision `f3741e61-7064-4e65-8294-f4cdd26ab57b`; 08:30 PT real scheduled archive receipt reconciles 30 eligible, 30 retained and seven new across nine cohorts, with matching paper report capture clock. This is bounded selection retention, not full-board retention.
 - Before/after SQLite fixture exposes ambiguous or failed settlement batch responses; validate response count and per-statement changed rows for live and cached replay. No new query, provider request, historical mutation, scoring threshold or ranking change. 86 focused, 906 full offline Node and two Python archive tests pass; GitHub CI and release acceptance pending. 2,439/3,023 due graded, 86 overdue. Original 9/94 remains certified; #42/#43 remain partial.
+
+## Dec 31 — #7 exact schedule/roster recovery
+
+- Current board (08:30 PT) has zero confirmed: NBA nine matched odds events but 15 stale provider checked_at clocks, official NBA report primary and Pages transport failed; NHL all five lineup games prior-day and eight odds games missing. CFB no lineup feed.
+- Reproduce schedule-only duplicate falsely hiding complete exact athlete row, and ordinary NHL lineup request repeating unfiltered lookup despite prior-day-only cache. Keep exact schedule conflict veto and all negative/unknown evidence checks. Date-filter the existing ordinary NHL lineup request only for verified prior-day-only current-slate evidence. No additional provider calls, threshold or model adjustments.
+- 78 focused, 908 full offline Node and two Python archive tests passed; actual provider recovery, required CI, release and natural scheduled confirmation remain separate. Keep #7 partial, 9/94 certified. No missing report treated as participation.

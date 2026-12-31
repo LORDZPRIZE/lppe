@@ -205,8 +205,8 @@ export function rosterPayloadIssue(roster) {
   if(!Array.isArray(roster.games))return "games_not_array";
   const row=x=>x!=null&&typeof x==="object"&&!Array.isArray(x);
   if(roster.games.some(g=>!row(g)||g.event_id==null||!String(g.event_id).trim()))return "event_rows_invalid";
-  // Event-only rows can still diagnose the provider's schedule, but
-  // confirmed() requires an actual teams array when the event matches.
+  // Event-only rows can diagnose schedule and never establish clearance.
+  // A complete same-event athlete row may independently supply evidence.
   if(roster.games.some(g=>g.teams!==undefined&&(!Array.isArray(g.teams)||g.teams.some(t=>!row(t)))))return "team_rows_invalid";
   if(roster.games.some(g=>(g.teams??[]).some(t=>!Array.isArray(t.players)||t.players.some(p=>!row(p)))))return "player_rows_invalid";
   return null;
@@ -275,18 +275,21 @@ export function confirmed(line,roster,injuries,now,{officialGameStart=null}={}) 
     .map(r=>clubKey(line.league,r.team)).filter(Boolean));
   if(gameClubs.size>1)return {reason:"player_id_conflict",detail:"report_club_conflict"};
   const entries=[];
+  let scheduleOnly=false;
   const badRoster={reason:"availability_unverified",detail:"lineup_malformed"};
   if(rosterPayloadIssue(roster))return badRoster;
   for(const game of roster?.games??[]) {
     if(!game||typeof game!=="object")return badRoster;
     if(!line.eventId||String(game.event_id)!==String(line.eventId)) continue;
-    if(!Array.isArray(game.teams)||game.teams.some(t=>!t||!Array.isArray(t.players)||
-      t.players.some(p=>!p||typeof p!=="object")))return badRoster;
-    // Schedule identity belongs to the whole game, not only listed athletes.
-    // An exact-ID roster at another tip cannot support independent clearance
-    // merely because the athlete was omitted from the team rows.
+    // Check even schedule-only duplicates for incompatible event times.
     const conflict=rosterScheduleConflict(game,line.eventStart);
     if(conflict)return {reason:"availability_unverified",detail:conflict};
+    // A schedule-only row is not malformed player data, but it cannot
+    // establish participation or justify falling back to a separate report.
+    // Keep scanning actual athlete rows, including their adverse evidence.
+    if(game.teams===undefined){scheduleOnly=true;continue;}
+    if(!Array.isArray(game.teams)||game.teams.some(t=>!t||!Array.isArray(t.players)||
+      t.players.some(p=>!p||typeof p!=="object")))return badRoster;
     for(const team of game.teams) for(const player of team.players) {
       if(!normal(line.player)) continue;
       const sameId=line.playerId && String(player.player_id)===String(line.playerId);
@@ -300,6 +303,7 @@ export function confirmed(line,roster,injuries,now,{officialGameStart=null}={}) 
         checkedAt:line.league==="NBA"?game.checked_at:null});
     }
   }
+  if(scheduleOnly&&!entries.length)return badRoster;
   // A matching name with a conflicting provider ID must not clear
   // a different player via the official report fallback.
   if(line.playerId && entries.some(({player})=>String(player.player_id)===String(line.playerId) &&
