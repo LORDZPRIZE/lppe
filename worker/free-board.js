@@ -101,12 +101,22 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
       offers[i]=revokeClearance(o,"player_id_conflict","wrong_matchup");
   }
   // Check a shared existing roster only when a positive clearance is live.
-  // A missing injury snapshot cannot hide a newer explicitly inactive lineup.
+  // A missing injury snapshot cannot hide a newer explicitly inactive lineup
+  // or a scheduled malformed envelope that the admission gate must reject.
   for(let i=0;i<offers.length;i++){
     const o=offers[i];
-    if(sports.has(o.sport)&&["NBA","NFL","NHL"].includes(o.league)&&o.confirmedUntil>now&&
-      newerCachedRosterHold(o,await readRoster(o.sport),now))
+    if(!sports.has(o.sport)||!["NBA","NFL","NHL"].includes(o.league)||!(o.confirmedUntil>now))continue;
+    const roster=await readRoster(o.sport);
+    if(newerCachedRosterHold(o,roster,now)){
       offers[i]=revokeClearance(o,"availability_hold","roster_hold");
+      continue;
+    }
+    const evidenceAt=Number.isFinite(o.clearanceEvidenceAt)?o.clearanceEvidenceAt:o.confirmedUntil-1800000;
+    // This is the scheduled collector's receipt clock, NOT a provider
+    // publication clock. Never turn a cache read into a new failure clock.
+    if(roster?.failure==="lineup_malformed"&&fresh(roster.observedAt,now)&&
+       Number.isFinite(evidenceAt)&&evidenceAt<=now&&Date.parse(roster.observedAt)>evidenceAt)
+      offers[i]=revokeClearance(o,"availability_unverified","lineup_malformed");
   }
   const snapshot=await latestLiveAvailabilitySnapshot(env,now);
   if(!fresh(snapshot?.observedAt,now))return offers;
@@ -527,7 +537,10 @@ export function rosterObservation(lines,roster,scheduled,now) {
   }
   const base={source,evaluatedAt:new Date(now).toISOString(),oddsGames:odds.size};
   const malformedField=rosterPayloadIssue(roster);
-  if(malformedField)return {...base,status:"malformed",malformedField};
+  if(malformedField)return {...base,status:"malformed",malformedField,
+    ...(roster?.failure==="lineup_malformed"&&typeof roster.observedAt==="string"&&
+      /(?:Z|[+-]\d\d:\d\d)$/.test(roster.observedAt)&&Date.parse(roster.observedAt)<=now?
+      {malformedObservedAt:roster.observedAt}:{})};
   if(roster?.failure)return {...base,status:"failed"};
   if(roster==null)return {...base,status:"unavailable"};
   const games=new Map(),starts=new Set(),dated=new Map(),dateLabels=new Map(),readClocks=new Map();
@@ -858,7 +871,14 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
         if(requestRoster&&(fullDateScoped&&roster!=null||dateScopedRoster&&rosterSport===sport&&evidenceRead))
           rosterCoverage[league].requestedDate=rotationDay.format(slot);
         const malformedField=rosterCoverage[league].malformedField;
-        if(malformedField)roster={failure:"lineup_malformed",malformedField};
+        if(malformedField){
+          // Stamp only the actual scheduled response; preserve older receipt
+          // clocks on cached reads and avoid retaining the invalid raw rows.
+          const observedAt=requestRoster?rosterCoverage[league].evaluatedAt:roster?.observedAt;
+          roster={failure:"lineup_malformed",malformedField,
+            ...(typeof observedAt==="string"?{observedAt}:{})};
+          if(requestRoster)rosterCoverage[league].malformedObservedAt=observedAt;
+        }
         // Replace older positive evidence after a malformed scheduled read.
         // Do not cache the raw invalid payload or throw away valid odds.
         if(requestRoster&&(malformedField||Array.isArray(roster?.games))) {
@@ -1600,4 +1620,5 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   return {received:native.length+(snapshot?.offers?.length??snapshot?.receivedCount??0),retrySlot:failed||obsolete?snapshot.slot:undefined,status:offers.length?"current":failed?"unavailable":live?"empty":snapshot||rows.length?"stale":"waiting",
     checkedAt,offers,reports:snapshot?.reports,historicalCoverage:retainedCoverage,coverageLedger:mergeCoverage(archive?.coverageLedger??snapshot?.coverageLedger,snapshot?.coverageChecks),historyStats:live?{...snapshot.historyStats,...(lateNBA?{lateNBA:{observedAt:lateNBA.observedAt,historical:lateNBA.historical,candidates:lateNBA.candidates,alreadyConfirmed:lateNBA.alreadyConfirmed,officialHeld:lateNBA.officialHeld,exclusions:lateNBA.exclusions,sourceStatus:lateNBA.sourceStatus,starterTeams:lateNBA.starterTeams,gameReports:lateNBA.gameReports,officialReportAt:lateNBA.officialReportAt,officialReportRows:lateNBA.officialReportRows,officialReportDiagnostic:lateNBA.officialReportDiagnostic,lineupStatus:lateNBA.lineupStatus,availabilityStatus:lateNBA.availabilityStatus,availabilityCheckedAt:lateNBA.availabilityCheckedAt,officialConfirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now&&o.clearance==="NBA official available").length,injuryCache:lateNBA.injuryCache,rosterCache:lateNBA.rosterCache,confirmed:supplemental.filter(o=>lateNBA.applied.has(o)&&o.confirmedUntil>now).length}}:{})}:null,evidenceComparison:scheduledEvidence.comparison.status==="current_supplemental"?receipt.comparison:null,lastScheduledEvidenceComparison:receipt,scheduledEvidence,focus:live?snapshot.focus:null,models,results:snapshot?.results??archive?.summary,audit:snapshot?.audit??archive?.audit,validation:snapshot?.validation??archive?.validation,partial:true};
 }
+
 
