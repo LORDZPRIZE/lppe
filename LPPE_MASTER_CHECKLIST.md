@@ -1117,3 +1117,8 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 - The occupied free grading slot can replace one of every four regular lookups with an overdue event. Among events with identical last-check clocks, prefer a game without a usable retained final. Preserve least-recently checked priority, the 24-hour retry spacing and the existing largest-backlog tie break within the same evidence state.
 - The SQLite regression presents a larger partially retained game and a second game with no retained final. The latter receives the single lookup, grades the exact forecast and leaves the missing player pending. No manual override or additional provider requests.
 - Observed pre-release: 2,398 of 2,914 due graded. Of 86 overdue, 84 lacked an exact retained final across 28 games and two lacked the player. Cache-only replay had zero ready. Actual production recovery awaits a qualifying scheduled grading slot.
+
+## Dec 30 — exact scheduled paper archive receipts (#42/#43)
+
+- Existing D1 capture now reports eligible, retained and newly inserted counts by sport, market, period and tier. Incomplete batch results are archive errors with unknown retention rather than apparent successful duplicates. Two before/after fixtures and 64 focused tests cover exact repeats, rejected stale rows, mixed leagues and absent or ambiguous archive responses.
+- Full-board inventory and archived forecasts have different denominators. Keep the 30-row cap, immutable predictions, grading rules and provider budget. Acceptance requires a real post-release scheduled receipt and exact final reconciliation. Original checklist stays at 9/94 certified.

@@ -67,3 +67,9 @@ Record ID/date, issue/checklist reference, baseline SHA, hypothesis, exact versi
 - Base `5639849764fd9e422d86fcfe54f5018c057bd3cf`. An equally checked partial-box game with a larger backlog could use the occupied overdue lookup ahead of a game without any retained exact final.
 - The real SQLite regression fails on the base and, after the fix, uses a single exact lookup and grades the missing-final candidate. The other event remains pending. Keep historical retry precedence and provider budget.
 - The production report showed 2,398/2,914 due graded, 86 overdue and zero cache-ready overdue forecasts. The last backfill returned an exact NHL final without the pending athlete. Live grade recovery is not claimed before a new qualifying run.
+
+## E-2026-12-30-11 — scheduled paper archive receipts
+
+- Base `c70e08abae26cb07bd418055e76442892006bca2`. The scheduled receipt only had aggregate totals, and a failed or incomplete D1 response could be mistaken for a successful repeat. Two synthetic fixtures failed on base and passed after the repair. Combined targeted paper/prop tests passed 64/64.
+- Keep at most 30 exact, fresh, mapped pregame forecasts and the existing batch size. Read inserted keys from the existing INSERT result and count immutable conflicts as repeats only on a confirmed batch. Report eligible, retained and new rows by sport, market, period and tier. Unbound or ambiguous writes leave retained/new counts unknown. No forecast identifiers in the added receipt, new provider requests, SQL statements, schema changes or ranking changes.
+- Live pre-release archive: 2,398 of 2,946 graded; 84 overdue from missing exact finals, two from missing athlete evidence. The after-hours board supplies no qualifying new pregame receipt. Follow the next ordinary pregame capture and compare against inventory at its exact board time. Broader retention awaits verified rights and free storage/CPU headroom.

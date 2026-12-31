@@ -19,7 +19,7 @@ import {audit,assists} from "./prop-insights.js";
 import {normal,statFor,historyValue,nhlScoringStats,validNhlScoring,nbaRelatedStats,validNbaComponents,footballYardageParts} from "./sport-checks.js";
 import {latestScheduledEvidence} from "./prop-audit.js";
 import {publishPicks} from "./prop-research-feed.js";
-import {paperRecoveryHorizon,paperForecastRows,archivePaperForecasts,archivePaperSettlements,archiveRetainedPaperSettlements,recoverFromGameLogs,settleCachedLog} from "./paper-history-d1.js";
+import {paperRecoveryHorizon,archivePaperForecasts,archivePaperSettlements,archiveRetainedPaperSettlements,recoverFromGameLogs,settleCachedLog} from "./paper-history-d1.js";
 const key="prop-tracker/v1",hour=3600000;
 // Diagnose an already fetched mismatched final without exposing athlete or
 // provider-event identities, raw payloads, or adding another lookup.
@@ -337,8 +337,7 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   const archive={at:now,listed:Object.values(board.topTenByTier??{}).reduce((n,a)=>n+a.length,0),
     status:historyDb?"pending":"unbound"};
   try {
-    archive.supported=paperForecastRows(board,now).length;
-    archive.inserted=await archivePaperForecasts(historyDb,board,now);
+    archive.inserted=await archivePaperForecasts(historyDb,board,now,archive);
     if(historyDb)archive.status="ok";
   } catch {archive.status="error";console.log("Paper forecast archive unavailable; KV tracking continues");}
   lastLines(state.rows,snapshot.offers,now);
