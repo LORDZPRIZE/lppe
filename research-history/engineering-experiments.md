@@ -61,3 +61,9 @@ Record ID/date, issue/checklist reference, baseline SHA, hypothesis, exact versi
 - Base `d8a98b3e0d733b16a14af96e417b76766c791ad9`. Five thousand forecasts for an absent athlete could consume the candidate limit ahead of a gradeable later event. The exact cached final already contains the eligible player IDs.
 - Bind the validated retained athlete set alongside the exact sport, event and start. Apply it before the pending row limit, without loosening identity or conflict checks. The SQLite fixture shows one correct later grade, an unchanged missing-athlete cohort and an idempotent second run.
 - The pre-release live backlog lacked exact retained finals for 84 overdue forecasts across 28 events. No evidence attributes those gaps to this defect. No extra provider requests, ranking changes or retrospective edits.
+
+## E-2026-12-30-10 — missing-final lookup priority (#42/#43)
+
+- Base `5639849764fd9e422d86fcfe54f5018c057bd3cf`. An equally checked partial-box game with a larger backlog could use the occupied overdue lookup ahead of a game without any retained exact final.
+- The real SQLite regression fails on the base and, after the fix, uses a single exact lookup and grades the missing-final candidate. The other event remains pending. Keep historical retry precedence and provider budget.
+- The production report showed 2,398/2,914 due graded, 86 overdue and zero cache-ready overdue forecasts. The last backfill returned an exact NHL final without the pending athlete. Live grade recovery is not claimed before a new qualifying run.
