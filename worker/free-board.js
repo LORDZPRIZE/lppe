@@ -1127,7 +1127,7 @@ export async function collectFreeBoard(env,slot,loadContext,storage,focus=null,{
     if(collectorFailures.has(sport))observation.collectorFailure=collectorFailures.get(sport);
     coverageChecks.push(observation);
   }
-  const reserved=focus?null:target(offers.filter(o=>!o.marketResearch),slot);
+  const reserved=focus?null:target(offers.filter(o=>!o.marketResearch),slot,Date.now());
   // Late review is optional. Keep its budget reserved even on ambiguous
   // write failure, without losing this scan or scheduling replacement work.
   let reservationFailed=false;

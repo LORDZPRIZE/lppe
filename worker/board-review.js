@@ -4,13 +4,22 @@ import {retainedPairs,requiresRetainedPairs} from "./sport-views.js";
 import {prizePicksLeague} from "../prizepicks-leagues.js";
 const minute=60000;
 const market=o=>JSON.stringify([o.league,String(o.eventId),o.eventStart,normal(o.player),o.period,o.market]);
-export function target(offers,slot) {
+export function target(offers,slot,now=slot) {
   // Never carry a reserved request across the UTC budget reset.
   if(new Date(slot).getUTCDate()!==new Date(slot+15*minute).getUTCDate()) return;
-  return offers.filter(o=>o.tier==="standard"&&o.sport&&o.books>=1&&o.reference>.5&&
+  const candidates=offers.filter(o=>o.tier==="standard"&&o.sport&&o.books>=1&&o.reference>.5&&
     !o.blockers?.includes("availability_hold")&&Date.parse(o.eventStart)>slot+17*minute&&
-    Date.parse(o.eventStart)<=slot+45*minute).sort((a,b)=>Date.parse(a.eventStart)-Date.parse(b.eventStart)||
-      b.books-a.books||b.reference-a.reference)[0]?.sport;
+    Date.parse(o.eventStart)<=slot+45*minute);
+  // Use the existing review on a side that can still qualify once its
+  // participation is confirmed. This is a scheduling hint, never clearance.
+  const waitingForParticipation=candidates.filter(o=>
+    o.playerId&&o.eventId&&o.line%1===.5&&o.consensus?.directional===true&&o.consensus.probability>=.60&&
+    Number.isInteger(o.history?.games)&&o.history.games>=(o.league==="NBA"?4:8)&&!o.history.reason&&
+    o.blockers?.length===1&&o.blockers[0]==="availability_unverified"&&
+    !(o.confirmedUntil>now)&&retainedPairs(o,now).length>=2);
+  const priority=waitingForParticipation.length?waitingForParticipation:candidates;
+  return priority.sort((a,b)=>Date.parse(a.eventStart)-Date.parse(b.eventStart)||
+    b.books-a.books||b.reference-a.reference)[0]?.sport;
 }
 
 export function comparisons(quotes,now) {

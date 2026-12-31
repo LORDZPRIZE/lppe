@@ -43,3 +43,9 @@ Record ID/date, issue/checklist reference, baseline SHA, hypothesis, exact versi
 - Base `baafe30f0a9004dc9ef45189e9d63760780472d0` (#496). A valid exact event with no teams caused the cached negative-evidence scan to throw before processing any complete duplicate event row.
 - Regression reproduced on the merged base. Treat a missing teams array as an empty lineup and continue scanning. The same fixture checks cache-only delivery and scheduled reassessment, including a later fresh exact inactive declaration and one roster read.
 - No new provider calls, changes to ranking or historical records. The observed evening board had zero current offers, so game-specific behavior requires the next natural pregame publication.
+
+## E-2026-12-30-07 — prioritize late review for a qualifying market (#7/#10)
+
+- Base `b4520ccc7971ab5185000bbf1a9fe5612dee2e77`. The existing reservation chose the earliest kickoff even when a later side in the same window had 60% exact two-book consensus, usable history and only participation missing.
+- Reproduced with a 53% earlier side and a 62.5% later side. The latter receives the same existing reservation after the fix. Reject expired or incomplete prices, below-threshold probabilities, integer lines and unresolved statistical blockers from the preference. Keep the fallback when no side meets the preference.
+- No added requests or changes to verification, confidence, or ranking rules. The 17:45 PT snapshot had 32 sides through statistical checks and zero at 60%. Follow the next scheduled live review for actual opportunity and results.
