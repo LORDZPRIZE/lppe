@@ -459,11 +459,16 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
         .bind(new Date(now-paperRecoveryHorizon).toISOString(),new Date(now-72*hour).toISOString()).all();
       const retries=Object.fromEntries(Object.entries(state.backfillChecks??{}).filter(([,at])=>
         Number.isSafeInteger(at)&&at<=now&&now-at<paperRecoveryHorizon));
+      // With equal retry history, prefer recovering a missing exact final.
+      // Keep least-recently checked first so partial boxes still get a turn.
+      const retainedFinalKeys=new Set(retainedGames.filter(game=>cachedFinal(game,now)?.stats.length).map(game=>game.key));
       const eligible=results.filter(r=>validTrackedEvent(r,now)&&now-Date.parse(r.eventStart)>72*hour&&
         now-Date.parse(r.eventStart)<=paperRecoveryHorizon).map(row=>{
           const k=eventKey(row);
-          return {row,primary:false,checked:Math.max(last.get(k)??0,paperChecks[k]??0,retries[k]??0)};
-        }).filter(x=>now-x.checked>=24*hour).sort((a,b)=>a.checked-b.checked);
+          return {row,primary:false,hasFinal:retainedFinalKeys.has(k),
+            checked:Math.max(last.get(k)??0,paperChecks[k]??0,retries[k]??0)};
+        }).filter(x=>now-x.checked>=24*hour)
+          .sort((a,b)=>a.checked-b.checked||Number(a.hasFinal)-Number(b.hasFinal));
       if(eligible.length){
         const next=eligible[0];
         queued[0]=next;

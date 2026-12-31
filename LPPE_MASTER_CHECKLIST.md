@@ -1111,3 +1111,9 @@ Grades 1427/1723 (14 additional settled since 17:30), 296 pending, 22 overdue (1
 
 - A 5,000-row test reproduced a retained-final queue where unmatched athletes in an older game hid a later game with exact stats. Match the validated final's athlete IDs in the existing D1 query before applying the row limit. Keep the exact event and start, 45 retained games, eight attempted games, and immutable existing grades.
 - Production pre-release grading showed 2,398 of 2,880 due graded, with 482 pending and 86 overdue. Of the overdue, 84 lacked a retained exact final and two lacked a player. The fix cannot grade missing evidence. Seasonal coverage and the original certification remain open.
+
+## Dec 30 — prioritize missing exact finals in overdue rotation (#42/#43)
+
+- The occupied free grading slot can replace one of every four regular lookups with an overdue event. Among events with identical last-check clocks, prefer a game without a usable retained final. Preserve least-recently checked priority, the 24-hour retry spacing and the existing largest-backlog tie break within the same evidence state.
+- The SQLite regression presents a larger partially retained game and a second game with no retained final. The latter receives the single lookup, grades the exact forecast and leaves the missing player pending. No manual override or additional provider requests.
+- Observed pre-release: 2,398 of 2,914 due graded. Of 86 overdue, 84 lacked an exact retained final across 28 games and two lacked the player. Cache-only replay had zero ready. Actual production recovery awaits a qualifying scheduled grading slot.

@@ -1009,3 +1009,28 @@ test("nightly replay can reach a gradeable game behind 5000 forecasts for an abs
     .map(({event_id,result})=>[event_id,result]),[["next","win"]]);
   d.sqlite.close();
 });
+
+test("overdue recovery uses its existing lookup for a missing exact final before an equally checked partial box", async () => {
+  const {retainFinal}=await import("./settled-history.js");
+  const {track}=await import("./pick-tracker.js");
+  const d=db(),hour=3600000,at=now+100*hour,state={rows:[]};
+  const partial={...offer,eventId:"partial",playerId:"absent"};
+  const missing={...offer,eventId:"missing",eventStart:iso(2*hour)};
+  const recent={...offer,eventId:"regular",observedAt:iso(92*hour),quoteExpiry:at,eventStart:iso(93*hour)};
+  await archivePaperForecasts(d,{topTen:[partial,{...partial,line:3.5},missing]},now);
+  await archivePaperForecasts(d,{topTen:[recent]},at-8*hour);
+  assert(retainFinal(state,{...final,id:partial.eventId},{...partial,capturedAt:now},at-1));
+  const kv=new Map([["prop-tracker/v1",state]]);
+  kv.put=(key,value)=>kv.set(key,JSON.parse(value));
+  const calls=[];
+  const lookup=async path=>{
+    calls.push(path);
+    return {...final,id:missing.eventId,commence_time:missing.eventStart};
+  };
+  await track(kv,{offers:[]},lookup,at,true,d,true);
+  assert.deepEqual(calls,["hockey_nhl/events/missing/stats"]);
+  assert.equal(kv.get("prop-tracker/v1").lastBackfill.settled,1);
+  assert.equal(d.sqlite.prepare("SELECT result FROM pp_paper_latest_results WHERE event_id='missing'").get().result,"win");
+  assert.equal(d.sqlite.prepare("SELECT COUNT(*) n FROM pp_paper_latest_results WHERE event_id='partial' AND result IS NULL").get().n,2);
+  d.sqlite.close();
+});
