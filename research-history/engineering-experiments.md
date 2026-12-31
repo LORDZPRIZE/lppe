@@ -49,3 +49,9 @@ Record ID/date, issue/checklist reference, baseline SHA, hypothesis, exact versi
 - Base `b4520ccc7971ab5185000bbf1a9fe5612dee2e77`. The existing reservation chose the earliest kickoff even when a later side in the same window had 60% exact two-book consensus, usable history and only participation missing.
 - Reproduced with a 53% earlier side and a 62.5% later side. The latter receives the same existing reservation after the fix. Reject expired or incomplete prices, below-threshold probabilities, integer lines and unresolved statistical blockers from the preference. Keep the fallback when no side meets the preference.
 - No added requests or changes to verification, confidence, or ranking rules. The 17:45 PT snapshot had 32 sides through statistical checks and zero at 60%. Follow the next scheduled live review for actual opportunity and results.
+
+## E-2026-12-30-08 — verified publication evidence (#10)
+
+- Base `6084234189a46bee6a84d4f6a36373bccad80a36`. The directional Picks publication gate could retain an approved score with only one live exact pair or missing approval metadata.
+- The regression checks one book, inconsistent score, absent clearance label, absent clearance expiry and absent approval expiry. A complete two-book directional approval still appears as verified in Picks and entry pool. Apply the same evidence check to both delivery paths.
+- No provider calls or changes to model weights, threshold, refresh budgets or archived predictions. Original certification remains 9/94 until applicable live evidence is observed.

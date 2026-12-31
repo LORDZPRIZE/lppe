@@ -44,6 +44,7 @@ test("automatically loads authorized research without provider calls or approval
 });
 
 import {publishPicks} from "./prop-research-feed.js";
+import {entryPool} from "./sport-views.js";
 import {renderTopTen} from "../verified-picks.js";
 test("daily top ten requires agreement and verification takes priority and keeps genuine exclusions",()=>{
   const make=(player,p,patch={})=>({...offer,league:"NBA",player,playerId:player,
@@ -72,4 +73,30 @@ test("daily top ten requires agreement and verification takes priority and keeps
   assert.match(JSON.stringify(nodes.probabilityTopTen.children[0]),/Unverified/);
   renderTopTen(doc,data,now+600000,true);
   assert.equal(nodes.probabilityTopTen.children.length,0);
+});
+
+test("directional verified publication requires two exact prices, matching score and timed clearance", () => {
+  const quotes = ["draftkings","fanduel"].map(book => ({
+    book, at:offer.observedAt, over:-200, under:150, more:.625
+  }));
+  const valid = {...offer, league:"NBA", playerId:"p1", eventId:"e1", team:"BOS",
+    books:2, quotes, quoteExpiry:now+600000, score:.625, reference:.625,
+    consensus:{directional:true,n:2,probability:.625,agree:2,spread:0},
+    clearance:"Confirmed starter", confirmedUntil:now+120000, expiresAt:now+120000};
+  const pickBoard = row => publishPicks({status:"current",offers:[row]},now);
+  assert.equal(pickBoard(valid).picks.length,1);
+  const entryChoices = row => entryPool({status:"current",offers:[row]},now);
+  assert.equal(entryChoices(valid)[0].verified,true);
+  for (const row of [
+    {...valid,books:1,quotes:quotes.slice(0,1),consensus:{...valid.consensus,n:1,agree:1}},
+    {...valid,score:.70},
+    {...valid,clearance:undefined},
+    {...valid,confirmedUntil:undefined},
+    {...valid,expiresAt:undefined}
+  ]) {
+    const result=pickBoard(row);
+    assert.equal(result.picks.length,0);
+    assert.ok(entryChoices(row).every(item=>item.verified===false));
+    assert.ok(result.topTen.every(item=>item.verified===false));
+  }
 });

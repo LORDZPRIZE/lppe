@@ -186,7 +186,7 @@ test("current retained directional consensus cannot contradict its actual exact 
  const price=consensus(l,priceIndex(primary,now),now);
  const o={...l,side:"MORE",tier:"standard",books:price.prices.length,quotes:price.prices,
    quoteExpiry:price.until,reference:price.score,consensus:marketStrength(price,"MORE"),
-   score:.61,confirmedUntil:now+30000,expiresAt:now+30000,blockers:[]};
+   score:price.score,clearance:"Confirmed starter",confirmedUntil:now+30000,expiresAt:now+30000,blockers:[]};
  const feed=o=>({status:"current",checkedAt:iso(0),offers:[o]});
  assert.equal(retainedPairs(o,now).length,2);
  assert.equal(entryPool(feed(o),now).length,1);
