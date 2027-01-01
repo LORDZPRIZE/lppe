@@ -195,3 +195,28 @@ test("pregame ESPN lineup retains exact athlete and game IDs and excludes confli
  assert.deepEqual(await read(withRows([...athletes,{...athletes[0],starter:false}])),[]);
  assert.deepEqual(await read({...summary,boxscore:{players:[{...group,team:{abbreviation:"DEN"}}]}}),[]);
 });
+
+test("pregame lineup response distinguishes partial summary transport and identity failures from verified empty evidence",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const old=globalThis.caches;globalThis.caches={default:{match:async()=>null,put:async()=>{}}};t.after(()=>{globalThis.caches=old});
+ const schedule=["valid","failed","wrong","started",null].map(id=>({...games[0],id}));
+ let board={events:schedule},calls=[];
+ t.mock.method(globalThis,"fetch",async raw=>{
+  const u=new URL(raw);calls.push(u.href);
+  if(u.pathname.endsWith("/scoreboard"))return Response.json(board);
+  const id=u.searchParams.get("event");
+  if(id==="failed")return new Response(null,{status:503});
+  return Response.json({header:{id:id==="wrong"?"other":id,competitions:[{status:{type:{state:id==="started"?"in":"pre"}}}]},
+    injuries:id==="valid"?[{team:{abbreviation:"BOS"},injuries:[{athlete:{id:"p",displayName:"Fixture Player"},status:"Available",date:iso(now-1000)}]}]:[]});
+ });
+ const read=()=>onRequestGet({request:new Request("https://lppe.pages.dev/api/nba/model?starters=1")});
+ const response=await read(),value=await response.json();
+ assert.equal(response.status,200);assert.equal(calls.length,5);
+ assert.equal(value.reports.length,1);assert.equal(value.reports[0].eventId,"valid");
+ assert.deepEqual(value.summaryCoverage,{checkedAt:iso(now),attempted:5,requested:4,matched:1,failed:1,eventMismatch:2,notPregame:1});
+ calls=[];board={events:[]};
+ assert.deepEqual((await (await read()).json()).summaryCoverage,{checkedAt:iso(now),attempted:0,requested:0,matched:0,failed:0,eventMismatch:0,notPregame:0});
+ assert.equal(calls.length,1);
+ calls=[];board={notEvents:[]};
+ assert.equal((await read()).status,502);assert.equal(calls.length,1);
+});

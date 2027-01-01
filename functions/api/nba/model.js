@@ -290,16 +290,21 @@ async function pregameStarters(request) {
   const day=nbaDate(now);
   return cachedNBA(request,"starters-v5/"+day,300,async () => {
     const board=await getJson(espnNBA+"/scoreboard?dates="+day);
-    const games=(board.events||[]).filter(game => game.status?.type?.state==="pre" &&
+    if(!Array.isArray(board?.events))throw new Error("Invalid NBA pregame scoreboard");
+    const games=board.events.filter(game => game?.status?.type?.state==="pre" &&
       Date.parse(game.date)>now && Date.parse(game.date)-now<=3*3600000);
     const teams=[],reports=[];
-    await Promise.allSettled(games.map(async game => {
+    // Retain only aggregate acquisition outcomes for the existing reads.
+    // A successfully matched summary with no declarations is not the same
+    // as a failed summary or mismatched identity; none is affirmative proof.
+    const summaries=await Promise.allSettled(games.map(async game => {
+      if(!game.id)return "eventMismatch";
       const summary=await getJson(espnNBA+"/summary?event="+encodeURIComponent(game.id));
-      if (!game.id || String(summary.header?.id)!==String(game.id) ||
-          summary.header?.competitions?.[0]?.status?.type?.state!=="pre") return;
+      if(String(summary?.header?.id)!==String(game.id))return "eventMismatch";
+      if(summary.header?.competitions?.[0]?.status?.type?.state!=="pre")return "notPregame";
       reports.push(...gameReports(summary,game,now),...rosterReports(summary,game,now));
       const clubs=(game.competitions?.[0]?.competitors??[]).map(c=>nbaTeamCode(c.team?.abbreviation));
-      if(clubs.length!==2||clubs.some(c=>!c)||new Set(clubs).size!==2)return;
+      if(clubs.length!==2||clubs.some(c=>!c)||new Set(clubs).size!==2)return "eventMismatch";
       const groups=summary.boxscore?.players??[];
       for (const group of groups) {
         const club=nbaTeamCode(group.team?.abbreviation);
@@ -317,8 +322,13 @@ async function pregameStarters(request) {
         teams.push({team:club,eventId:String(game.id),start:game.date,checkedAt:new Date(now).toISOString(),
           starters:[...unique.values()],starterIds:[...unique].map(([id,player])=>({id,player}))});
       }
+      return "matched";
     }));
-    return {teams,reports};
+    // `attempted` is the eligible schedule cohort; `requested` excludes
+    // malformed games without an ID, which must not consume a summary call.
+    const summaryCoverage={checkedAt:new Date(now).toISOString(),attempted:games.length,requested:games.filter(game=>game.id).length,matched:0,failed:0,eventMismatch:0,notPregame:0};
+    for(const result of summaries)summaryCoverage[result.status==="fulfilled"?result.value:"failed"]++;
+    return {teams,reports,summaryCoverage};
   });
 }
 

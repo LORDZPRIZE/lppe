@@ -260,7 +260,7 @@ test("existing late cron reads only free ESPN and NBA official evidence for unre
   assert.equal(url.origin,"https://lppe.pages.dev");
   assert.equal(url.pathname,"/api/nba/model");
   requests.push(url.search);
-  if(url.search==="?starters=1")return Response.json({teams:[starters],reports:[]});
+  if(url.search==="?starters=1")return Response.json({teams:[starters],reports:[],summaryCoverage:{checkedAt:iso(-1000),attempted:2,requested:2,matched:1,failed:1,eventMismatch:0,notPregame:0}});
   if(url.search==="?availability=1")return Response.json(base.availability);
   assert.fail("unexpected provider call");
  });
@@ -271,7 +271,9 @@ test("existing late cron reads only free ESPN and NBA official evidence for unre
  const published=await read();
  assert.equal(published.historyStats.lateNBA.sourceStatus,"observed");
  assert.equal(published.historyStats.lateNBA.starterTeams,1);
- assert.equal(published.historyStats.lateNBA.lineupStatus,"observed");
+ assert.equal(published.historyStats.lateNBA.lineupStatus,"partial");
+ assert.equal(published.historyStats.lateNBA.summaryCoverageStatus,"partial");
+ assert.deepEqual(published.historyStats.lateNBA.summaryCoverage,{checkedAt:iso(-1000),attempted:2,requested:2,matched:1,failed:1,eventMismatch:0,notPregame:0});
  assert.equal(published.historyStats.lateNBA.availabilityStatus,"observed");
  assert.deepEqual(published.historyStats.lateNBA.officialReportDiagnostic.attempts.map(a=>a.status),["not_found","not_found"]);
  assert.ok(published.historyStats.lateNBA.confirmed>0);
@@ -360,6 +362,30 @@ test("late cron preserves independent source failure diagnostics rather than los
  assert.equal(late.confirmed,0);
 });
 
+test("scheduled summary diagnostics distinguish unavailable, empty, inconsistent and legacy receipts without granting participation",async t=>{
+ t.mock.timers.enable({apis:["Date"],now});
+ const baseCoverage={checkedAt:iso(-1000),attempted:2,requested:2,matched:0,failed:1,eventMismatch:1,notPregame:0};
+ for(const [coverage,status,lineup] of [[baseCoverage,"unavailable","summary_unavailable"],
+  [{...baseCoverage,attempted:0,requested:0,failed:0,eventMismatch:0},"empty_schedule","observed"],
+  [{...baseCoverage,matched:2},"invalid","observed"],
+  [{...baseCoverage,checkedAt:iso(-1800000)},"invalid","observed"],
+  [undefined,"not_reported","observed"]]){
+  const f=nbaFixture([],"expected");t.mock.method(globalThis,"fetch",f.fetch);
+  const context={...base,starters:[],gameReports:[],summaryCoverage:coverage};
+  const result=await collectFreeBoard(f.env,slot,async()=>context,f.storage,null,{only:"nba",oddsOnly:true});
+  assert.equal(result.nbaAvailability.summaryCoverageStatus,status);
+  const snapshot={slot,checkedAt:iso(-1000),evidenceMeasuredAt:now-500,offers:result.offers};
+  f.kv.set("free-board/v1",snapshot);
+  await recheckLateSupplementalNBA(f.env,async()=>context,now);
+  const feed=await combinedFeed(f.env,()=>assert.fail("no native read"),now),late=feed.historyStats.lateNBA;
+  assert.equal(late.summaryCoverageStatus,status);assert.equal(late.lineupStatus,lineup);
+  assert.equal(late.confirmed,0);assert.ok(feed.offers.every(o=>!o.confirmedUntil&&!o.score));
+  if(["invalid","not_reported"].includes(status))assert.equal(late.summaryCoverage,undefined);
+  else assert.deepEqual(late.summaryCoverage,coverage);
+  assert.equal(f.calls.length,1);
+ }
+});
+
 test("late official NBA hold withdraws an already scored exact side even when ESPN is unavailable",async t=>{
  t.mock.timers.enable({apis:["Date"],now});
  const f=nbaFixture([],"expected");t.mock.method(globalThis,"fetch",f.fetch);
@@ -391,10 +417,10 @@ test("late official NBA hold withdraws an already scored exact side even when ES
 test("late independent game report revokes an earlier scored side, with the original source clock and exact identity",async t=>{
  t.mock.timers.enable({apis:["Date"],now});
  const report={eventId:game.id,eventStart:scheduledStart,id:player.id,player:athlete,team:"DEN",status:"Out",updatedAt:iso(-5000)};
- for(const [patch,held] of [[{},true],[{status:"Questionable"},true],[{updatedAt:undefined},true],
-   [{eventId:"other"},false],[{eventId:undefined},false],[{eventStart:providerStart},false],
-   [{id:"other"},false],[{player:"Somebody Else"},false],[{team:"GSW"},false],
-   [{updatedAt:iso(-1800000)},false],[{updatedAt:iso(1000)},false],[{status:"Available"},false],[{status:"Expected"},false]]){
+ for(const [patch,held,match] of [[{},true,"timedAdverse"],[{status:"Questionable"},true,"timedAdverse"],[{updatedAt:undefined},true,"undatedAdverse"],
+   [{eventId:"other"},false,"noExact"],[{eventId:undefined},false,"noExact"],[{eventStart:providerStart},false,"noExact"],
+   [{id:"other"},false,"noExact"],[{player:"Somebody Else"},false,"noExact"],[{team:"GSW"},false,"noExact"],
+   [{updatedAt:iso(-1800000)},false,"otherExact"],[{updatedAt:iso(1000)},false,"otherExact"],[{status:"Available"},false,"timedAvailable"],[{status:"Expected"},false,"otherExact"]]){
   const f=nbaFixture([],"expected");t.mock.method(globalThis,"fetch",f.fetch);
   const result=await collectFreeBoard(f.env,slot,async()=>base,f.storage,null,{only:"nba",oddsOnly:true});
   const side=result.offers.find(o=>o.market==="Points"&&o.history?.games>=4);
@@ -409,6 +435,7 @@ test("late independent game report revokes an earlier scored side, with the orig
   assert.equal(feed.offers[0].score,held?undefined:.65,JSON.stringify(patch));
   assert.equal(feed.historyStats.lateNBA.gameReportHeld,held?1:0,JSON.stringify(patch));
   assert.equal(feed.historyStats.lateNBA.officialHeld,0);
+  assert.deepEqual(feed.historyStats.lateNBA.gameReportMatches,{checked:1,timedAvailable:0,timedAdverse:0,undatedAdverse:0,otherExact:0,noExact:0,[match]:1});
   if(held){
     assert.equal(feed.offers[0].rosterIssue,"nba_game_report_hold");
     assert.ok(feed.offers[0].blockers.includes("availability_hold"));
