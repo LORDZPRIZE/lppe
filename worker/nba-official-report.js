@@ -84,11 +84,29 @@ export async function decodeOfficialNBAReport(data,at){
 }
 // Retain only bounded, aggregate diagnostics. Never store URLs, exception
 // text or document contents; they are not participation evidence.
-export async function loadOfficialNBAReport(now=Date.now(),{read=(...args)=>globalThis.fetch(...args),decode=decodeOfficialNBAReport,onDiagnostic=()=>{},relayOrigin}={}){
+export async function loadOfficialNBAReport(now=Date.now(),{read=(...args)=>globalThis.fetch(...args),decode=decodeOfficialNBAReport,onDiagnostic=()=>{},relayOrigin,readBridge}={}){
   const slot=Math.floor(now/quarter)*quarter,attempts=[];
   const finish=(report,status)=>{
     onDiagnostic({status,attempts});
     return report;
+  };
+  // Independently obtained, privately cached bytes are only a fallback for
+  // transport errors on the current edition. No network retry or access
+  // denial/rate-limit workaround. Re-parse the original document clock.
+  const finishTransport=async status=>{
+    if(typeof readBridge!=="function"||at!==slot||attempts.length!==2||attempts[0].status!=="fetch_error")return finish(null,status);
+    const bridge={reportAt:new Date(at).toISOString(),source:"private_bridge",status:"bridge_unavailable"};
+    attempts.push(bridge);
+    try{
+      const data=await readBridge(at,now);
+      if(!data)return finish(null,status);
+      const report=await decode(data,at);
+      if(!report||report.publishedAt!==new Date(at).toISOString()){
+        bridge.status="invalid_report";return finish(null,status);
+      }
+      bridge.status="observed";
+      return finish(report,"observed");
+    }catch{bridge.status="bridge_error";return finish(null,status);}
   };
   // Share the two free reads between same-edition recovery and the previous
   // edition. Only a 404 can advance to an older report.
@@ -104,12 +122,16 @@ export async function loadOfficialNBAReport(now=Date.now(),{read=(...args)=>glob
     catch(error){
       attempt.failure=error?.name==="TimeoutError"?"timeout":error?.name==="AbortError"?"aborted":"transport";
       if(attempts.length<2){useOfficialHost=true;continue;}
-      return finish(null,attempt.status);
+      return finishTransport(attempt.status);
     }
     attempt.httpStatus=r.status;
     if(relay&&!r.ok){
       const failure=officialReportRelayFailure(r);
       if(failure)attempt.relayFailure=failure;
+      if(attempts.length===2&&["upstream_transport","upstream_timeout","upstream_aborted"].includes(failure)&&
+        attempts[0].status==="fetch_error"&&!r.headers.has("retry-after")){
+        attempt.status="http_error";return finishTransport(attempt.status);
+      }
     }
     if(r.status===404){attempt.status="not_found";at-=quarter;continue;}
     // A transient HTTP server error is also an acquisition failure. Reuse the
