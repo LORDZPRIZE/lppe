@@ -17,11 +17,15 @@ const eventClock=value=>typeof value==="string"&&/T.*(?:Z|[+-]\d{2}:\d{2})$/i.te
 // unobserved universe. ID-keyed means identifiers were present, not that an
 // independent source confirmed the mapping. Use the same deduplicated board
 // as the existing inventory; name-only observations remain unresolved.
-function playerCoverage(rows,now,eligible) {
+function playerCoverage(rows,now,eligible,eventClocks) {
   const players=new Map(),markets=new Set(),marketPeriodsTiers=new Set(),lines=new Map();
-  let idKeyedSides=0;
+  let idKeyedSides=0,conflictingEventClockSides=0;
   for(const o of rows) {
     const event=exactKey(o.eventId),athlete=exactKey(o.playerId),start=eventClock(o.eventStart);
+    if(event&&eventClocks.get(event)===null) {
+      conflictingEventClockSides++;
+      continue;
+    }
     if(!event||!athlete||!(start>now)||!exactKey(o.market)||!exactKey(o.period)||!exactKey(o.tier)||
        !Number.isFinite(o.line)||!["MORE","LESS"].includes(o.side)) continue;
     idKeyedSides++;
@@ -43,17 +47,29 @@ function playerCoverage(rows,now,eligible) {
   }
   let linesWithBothDirections=0;
   for(const directions of lines.values())if(directions===3)linesWithBothDirections++;
-  return {scope:"observed_id_keyed_player_events",idKeyedSides,unresolvedIdentitySides:rows.length-idKeyedSides,
+  return {scope:"observed_id_keyed_player_events",idKeyedSides,unresolvedIdentitySides:rows.length-idKeyedSides,conflictingEventClockSides,
     playerEvents:players.size,playerEventMarkets:markets.size,playerEventMarketPeriodsTiers:marketPeriodsTiers.size,
     playerEventLines:lines.size,linesWithBothDirections,linesWithOneDirection:lines.size-linesWithBothDirections,
     playerEventsWithTwoBooks,playerEventsWithHistory,playerEventsWithClearance,playerEventsWithVerifiedSide};
 }
 export function coverageInventory(offers,reports,now,eligible,topTen,{includePlayerCoverage=false}={}) {
   const groups=new Map(commonPrizePicksLeagues.map(s=>[s,new Map()]));
+  // Only the opt-in audit tracks conflicting times, before legacy dedup can
+  // hide one of the declarations. Equivalent timezone offsets agree.
+  const clocks=includePlayerCoverage?new Map():null;
   for(const o of offers) {
     const league=prizePicksLeague(o.league);
     if(!league) continue;
     if(!groups.has(league)) groups.set(league,new Map());
+    if(clocks) {
+      const event=exactKey(o.eventId),start=eventClock(o.eventStart);
+      if(event&&Number.isFinite(start)) {
+        if(!clocks.has(league))clocks.set(league,new Map());
+        const leagueClocks=clocks.get(league);
+        if(!leagueClocks.has(event))leagueClocks.set(event,start);
+        else if(leagueClocks.get(event)!==start)leagueClocks.set(event,null);
+      }
+    }
     const rows=groups.get(league),id=identity(o),prior=rows.get(id);
     if(!prior || Number(priceReady(o,now))>Number(priceReady(prior,now)) ||
       priceReady(o,now)===priceReady(prior,now)&&Date.parse(o.observedAt)>Date.parse(prior.observedAt)) rows.set(id,o);
@@ -81,7 +97,7 @@ export function coverageInventory(offers,reports,now,eligible,topTen,{includePla
     const source=scheduled[league],report=source?reports?.[source]:null;
     return {league,source:source??null,report:report??null,
       status:rows.length?"observed":!source?"not_configured":report?"no_current_rows":"not_observed",
-      ...count(rows),...(includePlayerCoverage?{playerCoverage:playerCoverage(rows,now,eligible)}:{}),
+      ...count(rows),...(includePlayerCoverage?{playerCoverage:playerCoverage(rows,now,eligible,clocks.get(league)??new Map())}:{}),
       topTen:topTen.filter(o=>prizePicksLeague(o.league)===league).length,
       markets:[...marketGroups.values()].map(rows=>({market:rows[0].market,period:rows[0].period,tier:rows[0].tier,...count(rows)}))
         .sort((a,b)=>b.sides-a.sides||a.market.localeCompare(b.market))};
