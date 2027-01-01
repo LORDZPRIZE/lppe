@@ -56,3 +56,11 @@ test("benchmark must have exact independent contemporaneous two-sided evidence",
     const r=run({benchmarks:[{...benchmark,...delta}]});assert.equal(r.reasons.model_only,1);assert.equal(r.paired.model.n,0);assert.equal(r.modelOnlyAndPaired.n,1);
   }
 });
+
+test("official DNP retains pregame availability separately without inferring what was knowable",()=>{
+  const overrides={submissions:[{...submission,grade:"dnp"}],finals:[{...final,status:"dnp"}]};
+  const r=run({...overrides,forecasts:[{...forecast,availability:"confirmed"}]});
+  assert.equal(r.availabilityFindings.official_dnp_with_pregame_record,1);
+  assert.equal(r.rows[0].availability,"confirmed");assert.equal(r.paired.model.n,0);
+  assert.equal(run({...overrides,forecasts:[]}).availabilityFindings.official_dnp_missing_pregame_record,1);
+});

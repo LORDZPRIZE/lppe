@@ -86,12 +86,17 @@ export function auditSubmittedProps({submissions,forecasts,finals,benchmarks,mod
     if(s.grade!==row.officialGrade){row.reason="submitted_official_grade_conflict";continue;}
     // A DNP/void is a participation/settlement outcome, never a failed
     // numerical prediction. A push is outside this half-line comparison.
-    if(!["win","loss"].includes(row.officialGrade)){row.reason="non_binary_final";continue;}
+    const nonBinary=!["win","loss"].includes(row.officialGrade);
     const candidates=(f.get(k)??[]).filter(r=>str(r.evidence)&&str(r.source)&&
       time(r.observedAt)<=time(r.capturedAt)&&time(r.capturedAt)<=submitted&&submitted<time(r.quoteExpiresAt)&&time(r.capturedAt)<start)
       .sort((a,b)=>time(a.capturedAt)-time(b.capturedAt));
     const first=candidates[0];
     const forecast=first&&one(candidates.filter(r=>time(r.capturedAt)===time(first.capturedAt)));
+    if(row.officialGrade==="dnp") {
+      row.availabilityFinding=forecast ? "official_dnp_with_pregame_record" : "official_dnp_missing_pregame_record";
+      row.availability=forecast?.availability??"unknown";
+    }
+    if(nonBinary){row.reason="non_binary_final";continue;}
     if(!forecast||!probability(forecast.probability)){row.reason="missing_or_conflicting_pregame_forecast";continue;}
     row.availability=forecast.availability??"unknown";
     row.forecastCapturedAt=forecast.capturedAt;
@@ -118,9 +123,12 @@ export function auditSubmittedProps({submissions,forecasts,finals,benchmarks,mod
     modelMAE:mean(items.map(r=>Math.abs(r.modelError))),benchmarkMAE:mean(items.map(r=>Math.abs(r.benchmarkError))),
     modelBias:mean(items.map(r=>r.modelError)),benchmarkBias:mean(items.map(r=>r.benchmarkError))
   }));
-  const reasons={};for(const r of rows) reasons[r.reason]=(reasons[r.reason]??0)+1;
+  const reasons={},availabilityFindings={};for(const r of rows) {
+    reasons[r.reason]=(reasons[r.reason]??0)+1;
+    if(r.availabilityFinding) availabilityFindings[r.availabilityFinding]=(availabilityFindings[r.availabilityFinding]??0)+1;
+  }
   return {asOf,modelVersion,counts,submitted:{uniqueObservations:unique.length,grades:submittedGrades,unknownGrade},
-    reasons,modelOnlyAndPaired:scores(eligible,"model"),paired:{model:scores(paired,"model"),benchmark:scores(paired,"benchmark")},
+    reasons,availabilityFindings,modelOnlyAndPaired:scores(eligible,"model"),paired:{model:scores(paired,"model"),benchmark:scores(paired,"benchmark")},
     projection,rows,interpretation:"Descriptive submitted-selection sample; correlated selections, not a prospective holdout or ranking approval."};
 }
 

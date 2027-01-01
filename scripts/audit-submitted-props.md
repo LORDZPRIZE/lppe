@@ -40,3 +40,5 @@ paired Brier/log loss/calibration on identical rows; numeric projection errors
 are paired and grouped by sport/market/period. No imputations or invented
 probabilities. These submitted selections are correlated and selection-biased;
 do not promote models on this sample. Keep original paper trial cohorts separate.
+
+Official DNPs are also inventoried by whether a matching pregame record exists, and retain the captured availability status without treating it as proof that a late absence was knowable.
