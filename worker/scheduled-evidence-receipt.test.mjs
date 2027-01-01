@@ -97,3 +97,54 @@ test("same timestamp alone cannot make an older measurement certify a new supple
  assert.equal(matching.latestBoardHasSupplementalEvidence,true);
  assert.equal(matching.grading.attempted,false);
 });
+
+test("departure keeps measured cohort totals separate from paired transitions and empty slots cannot erase the last nonempty receipt",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("provider calls forbidden"));
+ const {mem,kv}=make();
+ const cleared={...row,confirmed:true};
+ const prior={at,rows:new Map([["private-cleared",cleared],["private-hold",row]])};
+ const base=compareExactEvidence(null,prior);
+ assert.equal(base.currentConfirmed,1);
+ assert.equal(base.currentHistory4Plus,2);
+ assert.equal(base.baselineConfirmed,undefined);
+ const departureAt=at+900000;
+ const empty={at:departureAt,rows:new Map()};
+ const departure=compareExactEvidence(prior,empty);
+ assert.deepEqual(departure.confirmed,{before:0,after:0,gained:0,lost:0});
+ assert.equal(departure.baselineConfirmed,1);
+ assert.equal(departure.currentConfirmed,0);
+ assert.equal(departure.baselineHistory4Plus,2);
+ assert.equal(departure.currentHistory4Plus,0);
+ const snapshot=(comparison)=>({offers:[],checkedAt:new Date(comparison.afterAt-1000).toISOString(),evidenceComparison:comparison});
+ const departingBoard=snapshot(departure);
+ await track(kv,snapshot(base),()=>assert.fail("no grading"),at,false);
+ await track(kv,departingBoard,()=>assert.fail("no grading"),departureAt,false);
+ const next=compareExactEvidence(empty,{at:departureAt+900000,rows:new Map()});
+ const latest=snapshot(next);
+ await track(kv,latest,()=>assert.fail("no grading"),next.afterAt,false);
+ const receipt={boardCheckedAt:departingBoard.checkedAt,comparison:departure};
+ assert.deepEqual(mem.get("prop-tracker/v1").lastNonemptyScheduledEvidenceComparison,receipt);
+ assert.deepEqual(mem.get("prop-tracker/v1").lastScheduledEvidenceComparison,{boardCheckedAt:latest.checkedAt,comparison:next});
+ // Even an evicted snapshot cannot redate retained evidence or authorize picks.
+ const p=publishPicks(await combinedFeed({PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:kv},null,next.afterAt+3600000),next.afterAt+3600000);
+ assert.deepEqual(p.lastNonemptyScheduledEvidenceComparison,receipt);
+ assert.equal(p.evidenceComparison,null);
+ assert.equal(p.picks.length,0);
+ assert.doesNotMatch(JSON.stringify(p.lastNonemptyScheduledEvidenceComparison),/private-cleared|private-hold/);
+});
+
+test("older-schema nonempty receipt is retained on migration without inventing absolute confirmations",async t=>{
+ t.mock.method(globalThis,"fetch",()=>assert.fail("provider calls forbidden"));
+ const {mem,kv}=make();
+ const legacy={...comparison};
+ for(const k of ["baselineConfirmed","currentConfirmed","baselineHistory4Plus","currentHistory4Plus"])delete legacy[k];
+ const receipt={boardCheckedAt:board.checkedAt,comparison:legacy};
+ mem.set("prop-tracker/v1",{rows:[],lastScheduledEvidenceComparison:receipt});
+ const later=at+900000;
+ const empty=compareExactEvidence(null,{at:later,rows:new Map()});
+ await track(kv,{offers:[],checkedAt:new Date(later-1000).toISOString(),evidenceComparison:empty},()=>assert.fail("no grading"),later,false);
+ const state=mem.get("prop-tracker/v1");
+ assert.deepEqual(state.lastNonemptyScheduledEvidenceComparison,receipt);
+ assert.equal(state.lastNonemptyScheduledEvidenceComparison.comparison.currentConfirmed,undefined);
+ assert.equal(state.lastScheduledEvidenceComparison.comparison.currentConfirmed,0);
+});
