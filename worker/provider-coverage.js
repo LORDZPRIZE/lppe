@@ -15,10 +15,27 @@ export function oddsObservation(sport,offers,status,now) {
       fresh(o)===fresh(old)&&(o.consensus?.n??0)>(old.consensus?.n??0))rows.set(k,o);
   }
   const values=[...rows.values()];
+  // Standard-only player/event breadth. Count the strongest exact market
+  // per identified player, not every side or book alias as another player.
+  const players=new Map();
+  let standardAliasMatchedSides=0,standardAliasNewMultiBookSides=0;
+  for(const o of values){
+    if(o.tier!=="standard"||!o.eventId||!o.playerId||!(Date.parse(o.eventStart)>now))continue;
+    const key=JSON.stringify([String(o.eventId),Date.parse(o.eventStart),String(o.playerId)]);
+    const n=o.quoteExpiry>now&&Number.isInteger(o.consensus?.n)?Math.max(0,o.consensus.n):0;
+    players.set(key,Math.max(players.get(key)??0,n));
+    const recovered=n&&Array.isArray(o.quotes)&&o.quotes.length===n?
+      o.quotes.filter(q=>q.identityAlias===true).length:0;
+    if(recovered)standardAliasMatchedSides++;
+    if(n>=2&&n-recovered<2)standardAliasNewMultiBookSides++;
+  }
+  const breadth=[...players.values()];
+  const standardPlayerEvents={observed:players.size,twoBooks:breadth.filter(n=>n>=2).length,
+    threeBooks:breadth.filter(n=>n>=3).length,fourBooks:breadth.filter(n=>n>=4).length};
   return {sport,kind:"odds",checkedAt:stamp(now),status,sides:values.length,
     priced:values.filter(o=>o.quoteExpiry>now&&o.consensus?.n>=1).length,
     multiBook:values.filter(o=>o.quoteExpiry>now&&o.consensus?.n>=2).length,
-    playerIds:values.filter(o=>Boolean(o.playerId)).length,
+    playerIds:values.filter(o=>Boolean(o.playerId)).length,standardPlayerEvents,standardAliasMatchedSides,standardAliasNewMultiBookSides,
     markets:[...new Set(values.map(o=>o.market))].sort().slice(0,100)};
 }
 export function providerObservation(sport,payload,now) {
