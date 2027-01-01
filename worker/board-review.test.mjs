@@ -57,6 +57,7 @@ test("explicit event roster and official college IDs only, unknown is never acti
   const s={header:{id:1,competitions:[{status:{type:{state:"pre"}}}]},rosters:[{team:{abbreviation:"NY"},roster:[entry]}]};
   const read=()=>rosterReports(s,{id:1,date:iso(28)},now);
   assert.equal(read().length,1);
+  assert.equal(read()[0].eventId,"1");
   entry.status="Expected";assert.equal(read().length,0);
   entry.status="Active";entry.lastUpdated=iso(-31);assert.equal(read().length,0);
   const record={conference:true,athlete:row.player,athleteId:"1",eventId:"1",statusCategory:"active",status:"Active",team:"NY",sourceUpdatedAt:iso(-1)};

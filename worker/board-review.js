@@ -248,7 +248,7 @@ export function rosterReports(summary,game,now) {
       const status=r.status?.name??r.status,at=r.lastUpdated;
       if(!r.athlete?.id||!r.athlete.displayName||!["Active","Available","Inactive","Out","Suspended"].includes(status)||
         !/(Z|[+-]\d\d:\d\d)$/.test(at)||!(Date.parse(at)<=now&&now-Date.parse(at)<30*minute)) continue;
-      rows.push({team:group.team.abbreviation,id:String(r.athlete.id),player:r.athlete.displayName,status,
+      rows.push({team:group.team.abbreviation,id:String(r.athlete.id),player:r.athlete.displayName,status,eventId:String(game.id),
         eventStart:game.date,updatedAt:at});
     }
   }

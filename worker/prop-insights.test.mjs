@@ -82,6 +82,7 @@ test("game report preserves source date and rejects a different event or stale r
   const s={header:{id:7,competitions:[{status:{type:{state:"pre"}}}]},injuries:[{team:{abbreviation:"ABC"},injuries:[r]}]};
   const read=id=>gameReports(s,{id,date:o.eventStart},now);
   assert.equal(read(7)[0].updatedAt,r.date);
+  assert.equal(read(7)[0].eventId,"7");
   assert.deepEqual(read(8),[]);
   r.date=iso(-1800000);assert.deepEqual(read(7),[]);
 });
