@@ -198,7 +198,7 @@ export function gameReports(summary,game,now) {
       const known=zoned(r.date),t=known?Date.parse(r.date):NaN;
       const adverse=/^(?:out|inactive|suspended|doubtful|questionable|gtd|day[\s-]+to[\s-]+day|game[\s-]+time decision)\b/i.test(r.status.trim());
       if(known?!(t<=now&&now-t<1800000):!adverse) continue;
-      rows.push({player:r.athlete.displayName,id:String(r.athlete.id),team:group.team.abbreviation,
+      rows.push({player:r.athlete.displayName,id:String(r.athlete.id),team:group.team.abbreviation,eventId:String(game.id),
         eventStart:game.date,status:r.status,updatedAt:typeof r.date==="string"?r.date:null});
     }
   }

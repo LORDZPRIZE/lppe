@@ -93,7 +93,7 @@ const fresh = (value,now) => {
   const age = now-Date.parse(value);
   return age >= 0 && age < ageLimit;
 };
-const riskyAvailabilityStatus = status =>
+export const riskyAvailabilityStatus = status =>
   /^(?:out|inactive|suspended|doubtful|questionable|gtd|day[\s-]+to[\s-]+day|game[\s-]+time decision)\b/i.test(String(status ?? "").trim());
 const bookAliases = new Map([["thescorebet","penn"],["scorebet","penn"],["espnbet","penn"],["barstool","penn"],["fanduelus","fanduel"],["draftkingsus","draftkings"],["hardrock","hardrockbet"],["hardrocksportsbook","hardrockbet"]]);
 export function canonicalPropBook(quote) {
