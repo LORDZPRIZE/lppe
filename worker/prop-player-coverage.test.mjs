@@ -20,7 +20,7 @@ test("counts observed ID-keyed player-events and markets without exposing player
   const out=inventory(rows);
   assert.equal(out.sides,8);
   assert.deepEqual(out.playerCoverage,{
-    scope:"observed_id_keyed_player_events",idKeyedSides:6,unresolvedIdentitySides:2,
+    scope:"observed_id_keyed_player_events",idKeyedSides:6,unresolvedIdentitySides:2,conflictingEventClockSides:0,
     playerEvents:3,playerEventMarkets:4,playerEventMarketPeriodsTiers:5,
     playerEventLines:5,linesWithBothDirections:1,linesWithOneDirection:4,
     playerEventsWithTwoBooks:2,playerEventsWithHistory:2,playerEventsWithClearance:2,
@@ -70,4 +70,47 @@ test("offline audit rejects stale or missing capture clocks, excludes suspended 
     assert.throws(()=>auditPlayerCoverage(wrong,at,{now}),/original capture clock/);
   assert.throws(()=>auditPlayerCoverage(board,undefined,{now}),/original capture clock/);
   assert.throws(()=>auditPlayerCoverage(board,at,{now:now-1}),/original capture clock/);
+});
+
+test("conflicting clocks for one event ID cannot inflate the paper player coverage",()=>{
+  const later={...row,eventStart:"2026-12-31T21:00:00Z",observedAt:"2026-12-31T16:59:30Z",side:"LESS"};
+  const other={...row,eventId:"event2",playerId:"athlete2",eventStart:"2026-12-31T21:00:00Z"};
+  const coverage=inventory([row,later,other]).playerCoverage;
+  assert.equal(coverage.playerEvents,1);
+  assert.equal(coverage.idKeyedSides,1);
+  assert.equal(coverage.unresolvedIdentitySides,2);
+  assert.equal(coverage.conflictingEventClockSides,2);
+});
+
+test("same-time timezone aliases are not conflicts, even when another league reuses the event ID",()=>{
+  const equivalent={...row,eventStart:"2026-12-31T12:00:00-08:00",side:"LESS"};
+  const otherLeague={...row,league:"NHL",eventStart:"2026-12-31T21:00:00Z"};
+  const coverage=inventory([row,equivalent,otherLeague]).playerCoverage;
+  assert.equal(coverage.playerEvents,1);
+  assert.equal(coverage.idKeyedSides,2);
+  assert.equal(coverage.linesWithBothDirections,1);
+  assert.equal(coverage.conflictingEventClockSides,0);
+});
+
+test("clock conflict survives legacy offer deduplication",()=>{
+  const duplicate={...row,eventStart:"2026-12-31T21:00:00Z",observedAt:"2026-12-31T16:59:30Z"};
+  const coverage=inventory([row,duplicate]).playerCoverage;
+  assert.equal(coverage.playerEvents,0);
+  assert.equal(coverage.idKeyedSides,0);
+  assert.equal(coverage.unresolvedIdentitySides,1);
+  assert.equal(coverage.conflictingEventClockSides,1);
+});
+
+test("offline saved-board audit flags conflicting scheduled clocks without revealing IDs or changing live output",()=>{
+  const board={status:"current",checkedAt:"2026-12-31T16:59:00Z",offers:[
+    row,{...row,eventStart:"2026-12-31T21:00:00Z",observedAt:"2026-12-31T16:59:30Z"}
+  ]};
+  const legacy=publishPicks(board,now);
+  const audited=publishPicks(board,now,{includePlayerCoverage:true});
+  assert.deepEqual({...audited,coverageInventory:audited.coverageInventory.map(({playerCoverage,...v})=>v)},legacy);
+  const report=auditPlayerCoverage(board,new Date(now).toISOString(),{now});
+  const nba=report.leagues.find(l=>l.league==="NBA");
+  assert.equal(nba.playerCoverage.conflictingEventClockSides,1);
+  assert.equal(nba.playerCoverage.idKeyedSides,0);
+  assert.ok(!JSON.stringify(report).includes("event1"));
 });
