@@ -135,8 +135,10 @@ export function exactEvidenceCohort(offers,at){
 export function compareExactEvidence(before,after){
   const scope="scheduled_supplemental_exact_two_book_standard_sides";
   const totals=cohort=>Object.fromEntries(historyWindows.map(n=>[n,[...cohort.rows.values()].filter(r=>r["history"+n]).length]));
-  const currentHistoryWindows=totals(after);
-  if(!before||!(before.at<after.at))return {scope,status:"baseline_only",afterAt:after.at,current:after.rows.size,currentHistoryWindows};
+  // Absolute cohort counts are distinct from the paired transitions below.
+  const count=(cohort,field)=>[...cohort.rows.values()].filter(r=>r[field]===true).length;
+  const currentHistoryWindows=totals(after),currentHistory4Plus=count(after,"history"),currentConfirmed=count(after,"confirmed");
+  if(!before||!(before.at<after.at))return {scope,status:"baseline_only",afterAt:after.at,current:after.rows.size,currentHistoryWindows,currentHistory4Plus,currentConfirmed};
   const overlap=[...before.rows.keys()].filter(k=>after.rows.has(k));
   const transitions=field=>{
     const beforeCount=overlap.filter(k=>before.rows.get(k)[field]).length;
@@ -149,18 +151,23 @@ export function compareExactEvidence(before,after){
     same:overlap.length,departed:before.rows.size-overlap.length,entered:after.rows.size-overlap.length,
     history4Plus:transitions("history"),confirmed:transitions("confirmed"),
     baselineHistoryWindows:totals(before),currentHistoryWindows,
+    baselineHistory4Plus:count(before,"history"),currentHistory4Plus,baselineConfirmed:count(before,"confirmed"),currentConfirmed,
     historyWindows:Object.fromEntries(historyWindows.map(n=>[n,transitions("history"+n)]))};
 }
 
 // A historical receipt is aggregate-only and never authorizes a live side.
 // Select by measurement time, not by when a cache reader happened to run.
-export function latestScheduledEvidence(snapshot,archived,now){
+export function latestScheduledEvidence(snapshot,archived,now,nonempty=false){
   const current={boardCheckedAt:snapshot?.checkedAt,comparison:snapshot?.evidenceComparison};
   const valid=r=>r?.comparison?.scope==="scheduled_supplemental_exact_two_book_standard_sides"&&
     ["compared","baseline_only"].includes(r.comparison.status)&&
     Number.isSafeInteger(r.comparison.afterAt)&&
     typeof r.boardCheckedAt==="string"&&Date.parse(r.boardCheckedAt)<=r.comparison.afterAt&&r.comparison.afterAt<=now;
-  return [current,archived].filter(valid).sort((a,b)=>b.comparison.afterAt-a.comparison.afterAt)[0]??null;
+  // Keep an additional bounded aggregate when all exact sides leave the board.
+  // Older schema receipts remain valid history; absent absolute counts stay absent.
+  const hasSides=r=>[r.comparison.current,r.comparison.baseline].some(n=>Number.isSafeInteger(n)&&n>0);
+  return [current,...(Array.isArray(archived)?archived:[archived])].filter(valid)
+    .filter(r=>!nonempty||hasSides(r)).sort((a,b)=>b.comparison.afterAt-a.comparison.afterAt)[0]??null;
 }
 
 // Public provenance only. The aggregate board clock can come from either

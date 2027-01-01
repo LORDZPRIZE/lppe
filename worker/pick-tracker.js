@@ -328,6 +328,8 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
     } catch {console.log("Confidence paper archive unavailable");}
   }
   const receipt=latestScheduledEvidence(snapshot,state.lastScheduledEvidenceComparison,now);
+  const nonemptyReceipt=latestScheduledEvidence(snapshot,[state.lastNonemptyScheduledEvidenceComparison,state.lastScheduledEvidenceComparison],now,true);
+  if(nonemptyReceipt)state.lastNonemptyScheduledEvidenceComparison=nonemptyReceipt;
   if(receipt)state.lastScheduledEvidenceComparison=receipt;
   state.coverageLedger=snapshot.coverageLedger=mergeCoverage(state.coverageLedger,snapshot.coverageChecks);
   const board=capture(state,snapshot,now);
