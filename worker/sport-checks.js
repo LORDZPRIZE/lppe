@@ -606,7 +606,11 @@ export function historyCheck(line,log,sport,now,club) {
     if(excluded.has(id)||(team&&teams.has(id)&&teams.get(id)!==team))return {reason:"conflicting_history"};
     if(team)teams.set(id,team);
     if(games.has(id)&&(games.get(id).value!==value||games.get(id).at!==at)) return {reason:"conflicting_history"};
-    games.set(id,{value,at,...gameFeatures(g,line),playerTeam:team||clubKey(line.league,g.player_team)});
+    const features=gameFeatures(g,line);
+    // Exact duplicate finals may omit workload metadata. Keep a measured
+    // observation (including zero) rather than let row order erase it.
+    const volume=features.volume??games.get(id)?.volume??null;
+    games.set(id,{value,at,...features,volume,playerTeam:team||clubKey(line.league,g.player_team)});
   }
   const rows=[...games].map(([id,g])=>({...g,playerTeam:teams.get(id)||g.playerTeam,home:homes.get(JSON.stringify([id,g.at])),opponent:opponents.get(JSON.stringify([id,g.at]))})).sort((a,b)=>a.at-b.at).slice(-30);
   // A valid-observation count is not a consecutive last-N window. Only

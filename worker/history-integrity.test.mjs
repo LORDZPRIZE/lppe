@@ -327,3 +327,32 @@ test("an identified undated nonappearance cannot erase an otherwise exact rollin
    assert.equal(rolling(samples,games.slice(0,10)),undefined);
  }
 });
+
+test("an exact duplicate's missing workload cannot erase measured research in either order",()=>{
+  const sample=rows.slice(0,8).map((g,i)=>({...g,stats:{rebounds:i<6?6:2,minutes:25+i}}));
+  const missing={...sample[0],stats:{rebounds:sample[0].stats.rebounds}};
+  const expected=check(sample);
+  assert.equal(expected.research.trial.n,8);
+  const offer={...line,id:"offer",observedAt:new Date(now).toISOString()};
+  const price={score:.68,prices:[{more:.68},{more:.67}],spread:.01,until:now+600000};
+  const availability={until:now+600000};
+  const evaluation=evaluate(offer,price,availability,expected,now);
+  assert.equal(evaluation.score,.68);
+  for(const games of [[...sample,missing],[missing,...sample]]){
+    const actual=check(games);
+    assert.deepEqual(actual.research,expected.research);
+    assert.equal(actual.support,expected.support);
+    assert.equal(actual.forecast,expected.forecast);
+    assert.equal(actual.reason,expected.reason);
+    assert.equal(actual.games,8);
+    assert.deepEqual(evaluate(offer,price,availability,actual,now),evaluation);
+  }
+  // A duplicate at another timestamp still conflicts, and a measured
+  // zero is not missing metadata or proof of positive workload.
+  const wrongTime={...missing,commence_time:new Date(Date.parse(missing.commence_time)+1000).toISOString()};
+  assert.equal(check([...sample,wrongTime]).reason,"conflicting_history");
+  const zero={...sample[0],stats:{...sample[0].stats,minutes:0}};
+  const zeroSample=[zero,...sample.slice(1)];
+  for(const games of [[...zeroSample,missing],[missing,...zeroSample]])
+    assert.deepEqual(check(games).research,check(zeroSample).research);
+});
