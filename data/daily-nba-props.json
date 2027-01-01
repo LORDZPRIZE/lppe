@@ -1,35 +1,211 @@
 {
-  "researchedAt": "2026-12-29T11:52:00-08:00",
+  "researchedAt": "2027-01-01T09:19:08-08:00",
   "props": [
     {
-      "player": "Desmond Bane",
+      "player": "Dylan Harper",
       "market": "points",
       "side": "PASS",
       "line": 19.5,
-      "startAt": "2026-12-29T16:00:00-08:00",
+      "startAt": "2027-01-01T14:00:00-08:00",
       "verification": "public",
-      "reason": "Editorial reports absent Banchero and Wagner; verify shot volume and minutes. Selectable board and probability unverified.",
+      "reason": "Check shot volume and confirmed rotation. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
       "sources": [
         {
-          "label": "PrizePicks editorial",
-          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-today-tuesday-december-29"
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
+        {
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Cooper Flagg",
-      "market": "points + rebounds + assists",
+      "player": "Stephon Castle",
+      "market": "assists",
       "side": "PASS",
-      "line": 46.5,
-      "startAt": "2026-12-29T17:00:00-08:00",
+      "line": 7.5,
+      "startAt": "2027-01-01T14:00:00-08:00",
       "verification": "public",
-      "reason": "Editorial reports elevated usage without Irving; high threshold and role uncertainty. Selectable board and probability unverified.",
+      "reason": "Check potential assists, minutes and creator role. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
       "sources": [
         {
-          "label": "PrizePicks editorial",
-          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-today-tuesday-december-29"
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
+        {
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Desmond Bane",
+      "market": "points",
+      "side": "PASS",
+      "line": 18.5,
+      "startAt": "2027-01-01T16:30:00-08:00",
+      "verification": "public",
+      "reason": "Check teammate availability and shot usage. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
+      "sources": [
+        {
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
+        {
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Daniss Jenkins",
+      "market": "assists",
+      "side": "PASS",
+      "line": 4.5,
+      "startAt": "2027-01-01T16:30:00-08:00",
+      "verification": "public",
+      "reason": "Check rotation and ball-handling workload. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
+      "sources": [
+        {
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
+        {
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Jalen Duren",
+      "market": "rebounds",
+      "side": "PASS",
+      "line": 7,
+      "startAt": "2027-01-01T16:30:00-08:00",
+      "verification": "public",
+      "reason": "Check confirmed frontcourt minutes; integer threshold may push. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
+      "sources": [
+        {
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
+        {
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "RJ Barrett",
+      "market": "points",
+      "side": "PASS",
+      "line": 23.5,
+      "startAt": "2027-01-01T16:30:00-08:00",
+      "verification": "public",
+      "reason": "Check minutes, usage and availability. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
+      "sources": [
+        {
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
+        {
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Immanuel Quickley",
+      "market": "assists",
+      "side": "PASS",
+      "line": 7,
+      "startAt": "2027-01-01T16:30:00-08:00",
+      "verification": "public",
+      "reason": "Check potential assists and confirmed rotation; integer threshold may push. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
+      "sources": [
+        {
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
+        {
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Jakob Poeltl",
+      "market": "rebounds",
+      "side": "PASS",
+      "line": 8,
+      "startAt": "2027-01-01T16:30:00-08:00",
+      "verification": "public",
+      "reason": "Check availability, minutes and rebound chances; integer threshold may push. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
+      "sources": [
+        {
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
+        {
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Tyrese Maxey",
+      "market": "points",
+      "side": "PASS",
+      "line": 23.5,
+      "startAt": "2027-01-01T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Check confirmed rotation and shot volume. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
+      "sources": [
+        {
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
+        {
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Joel Embiid",
+      "market": "rebounds",
+      "side": "PASS",
+      "line": 8.5,
+      "startAt": "2027-01-01T17:00:00-08:00",
+      "verification": "public",
+      "reason": "Check participation, workload and rebound opportunity. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
+      "sources": [
+        {
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
+        {
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
         }
       ],
       "hitProbability": null,
@@ -37,186 +213,83 @@
     },
     {
       "player": "Alperen Şengün",
-      "market": "points + rebounds",
-      "side": "PASS",
-      "line": 30.5,
-      "startAt": "2026-12-29T19:30:00-08:00",
-      "verification": "public",
-      "reason": "Editorial reports strong rebound opportunity; verify workload and opponent lineup. Selectable board and probability unverified.",
-      "sources": [
-        {
-          "label": "PrizePicks editorial",
-          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-today-tuesday-december-29"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Jared McCain",
-      "market": "points + rebounds + assists",
-      "side": "PASS",
-      "line": 23.5,
-      "startAt": "2026-12-29T17:00:00-08:00",
-      "verification": "public",
-      "reason": "Editorial reports expanded recent role; verify rotation and teammate availability. Selectable board and probability unverified.",
-      "sources": [
-        {
-          "label": "PrizePicks editorial",
-          "url": "https://www.prizepicks.com/playbook-article/best-nba-picks-for-dfs-prizepicks-today-tuesday-december-29"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Nickeil Alexander-Walker",
       "market": "points",
       "side": "PASS",
       "line": 22.5,
-      "startAt": "2026-12-29T16:00:00-08:00",
+      "startAt": "2027-01-01T17:30:00-08:00",
       "verification": "public",
-      "reason": "Check redistributed shots with Jalen Johnson reported out. Selectable board and probability unverified.",
+      "reason": "Check usage, shot volume and lineup context. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
       "sources": [
         {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-29&from=2026-12-29"
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
+        {
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Josh Giddey",
+      "player": "Alperen Şengün",
       "market": "assists",
       "side": "PASS",
-      "line": 8,
-      "startAt": "2026-12-29T16:00:00-08:00",
+      "line": 6.5,
+      "startAt": "2027-01-01T17:30:00-08:00",
       "verification": "public",
-      "reason": "Check potential assists and push risk. Selectable board and probability unverified.",
+      "reason": "Check potential assists and teammate availability. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
       "sources": [
         {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-29&from=2026-12-29"
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
+        {
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
         }
       ],
       "hitProbability": null,
       "probabilityBasis": null
     },
     {
-      "player": "Onyeka Okongwu",
+      "player": "Neemias Queta",
       "market": "rebounds",
+      "side": "PASS",
+      "line": 8.5,
+      "startAt": "2027-01-01T18:30:00-08:00",
+      "verification": "public",
+      "reason": "Check frontcourt rotation and rebound opportunity. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
+      "sources": [
+        {
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
+        {
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
+        }
+      ],
+      "hitProbability": null,
+      "probabilityBasis": null
+    },
+    {
+      "player": "Keyonte George",
+      "market": "assists",
       "side": "PASS",
       "line": 7.5,
-      "startAt": "2026-12-29T16:00:00-08:00",
+      "startAt": "2027-01-01T18:30:00-08:00",
       "verification": "public",
-      "reason": "Check frontcourt minutes; public snapshots disagree on threshold. Selectable board and probability unverified.",
+      "reason": "Check confirmed minutes and creation role. Public observation only: exact selectable board, participation, matched odds and validated probability not established.",
       "sources": [
         {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-29&from=2026-12-29"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Dyson Daniels",
-      "market": "rebounds",
-      "side": "PASS",
-      "line": 8,
-      "startAt": "2026-12-29T16:00:00-08:00",
-      "verification": "public",
-      "reason": "Check rebound chances and role; integer threshold. Selectable board and probability unverified.",
-      "sources": [
+          "label": "PrizePicks public NBA projections",
+          "url": "https://www.prizepicks.com/sport/nba?date=2027-01-01&from=2027-01-01"
+        },
         {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-29&from=2026-12-29"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Dyson Daniels",
-      "market": "assists",
-      "side": "PASS",
-      "line": 6,
-      "startAt": "2026-12-29T16:00:00-08:00",
-      "verification": "public",
-      "reason": "Check creation workload and teammate availability. Selectable board and probability unverified.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-29&from=2026-12-29"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Norman Powell",
-      "market": "points",
-      "side": "PASS",
-      "line": 20.5,
-      "startAt": "2026-12-29T16:00:00-08:00",
-      "verification": "public",
-      "reason": "Check shot volume and confirmed rotation. Selectable board and probability unverified.",
-      "sources": [
-        {
-          "label": "PrizePicks public projections",
-          "url": "https://www.prizepicks.com/sport/nba?date=2026-12-29&from=2026-12-29"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "CJ McCollum",
-      "market": "rebounds",
-      "side": "PASS",
-      "line": 2.5,
-      "startAt": "2026-12-29T16:00:00-08:00",
-      "verification": "external",
-      "reason": "External LESS hypothesis; questionable calf, availability hold; no matched two-sided odds. Selectable board and probability unverified.",
-      "sources": [
-        {
-          "label": "PropsMint",
-          "url": "https://propsmint.com/picks/prizepicks/nba"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Brayden Burries",
-      "market": "assists",
-      "side": "PASS",
-      "line": 3.5,
-      "startAt": "2026-12-29T17:00:00-08:00",
-      "verification": "external",
-      "reason": "External MORE hypothesis; exact selectable offer and opposing price missing. Selectable board and probability unverified.",
-      "sources": [
-        {
-          "label": "PropsMint",
-          "url": "https://propsmint.com/picks/prizepicks/nba"
-        }
-      ],
-      "hitProbability": null,
-      "probabilityBasis": null
-    },
-    {
-      "player": "Damian Lillard",
-      "market": "first-quarter points",
-      "side": "PASS",
-      "line": 3.5,
-      "startAt": "2026-12-29T19:00:00-08:00",
-      "verification": "external",
-      "reason": "External MORE hypothesis; some quoted books use different thresholds; verify participation. Selectable board and probability unverified.",
-      "sources": [
-        {
-          "label": "PropsMint",
-          "url": "https://propsmint.com/picks/prizepicks/nba"
+          "label": "NBA game schedule",
+          "url": "https://pronba.com/schedule/2027-01-01/"
         }
       ],
       "hitProbability": null,
