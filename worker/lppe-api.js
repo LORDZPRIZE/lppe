@@ -195,7 +195,7 @@ async function loadPropContext(env,board,{cachedQuotesOnly=false,rotate=false}={
   if(plan) parts.push(...await reconcileRotations(env.PRIZEPICKS_BOARD,plan,targeted,schedule,now));
   const players=mergePropHistory(parts);
   const profiles=[...new Map(parts.flatMap(p=>p.profiles??[]).map(g=>[g.club+g.date,g])).values()];
-  return {schedule,players,profiles,officialReport:await officialReportPromise,officialReportDiagnostic,defenses:first?.defenses??second?.defenses,availability,gameReports:starters?.reports,starters:starters?.teams,quotes:sportsbook?.lines};
+  return {schedule,players,profiles,officialReport:await officialReportPromise,officialReportDiagnostic,defenses:first?.defenses??second?.defenses,availability,gameReports:starters?.reports,starters:starters?.teams,summaryCoverage:starters?.summaryCoverage,quotes:sportsbook?.lines};
 }
 
 const latePropEvidenceCron = "10,25,40,55 * * * *";
@@ -979,7 +979,7 @@ export default {
         const [lineups,availability,officialReport]=await Promise.allSettled([nbaEvidence("starters=1",origin),nbaEvidence("availability=1",origin),loadOfficialNBAReport(Date.now(),{relayOrigin:origin,onDiagnostic:d=>{officialReportDiagnostic=d;}})]);
         // Preserve independent acquisition diagnostics even when one free
         // source fails. The downstream proof still requires every existing gate.
-        return {starters:lineups.value?.teams,gameReports:lineups.value?.reports,availability:availability.value,officialReport:officialReport.value,
+        return {starters:lineups.value?.teams,gameReports:lineups.value?.reports,summaryCoverage:lineups.value?.summaryCoverage,availability:availability.value,officialReport:officialReport.value,
           lineupReadStatus:lineups.status,availabilityReadStatus:availability.status,officialReportDiagnostic};
       }).catch(()=>{console.log("Late supplemental NBA evidence unavailable");return false;});
       if(latePublished&&env.PRIZEPICKS_REFRESH) {
