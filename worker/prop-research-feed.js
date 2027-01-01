@@ -106,7 +106,7 @@ export async function readPropResearchFeed(env,now=Date.now()) {
 }
 
 const day = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
-export function publishPicks(feed,now=Date.now()) {
+export function publishPicks(feed,now=Date.now(),{includePlayerCoverage=false}={}) {
   const today=day.format(now),eventDays=new Map();
   const upcoming=new Map();
   let later=0,nextEvent=null;
@@ -239,7 +239,8 @@ export function publishPicks(feed,now=Date.now()) {
     latestObservation:offers.map(o=>o.observedAt).sort().at(-1)??null,
     missing:commonPrizePicksLeagues.filter(s=>!sports.includes(s)),
     unranked:sports.filter(s=>!ranked.some(o=>o.league===s)),
-    coverage,historicalCoverage:feed.historicalCoverage,coverageLedger:feed.coverageLedger,coverageInventory:coverageInventory(offers,feed.reports,now,eligible,topTen),bookCoverage:sourceCoverage(offers,now),models:feed.models,focus:feed.focus,audit:feed.audit,historyStats:feed.historyStats,evidenceComparison:feed.evidenceComparison,lastScheduledEvidenceComparison:feed.lastScheduledEvidenceComparison,lastNonemptyScheduledEvidenceComparison:feed.lastNonemptyScheduledEvidenceComparison,scheduledEvidence:feed.scheduledEvidence,results:feed.results,research,exclusions,picks,topTen,topTenByTier,topTenBySport,confidenceView,topTenPolicy:"verified-consensus-v2"};
+    coverage,historicalCoverage:feed.historicalCoverage,coverageLedger:feed.coverageLedger,coverageInventory:coverageInventory(offers,feed.reports,now,eligible,topTen,{includePlayerCoverage}),bookCoverage:sourceCoverage(offers,now),models:feed.models,focus:feed.focus,audit:feed.audit,historyStats:feed.historyStats,evidenceComparison:feed.evidenceComparison,lastScheduledEvidenceComparison:feed.lastScheduledEvidenceComparison,lastNonemptyScheduledEvidenceComparison:feed.lastNonemptyScheduledEvidenceComparison,scheduledEvidence:feed.scheduledEvidence,results:feed.results,research,exclusions,picks,topTen,topTenByTier,topTenBySport,confidenceView,topTenPolicy:"verified-consensus-v2"};
 }
+
 
 

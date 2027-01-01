@@ -9,7 +9,46 @@ const scheduled = Object.freeze({
 const priceReady=(o,now)=>Number.isFinite(o.consensus?.probability)&&o.consensus.probability>0&&
   o.consensus.probability<1&&Number.isInteger(o.consensus.n)&&o.consensus.n>0&&o.quoteExpiry>now;
 const identity=o=>JSON.stringify([o.eventId??o.eventStart,o.playerId??o.player,o.market,o.period,o.tier,o.line,o.side]);
-export function coverageInventory(offers,reports,now,eligible,topTen) {
+const exactKey=value=>typeof value==="string"&&value.trim()===value&&value.length?value:
+  Number.isSafeInteger(value)&&value>0?String(value):null;
+const eventClock=value=>typeof value==="string"&&/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(value)?Date.parse(value):NaN;
+
+// Counts only: never expose a new player/offer list or infer the provider's
+// unobserved universe. ID-keyed means identifiers were present, not that an
+// independent source confirmed the mapping. Use the same deduplicated board
+// as the existing inventory; name-only observations remain unresolved.
+function playerCoverage(rows,now,eligible) {
+  const players=new Map(),markets=new Set(),marketPeriodsTiers=new Set(),lines=new Map();
+  let idKeyedSides=0;
+  for(const o of rows) {
+    const event=exactKey(o.eventId),athlete=exactKey(o.playerId),start=eventClock(o.eventStart);
+    if(!event||!athlete||!(start>now)||!exactKey(o.market)||!exactKey(o.period)||!exactKey(o.tier)||
+       !Number.isFinite(o.line)||!["MORE","LESS"].includes(o.side)) continue;
+    idKeyedSides++;
+    const player=JSON.stringify([event,start,athlete]);
+    const gates=players.get(player)??0;
+    players.set(player,gates|(priceReady(o,now)&&o.consensus.n>=2?1:0)|
+      (measuredHistory(o)?2:0)|(measuredClearance(o,now)?4:0)|(eligible(o)?8:0));
+    markets.add(JSON.stringify([player,o.market]));
+    marketPeriodsTiers.add(JSON.stringify([player,o.market,o.period,o.tier]));
+    const line=JSON.stringify([player,o.market,o.period,o.tier,o.line]);
+    lines.set(line,(lines.get(line)??0)|(o.side==="MORE"?1:2));
+  }
+  let playerEventsWithTwoBooks=0,playerEventsWithHistory=0,playerEventsWithClearance=0,playerEventsWithVerifiedSide=0;
+  for(const gates of players.values()) {
+    if(gates&1)playerEventsWithTwoBooks++;
+    if(gates&2)playerEventsWithHistory++;
+    if(gates&4)playerEventsWithClearance++;
+    if(gates&8)playerEventsWithVerifiedSide++;
+  }
+  let linesWithBothDirections=0;
+  for(const directions of lines.values())if(directions===3)linesWithBothDirections++;
+  return {scope:"observed_id_keyed_player_events",idKeyedSides,unresolvedIdentitySides:rows.length-idKeyedSides,
+    playerEvents:players.size,playerEventMarkets:markets.size,playerEventMarketPeriodsTiers:marketPeriodsTiers.size,
+    playerEventLines:lines.size,linesWithBothDirections,linesWithOneDirection:lines.size-linesWithBothDirections,
+    playerEventsWithTwoBooks,playerEventsWithHistory,playerEventsWithClearance,playerEventsWithVerifiedSide};
+}
+export function coverageInventory(offers,reports,now,eligible,topTen,{includePlayerCoverage=false}={}) {
   const groups=new Map(commonPrizePicksLeagues.map(s=>[s,new Map()]));
   for(const o of offers) {
     const league=prizePicksLeague(o.league);
@@ -42,7 +81,8 @@ export function coverageInventory(offers,reports,now,eligible,topTen) {
     const source=scheduled[league],report=source?reports?.[source]:null;
     return {league,source:source??null,report:report??null,
       status:rows.length?"observed":!source?"not_configured":report?"no_current_rows":"not_observed",
-      ...count(rows),topTen:topTen.filter(o=>prizePicksLeague(o.league)===league).length,
+      ...count(rows),...(includePlayerCoverage?{playerCoverage:playerCoverage(rows,now,eligible)}:{}),
+      topTen:topTen.filter(o=>prizePicksLeague(o.league)===league).length,
       markets:[...marketGroups.values()].map(rows=>({market:rows[0].market,period:rows[0].period,tier:rows[0].tier,...count(rows)}))
         .sort((a,b)=>b.sides-a.sides||a.market.localeCompare(b.market))};
   });
@@ -67,3 +107,4 @@ export function historicalLineResearch(values,line,side) {
     fullProbability:smooth(outcomes),recentProbability:smooth(outcomes.slice(-5)),
     fullBrier:full/n,recentBrier:recent/n,scope:"retrospective_current_line"};
 }
+
