@@ -1167,3 +1167,8 @@ Dec 31 18:26 PT #7 continuation: #507 (`5660b5ed27321cd9a309abad9e40038c37e57a26
 ## Jan 1 19:20 PT availability receipt
 
 The first post-merge natural scheduled receipt after #508 served source clock `2027-01-01T03:15:16.960Z` at `03:20:30Z`. It retained 18 offers but produced 0 picks. The exact two-book Standard comparison entered 6 sides from a zero baseline; current 6, same 0, departed 0, history4Plus 0 and confirmed 0. NBA availability measured 288 Standard sides, 264 identity-mapped, 32 withheld and zero confirmed; summary coverage was `empty_schedule` (0 requests). Provider clocks remained 9 fresh and 6 stale. NHL listed 13 provider games with 0 matched current odds events and 5 prior-day labels. This is measurable receipt continuity, not source-backed participation proof or a verified pick. Item #7 remains partial at 9/94; no threshold, ranking, archive or provider-budget change.
+
+
+## Jan 1 20:20 PT scheduled transition evidence
+
+The next cache-only scheduled slot served source clock `2027-01-01T03:45:16.960Z` at `04:19:24Z` with 0 offers/picks and stale supplemental status. The exact two-book Standard comparison moved from baseline 6 to current 0 (same 0, departed 6, entered 0); confirmed and history4Plus remained 0. Crucially, `lastNonemptyScheduledEvidenceComparison` retained the prior nonempty measurement (baseline 6/current 0) through this empty transition. This is a real post-#508 retention verification, not a source-backed participation proof or verified pick. Item #7 remains partial at 9/94; no ranking, threshold, archive or provider-budget change.
