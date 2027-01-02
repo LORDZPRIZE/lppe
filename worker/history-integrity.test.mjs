@@ -356,3 +356,36 @@ test("an exact duplicate's missing workload cannot erase measured research in ei
   for(const games of [[...zeroSample,missing],[missing,...zeroSample]])
     assert.deepEqual(check(games).research,check(zeroSample).research);
 });
+
+test("an exact older fragment cannot publish or replace a rolling window that omits a known newer final",async t=>{
+ const {enrich}=await import("./history-cache.js");
+ t.mock.timers.enable({apis:["Date"],now});
+ const games=Array.from({length:21},(_,i)=>({...rows[0],event_id:`rolling-${i}`,
+   commence_time:new Date(now-(i+1)*86400000).toISOString(),stats:{rebounds:i===0?0:6}}));
+ const log=games=>({sport_key:sport,player_name:line.player,player_id:line.playerId,games});
+ const key=JSON.stringify([sport,line.eventId,line.playerId,"testathlete"]);
+ let cache=[];
+ const kv={get:async()=>cache,put:async(k,v)=>{cache=JSON.parse(v)}};
+ const run=async(games,stamp)=>{
+   cache=[[key,{time:stamp,log:log(games)}],...cache.filter(([k])=>k==="rolling")];
+   const offer={books:2,blockers:["history_unverified"]};
+   const c={sport,line:{...line,id:"offer",observedAt:new Date(now).toISOString()},offer,
+     price:{score:.7,spread:0,until:now+600000,prices:[{more:.7},{more:.7}]},
+     availability:{club:"BKN",until:now+600000}};
+   const result=await enrich([c],kv,()=>assert.fail("cache-only historical replay"),now,0);
+   assert.equal(result.calls,0);
+   return offer.history;
+ };
+ const initial=await run(games,now-3000);
+ assert.deepEqual(initial.rates.find(w=>w.n===20),{n:20,hits:19,pushes:0});
+ const prior=JSON.stringify(cache.find(([k])=>k==="rolling"));
+ const older=await run(games.slice(1,6),now-2000);
+ assert.deepEqual(older.rates.map(w=>w.n),[5]);
+ assert.equal(JSON.stringify(cache.find(([k])=>k==="rolling")),prior);
+ const latest=await run(games.slice(0,5),now-1000);
+ assert.deepEqual(latest.rates.find(w=>w.n===20),{n:20,hits:19,pushes:0});
+ // An explicit dispute in an older fragment must still withdraw the segment.
+ const corrected=[{...games[1],stats:{rebounds:1}},...games.slice(2,6)];
+ assert.deepEqual((await run(corrected,now-500)).rates.map(w=>w.n),[5]);
+ assert.equal((await run(games.slice(0,5),now-100)).rates.some(w=>w.n===20),false);
+});

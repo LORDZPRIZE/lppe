@@ -141,6 +141,18 @@ function rollingResearchWindows(samples,line,sport,log,club,now,allowExtend=true
   }
   const times=[...fresh.values()].map(([t])=>t),oldest=Math.min(...times),newest=Math.max(...times);
   const priorTimes=prior.map(([,v])=>v[0]),priorOldest=Math.min(...priorTimes),priorNewest=Math.max(...priorTimes);
+  // An older fragment cannot certify the last N games when the retained
+  // exact segment contains a newer played final. Do not publish an older
+  // tail or replace the segment merely because some earlier rows agree.
+  // An explicit dispute still withdraws the segment, including a known
+  // interior omission or DNP; an agreeing older fragment is read-only.
+  if(priorNewest>newest){
+    if(prior.some(([id,[t,v]])=>dnp.has(id)||
+       (fresh.has(id)||t>=oldest&&t<=newest)&&!agrees(fresh.get(id),t,v))||
+       [...fresh].some(([id,[t,v]])=>
+         (priorIndex.has(id)||t>=priorOldest&&t<=priorNewest)&&!agrees(priorIndex.get(id),t,v)))invalidate();
+    return;
+  }
   // One agreeing game is not enough if either observed sample omits a
   // known played game inside their overlapping date ranges. Do not invent
   // a consecutive extended window by jumping over that known gap.
