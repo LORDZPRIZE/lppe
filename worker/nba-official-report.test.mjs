@@ -281,3 +281,57 @@ test("HTTP recovery respects rate limits, Retry-After and the two-attempt ceilin
  assert.equal(calls,2);
 });
 
+
+test("optional independent report bridge recovers only current-edition transport failures, revalidates original PDF and preserves exact gates",async()=>{
+ const {officialReportBridgeReader,officialReportBridgeKey}=await import("./nba-report-bridge.js");
+ let calls=0,reads=0, diagnostic;
+ const env={LPPE_OFFICIAL_REPORT_BRIDGE:"1",PRIZEPICKS_BOARD:{get:async(key,type)=>{
+   reads++;assert.equal(key,officialReportBridgeKey(at));assert.equal(type,"arrayBuffer");return pdf().buffer;
+ }}};
+ const readBridge=officialReportBridgeReader(env);
+ const read=async()=>{calls++;throw new Error("transport")};
+ const options={read,readBridge,onDiagnostic:d=>{diagnostic=d}};
+ const report=await loadOfficialNBAReport(now,options);
+ assert.equal(calls,2);assert.equal(reads,1);
+ assert.equal(diagnostic.status,"observed");
+ assert.deepEqual(diagnostic.attempts.map(a=>a.source),["primary","official_nba","private_bridge"]);
+ assert.equal(officialGameReports(offer,game,athlete,report,now)[0].status,"Available");
+ assert.deepEqual(officialGameReports(offer,{...game,start:"2026-12-26T03:40Z"},athlete,report,now),[]);
+ assert.deepEqual(officialGameReports(offer,game,athlete,report,at+1800000),[]);
+ assert.equal(await readBridge(at,at+1800000),null);assert.equal(await readBridge(at,at-1),null);
+ assert.equal(officialReportBridgeReader({...env,LPPE_OFFICIAL_REPORT_BRIDGE:"0"}),undefined);
+ assert.equal(officialReportBridgeReader({PRIZEPICKS_BOARD:env.PRIZEPICKS_BOARD}),undefined);
+ const unsupported=await loadOfficialNBAReport(now,{...options,read:async()=>new Response(null,{status:403})});
+ assert.equal(unsupported,null);assert.equal(reads,1);
+ const limited=await loadOfficialNBAReport(now,{...options,read:async()=>new Response(null,{status:429})});
+ assert.equal(limited,null);assert.equal(reads,1);
+ const direct=await loadOfficialNBAReport(now,{...options,read:async()=>new Response(pdf(),{headers:{"Content-Type":"application/pdf"}})});
+ assert.ok(direct);assert.equal(reads,1);
+ const wrong=await loadOfficialNBAReport(now+900000,{...options,readBridge:async()=>pdf()});
+ assert.equal(wrong,null);assert.equal(diagnostic.attempts.at(-1).status,"invalid_report");
+ const bad=officialReportBridgeReader({...env,PRIZEPICKS_BOARD:{get:async()=>new Uint8Array([1,2,3,4]).buffer}});
+ assert.equal(await bad(at,now),null);
+ for(const failure of ["upstream_transport","upstream_timeout","upstream_aborted","upstream_http_error","invalid_signature"]){
+   let number=0,bridgeReads=0;
+   const result=await loadOfficialNBAReport(now,{relayOrigin:"https://pages.example",read:async()=>{
+      if(++number===1)throw new Error("transport");
+      return new Response(null,{status:502,headers:{"X-LPPE-NBA-Report":"v1","X-LPPE-NBA-Report-Failure":failure}});
+   },readBridge:async()=>{bridgeReads++;return pdf();}});
+   assert.equal(!!result,["upstream_transport","upstream_timeout","upstream_aborted"].includes(failure));
+   assert.equal(bridgeReads,result?1:0);
+ }
+});
+
+test("independent collector accepts only official exact PDF edition and exports bounded original clock",async()=>{
+ const {collectOfficialReport}=await import("../scripts/capture-nba-official-report.mjs");
+ const result=await collectOfficialReport(now,{read:async url=>{
+   assert.equal(url,officialReportLocation(at).url);
+   return new Response(pdf(),{headers:{"Content-Type":"application/pdf"}});
+ }});
+ assert.equal(result.key,"nba-official-report-bridge/v1/"+at);
+ assert.equal(result.expiresAt,at+1800000);
+ assert.equal(result.count,1);
+ assert.deepEqual(result.data,pdf());
+ await assert.rejects(()=>collectOfficialReport(now,{read:async()=>new Response(null,{status:403})}));
+ await assert.rejects(()=>collectOfficialReport(now+900000,{read:async()=>new Response(pdf(),{headers:{"Content-Type":"application/pdf"}})}));
+});
