@@ -101,3 +101,26 @@ test("retained clearance is revoked on a same-game same-name athlete ID conflict
   assert.deepEqual(blocked.blockers,["player_id_conflict"]);
   for(const key of ["score","confirmedUntil","expiresAt","clearance","clearanceEvidenceAt"])assert.equal(blocked[key],undefined);
 });
+
+test("empty scheduled board retains the last nonempty evidence receipt without rereading the tracker",async()=>{
+  const {track}=await import("./pick-tracker.js");
+  const scope="scheduled_supplemental_exact_two_book_standard_sides";
+  const previous={boardCheckedAt:iso(-60000),comparison:{scope,status:"compared",beforeAt:now-120000,afterAt:now-60000,baseline:3,current:3,same:3}};
+  const empty={checkedAt:iso(-1000),evidenceMeasuredAt:now-500,offers:[],reports:{},
+    evidenceComparison:{scope,status:"compared",beforeAt:now-10000,afterAt:now-500,baseline:0,current:0,same:0}};
+  const data=new Map([["prop-tracker/v1",{rows:[],lastScheduledEvidenceComparison:previous,lastNonemptyScheduledEvidenceComparison:previous}]]);
+  let trackerReads=0;
+  const kv={get:async k=>{if(k==="prop-tracker/v1")trackerReads++;return data.get(k);},put:async(k,v)=>data.set(k,JSON.parse(v))};
+  empty.results=await track(kv,empty,()=>assert.fail("unexpected provider call"),now,false);
+  assert.deepEqual(data.get("prop-tracker/v1").lastNonemptyScheduledEvidenceComparison,previous);
+  assert.deepEqual(empty.lastNonemptyScheduledEvidenceComparison,previous);
+  // The complete scheduled snapshot is routinely served without reopening the large tracker.
+  data.set("free-board/v1",empty);
+  trackerReads=0;
+  const result=await combinedFeed({PROPLINE_API_KEY:"fixture",PRIZEPICKS_BOARD:kv},null,now);
+  assert.equal(trackerReads,0);
+  assert.deepEqual(result.lastNonemptyScheduledEvidenceComparison,previous);
+  assert.deepEqual(result.lastScheduledEvidenceComparison.comparison,empty.evidenceComparison);
+  assert.equal(result.scheduledEvidence.comparison.status,"current_supplemental");
+  assert.equal(result.offers.length,0);
+});

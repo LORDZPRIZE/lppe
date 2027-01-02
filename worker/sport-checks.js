@@ -48,6 +48,7 @@ export function priceIndex(quotes,now) {
         (pair.identifiedSides??=new Set()).add(q.side);
       }
       pair[q.side].add(q.americanOdds);
+      if(q.stableIdAlias===true)(pair.aliasSides??=new Set()).add(q.side);
     }
   }
   return index;
@@ -69,7 +70,8 @@ export function consensus(line,index,now) {
     const [over]=p.MORE,[under]=p.LESS;
     const total=implied(over)+implied(under);
     if(total<.98||total>1.25) continue;
-    prices.push({book,over,under,at:new Date(p.t).toISOString(),more:implied(over)/total});
+    prices.push({book,over,under,at:new Date(p.t).toISOString(),more:implied(over)/total,
+      ...(p.aliasSides?.size===2?{identityAlias:true}:{})});
   }
   prices=independentBookPairs(prices);
   if(!prices.length) return competing?{prices,reason:"player_id_conflict"}:{prices};

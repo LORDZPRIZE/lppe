@@ -20,6 +20,7 @@ import {assessOffers,team,canonicalPropBook,independentBookPairs,matchingNBAEven
 import {readPropResearchFeed} from "./prop-research-feed.js";
 import {exactEvidenceCohort,compareExactEvidence,latestScheduledEvidence,scheduledEvidenceStatus} from "./prop-audit.js";
 import {retainedPairs} from "./sport-views.js";
+import {propLinePlayerAliases} from "./prop-player-aliases.js";
 
 const key="free-board/v1",checkpointKey="free-board/partial-v1";
 const feeds={...PROPLINE_SPORTS,esports:"esports"};
@@ -235,16 +236,19 @@ export function parseSport(rows,leagueKey,now,relevantOnly=false) {
   const sportCode=({ncaam:"CBB",ncaaw:"WCBB"})[leagueKey]??leagueKey.toUpperCase();
   const map=markets[sport.split("_")[0]];
   const lines=[],quotes=[],books=new Set(propLineBooksFor(sport));
-  if(relevantOnly && new Set(rows.map(g=>String(g?.id))).size!==rows.length) relevantOnly=false;
+  const uniqueEvents=new Set(rows.map(g=>String(g?.id))).size===rows.length;
+  if(relevantOnly&&!uniqueEvents) relevantOnly=false;
   for(const game of rows) {
     if(!active(game) || game.sport_key!==sport || !game.id || !(Date.parse(game.commence_time)>now)) continue;
     const league=sport==="esports"?prizePicksLeague(game.tour):sport.startsWith("soccer_")?"SOCCER":sport==="mma_ufc"?"MMA":sportCode;
     if(!league) continue;
     // In live collection, only retain quotes that can contribute to a PP
     // exact-line comparison or same-market standard line comparison.
-    const relevant=new Set(),standardMarkets=new Set();
+    const relevant=new Set(),standardMarkets=new Set(),gameQuotes=[];
+    const aliases=uniqueEvents?propLinePlayerAliases(game.home_team,game.away_team):null;
     const booksForGame=game.bookmakers??[];
-    const ordered=relevantOnly?[...booksForGame.filter(b=>b.key==="prizepicks"),...booksForGame.filter(b=>b.key!=="prizepicks")]:booksForGame;
+    // Index PrizePicks identities first, even for the unfiltered offline view.
+    const ordered=[...booksForGame.filter(b=>b.key==="prizepicks"),...booksForGame.filter(b=>b.key!=="prizepicks")];
     for(const book of ordered) {
       if(!active(book) || book.same_prices_as || (book.key!=="prizepicks" && !books.has(book.key))) continue;
       for(const m of book.markets??[]) {
@@ -268,14 +272,22 @@ export function parseSport(rows,leagueKey,now,relevantOnly=false) {
             if(!["standard","goblin","demon"].includes(tier) || (tier!=="standard" && side==="less" && o.dfs_odds_type!==tier)) continue;
             relevant.add(exactKey);
             if(tier==="standard") standardMarkets.add(marketKey);
+            aliases?.offer(row,o.player_team);
             lines.push({...row,...(map[m.key].expanded?{expanded:true}:{}),homeName:game.home_team,awayName:game.away_team,team:team(game.home_team),opponent:team(game.away_team),id:o.book_outcome_id,observedAt:m.last_update,sides:[{side,tier}]});
-          } else if(Number.isFinite(o.price) && Math.abs(o.price)>=100 &&
-            (!relevantOnly||relevant.has(exactKey)||standardMarkets.has(marketKey))) {
-            quotes.push({...row,eventId:game.id,homeTeam:game.home_team,awayTeam:game.away_team,
-              bookmakerKey:book.key==="hardrock"?"hardrockbet":book.key,bookmaker:book.title,americanOdds:o.price,updatedAt:m.last_update,side:side.toUpperCase()});
+          } else if(Number.isFinite(o.price) && Math.abs(o.price)>=100) {
+            // Keep identity conflicts across fresh mapped markets even when
+            // compacting away the unrelated raw prices.
+            aliases?.quote(row,o.player_team);
+            if(!relevantOnly||relevant.has(exactKey)||standardMarkets.has(marketKey)||aliases?.candidate(row))
+              gameQuotes.push({...row,eventId:game.id,homeTeam:game.home_team,awayTeam:game.away_team,
+                bookmakerKey:book.key==="hardrock"?"hardrockbet":book.key,bookmaker:book.title,americanOdds:o.price,updatedAt:m.last_update,side:side.toUpperCase()});
           }
         }
       }
+    }
+    for(const q of aliases?aliases.reconcile(gameQuotes):gameQuotes){
+      const marketKey=normal(q.player)+"|"+q.market+"|"+q.period;
+      if(!relevantOnly||relevant.has(marketKey+"|"+q.line)||standardMarkets.has(marketKey))quotes.push(q);
     }
   }
   return {lines,quotes};
@@ -1657,7 +1669,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const nativeStamp=native.length&&Number.isFinite(observedClock(board.lastSuccessfulCheckAt))?board.lastSuccessfulCheckAt:null;
   const checkedAt=[nativeStamp,snapshot?.checkedAt].filter(at=>Number.isFinite(observedClock(at))).sort((a,b)=>observedClock(a)-observedClock(b)).at(-1);
   const receipt=latestScheduledEvidence(snapshot,archive?.lastScheduledEvidenceComparison,now);
-  const nonemptyReceipt=latestScheduledEvidence(snapshot,[archive?.lastNonemptyScheduledEvidenceComparison,archive?.lastScheduledEvidenceComparison],now,true);
+  const nonemptyReceipt=latestScheduledEvidence(snapshot,[snapshot?.lastNonemptyScheduledEvidenceComparison,archive?.lastNonemptyScheduledEvidenceComparison,archive?.lastScheduledEvidenceComparison],now,true);
   const scheduledEvidence=scheduledEvidenceStatus(snapshot,nativeStamp,receipt,models?.gradingQueue,now);
   const coreReports=Object.entries(snapshot?.reports??{}).filter(([k])=>!["soccer","tennis","mma","pga","motorsport","cricket"].includes(k)).map(([,v])=>v);
   const failed=live && coreReports.length>=8 &&
