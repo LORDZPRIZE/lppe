@@ -1094,3 +1094,34 @@ test("live and retained final writes reject failed or unconfirmed D1 settlement 
  assert.equal(await archivePaperSettlements(d,final,at,settle),3);
  assert.equal(await archiveRetainedPaperSettlements(d,final,at+1,settle),0);
 });
+
+test("cached final replay reaches other markets and events behind 5000 incomplete forecasts for a known athlete", async t=>{
+  t.mock.method(globalThis,"fetch",()=>assert.fail("unexpected provider request"));
+  const {retainFinal}=await import("./settled-history.js");
+  const {replayCachedFinals}=await import("./nhl-recovery.js");
+  const d=db(),at=now+6*86400000,state={};
+  t.after(()=>d.sqlite.close());
+  const incomplete={...offer,market:"Goals",eventId:"older"};
+  const same={...offer,eventId:"older"};
+  const next={...offer,eventId:"next",eventStart:iso(7200000)};
+  await archivePaperForecasts(d,{topTen:[incomplete]},now);
+  d.sqlite.exec(`WITH RECURSIVE sequence(n) AS (
+    SELECT 1 UNION ALL SELECT n+1 FROM sequence WHERE n<4999
+  ) INSERT INTO pp_paper_forecasts (
+    prediction_key,sport,league,event_id,event_start,player_id,player,market,period,tier,
+    side,line,observed_at,captured_at,model_version,market_probability,books,verified,rank,quotes_json
+  ) SELECT 'known-incomplete-'||n,sport,league,event_id,event_start,player_id,player,market,period,tier,
+    side,line+n,observed_at,captured_at,model_version,market_probability,books,verified,rank,quotes_json
+    FROM pp_paper_forecasts CROSS JOIN sequence WHERE event_id='older'`);
+  await archivePaperForecasts(d,{topTen:[same,next]},now+1);
+  assert(retainFinal(state,{...final,id:same.eventId},{...same,capturedAt:now},at-1));
+  assert(retainFinal(state,{...final,id:next.eventId,commence_time:next.eventStart},{...next,capturedAt:now},at-1));
+  const kv=new Map([["prop-tracker/v1",state]]);
+  assert.equal(await replayCachedFinals(d,kv,at),2);
+  assert.equal(await replayCachedFinals(d,kv,at+1),0);
+  const grades=d.sqlite.prepare("SELECT event_id,market,result,actual FROM pp_paper_latest_results WHERE result IS NOT NULL ORDER BY event_id").all();
+  assert.deepEqual(grades.map(r=>[r.event_id,r.market,r.result,r.actual]),[
+    ["next","Shots on goal","win",3],["older","Shots on goal","win",3]
+  ]);
+  assert.equal(d.sqlite.prepare("SELECT COUNT(*) AS n FROM pp_paper_latest_results WHERE result IS NULL").get().n,5000);
+});
