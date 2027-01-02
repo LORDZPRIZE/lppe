@@ -107,7 +107,7 @@ export async function recheckRetainedAvailability(env,offers,now=Date.now(),reta
   // cannot be renewed or kept just because a newer injury poll is absent.
   for(let i=0;i<offers.length;i++){
     const o=offers[i],match=o.availabilityContext;
-    if(["NBA","NFL","NHL"].includes(o.league)&&match&&
+    if(["NBA","NFL","NHL","CFB","CBB","WCBB"].includes(o.league)&&match&&
        (Object.hasOwn(match,"homeName")||Object.hasOwn(match,"awayName"))&&
        (o.confirmedUntil>now||Number.isFinite(o.score))&&
        !inMatchup({...o,...match},o.team))

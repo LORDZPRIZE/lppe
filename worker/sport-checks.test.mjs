@@ -297,3 +297,18 @@ test("fresh competing IDs at another threshold or market still make anonymous sa
     assert.equal(consensus(projection,priceIndex([...anonymous,...pair("fanatics","athlete-2",extra)],now),now).prices.length,2);
   }
 });
+
+test("college current-game clearance must match a club in the advertised pair",()=>{
+  for(const league of ["CFB","CBB","WCBB"]){
+    const offer={...line,league,eventId:"12",playerId:"espn:1",
+      homeName:"Example State",awayName:"Example University"};
+    const active={eventId:12,athlete:offer.player,athleteId:1,conference:true,
+      team:"Example State",status:"Available",statusCategory:"available",sourceUpdatedAt:iso(-100)};
+    const check=(r,o=offer)=>confirmed(o,null,{...injuries,records:[r]},now);
+    assert.equal(check(active).source,"Game report available");
+    assert.equal(check({...active,team:"Unrelated College"}).until,undefined);
+    assert.equal(check({...active,team:"EXS"}).until,undefined);
+    assert.equal(check(active,{...offer,awayName:""}).until,undefined);
+    assert.equal(check(active,{...offer,awayName:offer.homeName}).until,undefined);
+  }
+});
