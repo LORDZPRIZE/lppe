@@ -46,7 +46,7 @@ test("scheduled retained college sides can reuse a current exact conference part
   t.mock.method(globalThis,"fetch",()=>assert.fail("provider call"));
   const college={...offer,sport:"football_ncaaf",league:"CFB",playerId:"espn:12345",rosterIssue:"no_lineup_feed",
     availabilityContext:{homeName:"Example State",awayName:"Example University"}};
-  const good={athlete:college.player,athleteId:"12345",conference:true,eventId:college.eventId,team:"EXS",
+  const good={athlete:college.player,athleteId:"12345",conference:true,eventId:college.eventId,team:"Example State",
     status:"Available",statusCategory:"available",sourceUpdatedAt:iso(-1000)};
   const setup=(records,status="ok")=>({PRIZEPICKS_BOARD:{get:async key=>{
     assert.ok(key.startsWith("availability/live/v1/"),"unexpected cache read "+key);
@@ -57,7 +57,7 @@ test("scheduled retained college sides can reuse a current exact conference part
   assert.equal(rows[0].clearance,"Game report available");
   assert.deepEqual(rows[0].blockers,["history_unverified","full_reassessment_required"]);
   assert.equal(rows[0].score,undefined);
-  for(const records of [[],[{...good,conference:false}],[{...good,eventId:"other"}],
+  for(const records of [[],[{...good,conference:false}],[{...good,eventId:"other"}],[{...good,team:"EXS"}],
     [{...good,sourceUpdatedAt:iso(-1800001)}],[{...good,status:"Probable",statusCategory:"probable"}],
     [good,{...good,status:"Out",statusCategory:"out"}],[good,{...good,team:"OTHER"}]]) {
     const r=[college];await recheckRetainedAvailability(setup(records),r,now,new Set(r));
@@ -168,4 +168,16 @@ test("an official same-tip competing athlete ID in the advertised matchup revoke
    assert.equal(rows[0].score,blocked?undefined:nba.score);
    if(blocked)assert.ok(rows[0].blockers.includes("player_id_conflict"));
  }
+});
+
+test("cache-only reads revoke college clearance with a contradictory advertised club",async t=>{
+  t.mock.method(globalThis,"fetch",()=>assert.fail("provider call"));
+  const row={...offer,sport:"football_ncaaf",league:"CFB",team:"Unrelated College",
+    availabilityContext:{homeName:"Example State",awayName:"Example University"},
+    playerId:"espn:12345",confirmedUntil:now+1200000,clearance:"Game report available",
+    score:.65,expiresAt:now+600000,blockers:[]};
+  const rows=[row];await recheckRetainedAvailability({PRIZEPICKS_BOARD:{get:async()=>null}},rows,now);
+  assert.equal(rows[0].confirmedUntil,undefined);
+  assert.equal(rows[0].score,undefined);
+  assert.ok(rows[0].blockers.includes("player_id_conflict"));
 });

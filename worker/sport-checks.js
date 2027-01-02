@@ -176,6 +176,17 @@ export function reportClubConflict(r,line,club,officialGameStart,now) {
     reportIdMatches(r,line) && !sameClub(line.league,club,r.team));
 }
 export function inMatchup(line,club) {
+  if(["CFB","CBB","WCBB"].includes(line.league)){
+    // College reports use heterogeneous school abbreviations. An event ID
+    // and an athlete ID do not independently establish the reported club.
+    // Match the advertised pair exactly; unknown aliases require an
+    // attributable mapping, not a guessed abbreviation or nickname.
+    const raw=Object.hasOwn(line,"homeName")||Object.hasOwn(line,"awayName");
+    const pair=raw?[line.homeName,line.awayName]:[line.team,line.opponent];
+    if(!raw&&!pair.some(Boolean))return true; // legacy exact-event callers
+    const teams=pair.map(x=>clubKey(line.league,x));
+    return teams.every(Boolean)&&teams[0]!==teams[1]&&teams.includes(clubKey(line.league,club));
+  }
   if(line.league==="NHL"){
     // Current odds and retained availability contexts include the raw pair.
     // Prefer it to the legacy NBA-normalized team/opponent labels. A supplied
