@@ -329,7 +329,10 @@ export async function track(kv,snapshot,lookup,now,grade=true,historyDb=null,all
   }
   const receipt=latestScheduledEvidence(snapshot,state.lastScheduledEvidenceComparison,now);
   const nonemptyReceipt=latestScheduledEvidence(snapshot,[state.lastNonemptyScheduledEvidenceComparison,state.lastScheduledEvidenceComparison],now,true);
-  if(nonemptyReceipt)state.lastNonemptyScheduledEvidenceComparison=nonemptyReceipt;
+  // The full board already carries the tracker summaries. Carry this bounded
+  // historical aggregate too, so an empty current receipt never hides it or
+  // causes an additional large archive read.
+  if(nonemptyReceipt)state.lastNonemptyScheduledEvidenceComparison=snapshot.lastNonemptyScheduledEvidenceComparison=nonemptyReceipt;
   if(receipt)state.lastScheduledEvidenceComparison=receipt;
   state.coverageLedger=snapshot.coverageLedger=mergeCoverage(state.coverageLedger,snapshot.coverageChecks);
   const board=capture(state,snapshot,now);

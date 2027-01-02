@@ -1669,7 +1669,7 @@ export async function combinedFeed(env,readBoard,now=Date.now()) {
   const nativeStamp=native.length&&Number.isFinite(observedClock(board.lastSuccessfulCheckAt))?board.lastSuccessfulCheckAt:null;
   const checkedAt=[nativeStamp,snapshot?.checkedAt].filter(at=>Number.isFinite(observedClock(at))).sort((a,b)=>observedClock(a)-observedClock(b)).at(-1);
   const receipt=latestScheduledEvidence(snapshot,archive?.lastScheduledEvidenceComparison,now);
-  const nonemptyReceipt=latestScheduledEvidence(snapshot,[archive?.lastNonemptyScheduledEvidenceComparison,archive?.lastScheduledEvidenceComparison],now,true);
+  const nonemptyReceipt=latestScheduledEvidence(snapshot,[snapshot?.lastNonemptyScheduledEvidenceComparison,archive?.lastNonemptyScheduledEvidenceComparison,archive?.lastScheduledEvidenceComparison],now,true);
   const scheduledEvidence=scheduledEvidenceStatus(snapshot,nativeStamp,receipt,models?.gradingQueue,now);
   const coreReports=Object.entries(snapshot?.reports??{}).filter(([k])=>!["soccer","tennis","mma","pga","motorsport","cricket"].includes(k)).map(([,v])=>v);
   const failed=live && coreReports.length>=8 &&
