@@ -100,13 +100,16 @@ export async function archivePaperSettlements(db,box,now,settle,pendingOnly=fals
   // This only reuses the exact already-returned box, never calls a provider.
   const event=[box.sport_key,String(box.id),new Date(box.commence_time).toISOString()];
   // Retained final replays can skip athletes absent from the final and scan
-  // past incomplete markets. Keep the existing bound on writes per event.
+  // past incomplete markets. Interleave athlete/market cohorts on retained
+  // scans only; keep the existing row and write limits per event.
   const playerIds=Array.isArray(box.stats)?[...new Set(box.stats.filter(s=>s?.player_id!=null).map(s=>String(s.player_id)))]:[];
   // Live finals must also reach later usable stats and corrections.
   // Skip bulky quote payloads and bound the scan independently of writes.
   const base="SELECT prediction_key,sport,league,event_id,event_start,player_id,player,market,period,side,line,captured_at,result,actual,reason,graded_at FROM pp_paper_latest_results WHERE sport=? AND event_id=? AND event_start=?";
   const {results=[]}=pendingOnly&&box.status==="final"
-    ?await db.prepare(base+" AND result IS NULL AND player_id IN (SELECT value FROM json_each(?)) ORDER BY captured_at,prediction_key LIMIT 5000")
+    ?await db.prepare(base+" AND result IS NULL AND player_id IN (SELECT value FROM json_each(?))"+
+      (retained?" AND period='Full game' ORDER BY ROW_NUMBER() OVER (PARTITION BY player_id,player,market ORDER BY captured_at,prediction_key),captured_at,prediction_key LIMIT 5000":
+        " ORDER BY captured_at,prediction_key LIMIT 5000"))
       .bind(...event,JSON.stringify(playerIds)).all()
     :box.status==="final"&&playerIds.length
       // A final can contain only some athletes. Missing-athlete forecasts
