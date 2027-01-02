@@ -132,15 +132,7 @@ export async function archivePaperSettlements(db,box,now,settle,pendingOnly=fals
     const labels=new Map(box.stats.filter(s=>s?.player_id!=null).map(s=>[String(s.player_id),normal(s.player_name)]));
     for(const peer of peers){
       if(peer.player_id==null)continue;
-      const row=settlementCandidate(peer);
-      const identity=row.sport==="hockey_nhl"?hockeyIdentity(row,box.stats):labels.get(String(row.playerId))===normal(row.player);
-      if(!identity||peer.result==="void"){
-        blocked.add(peer.player_id);
-        continue;
-      }
-      settle(row,box,now);
-      if(row.gradedAt===now&&row.result!=="pending"&&
-        (row.result!==peer.result||(row.actual??null)!==peer.actual))blocked.add(peer.player_id);
+      if(retainedFinalPeerConflict(peer,box,now,settle,labels))blocked.add(peer.player_id);
     }
   }
   const writes=[];
@@ -171,6 +163,17 @@ export async function archivePaperSettlements(db,box,now,settle,pendingOnly=fals
 function settlementCandidate(r){
   return {sport:r.sport,league:r.league,eventId:r.event_id,eventStart:r.event_start,playerId:r.player_id,player:r.player,
     market:r.market,period:r.period,side:r.side,line:r.line,capturedAt:r.captured_at,result:"pending"};
+}
+// Compare an immutable settled sibling with the exact retained final. The
+// reporting path uses this same veto within its existing model cohort;
+// the writer independently checks all archived peers and the revision cursor.
+export function retainedFinalPeerConflict(peer,box,now,settle,labels){
+  const row=settlementCandidate(peer);
+  const identity=row.sport==="hockey_nhl"?hockeyIdentity(row,box.stats):labels.get(String(row.playerId))===normal(row.player);
+  if(!identity||peer.result==="void")return true;
+  settle(row,box,now);
+  return row.gradedAt===now&&row.result!=="pending"&&
+    (row.result!==peer.result||(row.actual??null)!==peer.actual);
 }
 // A zero-change receipt may be a legitimate conflict or concurrent grade,
 // but an absent, failed or impossible receipt is not evidence of a write.
