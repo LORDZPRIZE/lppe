@@ -1,0 +1,63 @@
+name: LPPE NBA report isolated preview
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Synthetic transport proof or ordinary current-edition pregame capture
+        type: choice
+        options: [synthetic_transport_only, official_report]
+        default: synthetic_transport_only
+        required: true
+      quota_observed_at:
+        description: Fresh UTC free-plan account dashboard receipt (ISO timestamp, within 10 minutes)
+        required: true
+      reads:
+        description: Account read operations today UTC
+        required: true
+      mutations:
+        description: Account writes plus deletes plus lists today UTC
+        required: true
+      storage_mb:
+        description: Account storage in MB rounded up
+        required: true
+      tip_iso:
+        description: Verified upcoming NBA tip ISO UTC (official_report only, same Pacific day, within 2 hours)
+        required: false
+      confirm_free:
+        description: Confirm current Free plan and unchanged isolated preview binding
+        type: boolean
+        default: false
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: lppe-nba-report-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main' && inputs.confirm_free == true
+    environment: lppe-report-preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Offline preview checks
+        run: node --test scripts/preview-nba-report-kv.test.mjs
+      - name: Isolated preview, at most one binary PUT and one GET
+        env:
+          LPPE_PREVIEW_MODE: ${{ inputs.mode }}
+          LPPE_PREVIEW_KV_PLAN: free
+          LPPE_PREVIEW_KV_OBSERVED_AT: ${{ inputs.quota_observed_at }}
+          LPPE_PREVIEW_KV_READS: ${{ inputs.reads }}
+          LPPE_PREVIEW_KV_MUTATIONS: ${{ inputs.mutations }}
+          LPPE_PREVIEW_KV_STORAGE_MB: ${{ inputs.storage_mb }}
+          LPPE_PREVIEW_NBA_TIP_ISO: ${{ inputs.tip_iso }}
+          LPPE_REPORT_PREVIEW_KV_TOKEN: ${{ secrets.LPPE_REPORT_PREVIEW_KV_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/preview-nba-report-kv.mjs
