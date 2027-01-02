@@ -102,6 +102,8 @@ export async function replayCachedFinals(db,kv,now,sport=null){
   if(!candidates.length)return 0;
   // Require a retained athlete before applying the SQL limit, so forecasts
   // for absent players cannot crowd out a later game with exact evidence.
+  // Interleave exact athlete/market cohorts within the existing row limit:
+  // many incomplete lines for a known athlete must not hide other markets.
   const {results=[]}=await db.prepare(`SELECT f.sport,f.league,f.event_id,f.event_start,f.player_id,f.player,
     f.market,f.side,f.line,f.captured_at FROM json_each(?) AS c
     CROSS JOIN pp_paper_forecasts f ON f.sport=json_extract(c.value,'$[0]')
@@ -110,7 +112,10 @@ export async function replayCachedFinals(db,kv,now,sport=null){
       AND f.player_id IN (SELECT value FROM json_each(json_extract(c.value,'$[3]')))
       AND NOT EXISTS(
       SELECT 1 FROM pp_paper_settlements s WHERE s.prediction_key=f.prediction_key)
-    ORDER BY f.event_start,f.event_id,f.captured_at,f.prediction_key LIMIT 5000`).bind(JSON.stringify(candidates)).all();
+    ORDER BY ROW_NUMBER() OVER (
+      PARTITION BY f.sport,f.event_id,f.event_start,f.player_id,f.player,f.market
+      ORDER BY f.captured_at,f.prediction_key
+    ),f.event_start,f.event_id,f.captured_at,f.prediction_key LIMIT 5000`).bind(JSON.stringify(candidates)).all();
   const groups=new Map();
   for(const r of results){
     const key=JSON.stringify([r.sport,String(r.event_id),Date.parse(r.event_start)]);
