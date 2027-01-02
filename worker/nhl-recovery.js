@@ -5,7 +5,7 @@ import {hockeyIdentity} from "./nhl-identity.js";
 import {normal,statFor} from "./sport-checks.js";
 import {settle} from "./pick-tracker.js";
 
-export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minAge=72*3600000,gaps=null){
+export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minAge=72*3600000,gaps=null,peerRows=[]){
   const boxes=new Map(),pending=new Map(),invalid=new Set(),startsByEvent=new Map();
   const {games,conflicts}=selectRetainedFinals(history,now);
   for(const key of conflicts)invalid.add(key);
@@ -28,7 +28,7 @@ export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minA
       if(!players.has(id))players.set(id,[]);
       players.get(id).push(s);
     }
-    boxes.set(g.key,{box,players,blocked:new Set([...(g.blockedPlayers??[]),...(box.legacyConflictIds??[])].map(String))});
+    boxes.set(g.key,{box,players,labels:peerRows.length?new Map(box.stats.map(s=>[String(s.player_id),normal(s.player_name)])):null,blocked:new Set([...(g.blockedPlayers??[]),...(box.legacyConflictIds??[])].map(String))});
   }
   for(const r of rows){
     if((sport&&r.sport!==sport)||r.result!=null||!(r.captured_at<Date.parse(r.event_start)&&
@@ -39,6 +39,20 @@ export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minA
     const key=eventKey(row);
     if(!pending.has(key))pending.set(key,[]);
     pending.get(key).push(row);
+  }
+  // The report already loaded the archived rows for its model. A conflicting
+  // settled sibling in that same cohort is not ready for replay. No new
+  // query or grade: the actual writer retains its all-model peer/race guard.
+  const pendingIds=new Map();
+  if(peerRows.length)for(const [key,group] of pending)if(boxes.has(key))
+    pendingIds.set(key,new Set(group.map(r=>String(r.playerId))));
+  for(const peer of pendingIds.size?peerRows:[]){
+    if(peer.result==null||peer.player_id==null)continue;
+    const key=eventKey({sport:peer.sport,eventId:peer.event_id,eventStart:peer.event_start}),id=String(peer.player_id);
+    if(!pendingIds.get(key)?.has(id))continue;
+    const cached=boxes.get(key);
+    if(!cached?.players.has(id)||cached.blocked.has(id))continue;
+    if(retainedFinalPeerConflict({...peer,period:"Full game"},cached.box,now,settle,cached.labels))cached.blocked.add(id);
   }
   const summary={noFinal:0,noPlayer:0,nameConflict:0,missingStat:0,otherConflict:0,ready:0};
   for(const [key,group] of pending){
@@ -81,7 +95,7 @@ export function recoveryEvidence(rows,history,now,cutoff,sport="hockey_nhl",minA
 
 // Nightly pass over already retained finals only. No network, no new KV write,
 // no corrections and no inference from missing records. Bound D1 work per run.
-import {archiveRetainedPaperSettlements} from "./paper-history-d1.js";
+import {archiveRetainedPaperSettlements,retainedFinalPeerConflict} from "./paper-history-d1.js";
 export const replayHockey=(db,kv,now)=>replayCachedFinals(db,kv,now,"hockey_nhl");
 export async function replayCachedFinals(db,kv,now,sport=null){
   if(!db||!kv)return 0;

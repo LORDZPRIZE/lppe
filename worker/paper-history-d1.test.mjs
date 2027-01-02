@@ -734,6 +734,7 @@ test("a corrected archived athlete grade vetoes pending sibling recovery from a 
 test("retained D1 replay withholds a stale athlete box after an archived correction",async()=>{
  const {replayCachedFinals}=await import("./nhl-recovery.js");
  const {retainFinal}=await import("./settled-history.js");
+ const {paperReport}=await import("./paper-test.js");
  const d=db(),at=now+96*3600000;
  const sibling={...offer,market:"Assists",line:0.5};
  const teammate={...sibling,playerId:"p2",player:"Other Player"};
@@ -745,12 +746,18 @@ test("retained D1 replay withholds a stale athlete box after an archived correct
  const state={};
  assert.ok(retainFinal(state,old,{...offer,capturedAt:now},at-2000));
  const kv=new Map([["prop-tracker/v1",state]]);
+ const before=await paperReport(d,at,kv);
+ assert.deepEqual(before.grading.cachedFinals,{noFinal:0,noPlayer:0,nameConflict:0,missingStat:0,otherConflict:1,ready:1});
+ assert.deepEqual(before.grading.overdueCachedFinals,before.grading.cachedFinals);
  assert.equal(await replayCachedFinals(d,kv,at),1);
  const rows=d.sqlite.prepare("SELECT player_id,market,result,actual FROM pp_paper_latest_results ORDER BY player_id,market").all();
  assert.deepEqual(rows.map(r=>[r.player_id,r.market,r.result,r.actual]),[
   ["p1","Assists",null,null],["p1","Shots on goal","win",4],["p2","Assists","win",2]
  ]);
  assert.equal(await replayCachedFinals(d,kv,at+1000),0);
+ const after=await paperReport(d,at+61000,kv);
+ assert.equal(after.grading.cachedFinals.ready,0);
+ assert.equal(after.grading.cachedFinals.otherConflict,1);
  d.sqlite.close();
 });
 

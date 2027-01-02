@@ -340,12 +340,12 @@ export function report(rows,now,settledHistory=null){
    overdue:pending.filter(r=>now-Date.parse(r.event_start)>72*3600000).length,
    coverage:due.length?1-pending.length/due.length:null};
  if(Array.isArray(settledHistory)){
-   grading.cachedFinals=recoveryEvidence(pending,settledHistory,now,now,null,5*3600000);
+   grading.cachedFinals=recoveryEvidence(pending,settledHistory,now,now,null,5*3600000,null,rows);
    grading.overdueFinalGaps=Object.fromEntries(["invalidExact","differentStart","notRetained"]
      .map(reason=>[reason,{events:0,forecasts:0}]));
    grading.overdueFinalGaps.differentStart.byOffset=Object.fromEntries(
      ["within15Minutes","within3Hours","over3Hours","multipleStarts"].map(band=>[band,{events:0,forecasts:0}]));
-   grading.overdueCachedFinals=recoveryEvidence(pending,settledHistory,now,now,null,undefined,grading.overdueFinalGaps);
+   grading.overdueCachedFinals=recoveryEvidence(pending,settledHistory,now,now,null,undefined,grading.overdueFinalGaps,rows);
  }
  return {grading,calibrationStudy:calibrationStudy(valid,now),model:propModelVersion,start,asOf:now,lastCapture:valid.at(-1)?.captured_at??null,rejected,disputed,tiers};
 }
